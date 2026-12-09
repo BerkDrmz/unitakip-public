@@ -13,7 +13,7 @@ UniTakip; farklı okul sistemlerindeki yaklaşan teslimleri, açıklanan notlar�
 
 - Yaklaşan ödevleri ve sınavları teslim tarihine göre tek ekranda toplar.
 - Yeni açıklanan notları, eklenen dosyaları ve duyuruları algılar.
-- ÜBYS’de vize, mazeret, final ve bütünleme sonuçlarını ayırır. ÜBYS yayımladığında sınıf sıralamasını Notlar ekranında ve Gmail bildiriminde gösterir.
+- ÜBYS’de vize, mazeret, final ve bütünleme sonuçlarını ayırır. Sonuçlar Notlar ekranına gelir ve Gmail üzerinden bildirilir.
 - Gmail ile değişiklik ve yeniden giriş bildirimi gönderir.
 - Eklenen adresi otomatik test eder. Herkese açık sitelerde duyuru arşivini veya RSS/Atom akışını arar.
 - Bir sitenin oturumu kapanınca diğer etkin siteleri izlemeye devam eder.

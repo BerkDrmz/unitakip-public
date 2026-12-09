@@ -35,7 +35,7 @@ function GradeEntry({ entry, onOpen }) {
 }
 
 function UbysExamTable({ entries, onOpen }) {
-  const extra = ["Sınıf Sıralaması", "Standart Sapma", "Harf Notu Aralığı"].filter(key =>
+  const extra = ["Standart Sapma", "Harf Notu Aralığı"].filter(key =>
     entries.some(({ record }) => !isBlank(record.fields[key])),
   );
   return (

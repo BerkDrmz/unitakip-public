@@ -98,7 +98,7 @@ export function assertLoggedIn(html, platform) {
 }
 
 export function makeItem(scope, id, kind, title, data = {}) {
-  return { scope, id: `${scope}/${id}`, kind, title: text(title), body: '', url: '', ...data };
+  return withoutClassRank({ scope, id: `${scope}/${id}`, kind, title: text(title), body: '', url: '', ...data });
 }
 
 const BARTIN_ARCHIVE_PATH = '/duyuru-arsiv.html';
@@ -301,10 +301,19 @@ function ubysResultCourses(html, url, page) {
 const examKey = value => text(value).toLocaleLowerCase('tr').replace(/\s*:\s*$/, '');
 const CLASS_RANK = 'Sınıf Sıralaması';
 
-function classRank(value) {
-  const match = /^([1-9]\d{0,5})\.?(?:\s*\/\s*([1-9]\d{0,5}))?$/.exec(text(value));
-  if (!match || match[2] && Number(match[2]) < Number(match[1])) return '';
-  return match[2] ? `${match[1]} / ${match[2]}` : match[1];
+// Older snapshots and queued notifications can still contain this column.
+export function withoutClassRankDetail(detail) {
+  if (typeof detail !== 'string' || !detail.includes(CLASS_RANK)) return detail;
+  return detail.split('\n').filter(line => !/^\s*Sınıf Sıralaması\s*:/.test(line)).join('\n');
+}
+
+export function withoutClassRank(item) {
+  if (item?.kind !== 'grade') return item;
+  const body = withoutClassRankDetail(item.body);
+  if (!Object.hasOwn(item.fields || {}, CLASS_RANK)) return item.body === body ? item : { ...item, body };
+  const fields = { ...item.fields };
+  delete fields[CLASS_RANK];
+  return { ...item, fields, body };
 }
 
 function ubysResultRows(html, course, summaries) {
@@ -321,9 +330,6 @@ function ubysResultRows(html, course, summaries) {
     if (cells.length === 1 && EMPTY_TABLE.test(text(cells.text()))) continue;
     if (cells.length !== headers.length) throw new MonitorError('site', 'Sınav sütunları değişti.');
     const fields = Object.fromEntries(headers.flatMap((h, i) => allowed.has(h) ? [[h, text(cells.eq(i).text())]] : []));
-    const rankColumn = headers.indexOf(CLASS_RANK);
-    const rank = rankColumn >= 0 ? classRank(cells.eq(rankColumn).text()) : '';
-    if (rank) fields[CLASS_RANK] = rank;
     const label = fields['Sınav Adı'] || fields['Sınav Tipi'];
     if (!label) throw new MonitorError('site', 'Sınav adı okunamadı.');
     const key = hash([fields['Sınav Tipi'], label]), occurrence = (occurrences.get(key) || 0) + 1;
@@ -409,11 +415,6 @@ export function parseOgrenAssignments(html, url, page) {
 
 /** Değişiklik özeti: platformun her okumada yeniden ürettiği bağlantılar (volatileURL) özete girmez. */
 export function itemFingerprint(item) {
-  if (item.kind === 'grade' && item.scope?.startsWith('exam-results/') && Object.hasOwn(item.fields || {}, CLASS_RANK)) {
-    const fields = { ...item.fields };
-    delete fields[CLASS_RANK];
-    return hash({ ...item, fields });
-  }
   return hash(item.material?.volatileURL ? { ...item, material: { ...item.material, url: '' } } : item);
 }
 
@@ -781,7 +782,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       (platform.formats ||= {})[scope] = format;
     }
     rebaselineLegacyLearning(platform, scope);
-    const incoming = snapshot.items.filter((item) => item.scope === scope);
+    const incoming = snapshot.items.filter((item) => item.scope === scope).map(withoutClassRank);
     const previous = Object.values(platform.items).filter((item) => item.scope === scope && !item.missingSince);
     let confirmRemovals = true;
     if (previous.length >= 5 && incoming.length < previous.length * 0.5) {
@@ -812,8 +813,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       if (old?.fingerprint === fingerprint) {
         delete old.missingSince;
         old.content = content;
-        // Rank changes as other students receive scores; retain the latest rank without generating a second alert.
-        if (item.fields?.[CLASS_RANK] !== old.item.fields?.[CLASS_RANK]) old.item = item;
+        old.item = withoutClassRank(old.item);
         continue;
       }
       // Kimliği değişmiş ama içeriği aynı kayıt (ör. her yüklemede değişen bağlantı): yeniden bildirilmez.
@@ -902,7 +902,7 @@ function gradeResults({ item, previous, type }) {
   const exam = gradeExamType(fields, title) || label || 'Not';
   const value = publishedGradeValue(item.fields);
   const before = publishedGradeValue(previous?.fields);
-  const results = value && before !== value ? [{ value, before, exam, rank: classRank(fields[CLASS_RANK]) }] : [];
+  const results = value && before !== value ? [{ value, before, exam }] : [];
   // ÜBYS can publish a make-up mark in the parent exam's result row.
   if (exam !== 'Mazeret' && Object.hasOwn(fields, 'Sınav Notu')) {
     const score = (value) => /^\d+(?:[,.]\d+)?$/.test(text(value)) ? text(value) : '';
@@ -966,6 +966,8 @@ export async function flushQueue(state, io, now) {
 }
 
 export function fieldDiff(previous, item) {
+  previous = withoutClassRank(previous);
+  item = withoutClassRank(item);
   if (!previous) return item.body || '';
   const changes = [];
   if (previous.dueAt !== item.dueAt && (previous.dueAt || item.dueAt)) {
@@ -1002,7 +1004,7 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits) 
     const credits = [...new Set(changes.map(change => courseCredits(change.item)).filter(Number.isFinite))];
     const lines = [
       ...(credits.length === 1 ? [`AKTS · ${formatEcts(credits[0])}`] : []),
-      ...new Set(visible.map(result => `${result.exam} · ${resultScore(result)}${result.rank ? ` · ${CLASS_RANK} ${result.rank}` : ''}`)),
+      ...new Set(visible.map(result => `${result.exam} · ${resultScore(result)}`)),
     ];
     const title = visible.some(result => !result.before) ? 'Not açıklandı' : 'Not güncellendi';
     const details = [`${name} · ${title}`, course, ...lines, `Tespit: ${formatDate(changes[0].detectedAt)}`];

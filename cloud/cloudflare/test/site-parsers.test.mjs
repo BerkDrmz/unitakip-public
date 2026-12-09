@@ -246,7 +246,7 @@ test('ÜBYS matches an announced absence to the summary and reads statistics onl
   assert.equal(rows.length, 1);
   const [row] = rows;
   assert.ok(out.items.some(i => i.id === row.summaryId));
-  assert.deepEqual(Object.values(row.fields), ['Ara Sınav', 'Vize', 'Girmedi', '20.11.2026 15:00', '0', '47,5', '6,5', '70–80', '2 / 50']);
+  assert.deepEqual(Object.values(row.fields), ['Ara Sınav', 'Vize', 'Girmedi', '20.11.2026 15:00', '0', '47,5', '6,5', '70–80']);
   const locked = model + '<ul class="course-details"><li class="y2026"><div class="semester">Güz</div><div class="success-status">Notlarınızı görebilmeniz için ankete katılmanız gerekmektedir.</div></li></ul>';
   const later = await webSnapshot({ pages: [page] }, { request: async url => ({ url, text: url === page.url ? index : locked }) });
   assert.deepEqual(later.errors, []);
@@ -296,7 +296,7 @@ test('Bartın archives retain stable announcement links and migrate from the old
   assert.equal(missing.errors[0].code, 'site');
 });
 
-test('ÜBYS exam types and the official class rank reach Notlar and the outgoing Gmail message', async () => {
+test('ÜBYS exam types reach Notlar and Gmail while the class rank is ignored', async () => {
   const origin = 'https://ubys.bartin.edu.tr';
   const platform = { type: 'webpages', display_name: 'ÜBYS', base_url: origin + '/', features: { assignments: false } };
   const page = { id: 'term', url: origin + '/AIS/Student/Class/Index', kind: 'grade', content_selector: '#Guz2026table', track_text: false };
@@ -322,10 +322,19 @@ test('ÜBYS exam types and the official class rank reach Notlar and the outgoing
   mergeSnapshot(state, 'ubys', pending, 1000);
   mergeSnapshot(state, 'ubys', published, 2000);
 
-  const grades = dashboard(config, state).grades.filter(grade => grade.ubysExam && examLabel(grade));
+  // A pre-upgrade record or pending message may still contain an old ranking.
+  const record = Object.values(state.platforms.ubys.items).find(entry => entry.item.title === 'Ara Sınav');
+  const queued = Object.values(state.pending).find(change => change.item.title === 'Ara Sınav');
+  const legacy = { ...record.item, fields: { ...record.item.fields, 'Sınıf Sıralaması': '3 / 25' },
+    body: 'Sınıf Sıralaması: 3 / 25' };
+  record.item = legacy;
+  queued.item = legacy;
+  state.activity = [{ id: 'old', category: 'grade', detail: 'Sınav Notu: 80\nSınıf Sıralaması: 3 / 25' }];
+  const view = dashboard(config, state);
+  assert.equal(view.activity[0].detail, 'Sınav Notu: 80');
+  const grades = view.grades.filter(grade => grade.ubysExam && examLabel(grade));
   assert.deepEqual(grades.map(examLabel), types);
-  assert.equal(grades[0].fields['Sınıf Sıralaması'], '3 / 25');
-  assert.ok(!Object.hasOwn(grades[1].fields, 'Sınıf Sıralaması'));
+  assert.doesNotMatch(JSON.stringify(grades), /Sınıf Sıralaması|3 \/ 25/);
 
   const sent = [];
   await flushQueue(state, { quota: () => 10, save: async () => {}, send: async (_site, batch) => sent.push(digest('ÜBYS', batch, String)) }, 3000);
@@ -335,18 +344,19 @@ test('ÜBYS exam types and the official class rank reach Notlar and the outgoing
     assert.ok(mail.subject.includes(type));
     assert.ok(mail.html.includes(type));
   }
-  assert.match(mail.body, /Vize · 80 · Sınıf Sıralaması 3 \/ 25/);
-  assert.match(mail.html, /Vize · 80 · Sınıf Sıralaması 3 \/ 25/);
+  assert.match(mail.body, /Vize · 80/);
+  assert.match(mail.html, /Vize · 80/);
+  assert.doesNotMatch(mail.body + mail.html, /Sınıf Sıralaması|3 \/ 25/);
   const raw = message(config, mail);
   const [, encoded] = /Content-Type: text\/html;[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/.exec(raw);
   assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), mail.html);
 
   mergeSnapshot(state, 'ubys', await snapshot(true, '4 / 26'), 4000);
   assert.deepEqual(state.pending, {});
-  assert.equal(dashboard(config, state).grades.find(grade => examLabel(grade) === 'Vize').fields['Sınıf Sıralaması'], '4 / 26');
+  assert.ok(!Object.hasOwn(record.item.fields, 'Sınıf Sıralaması'));
 });
 
-test('Gmail uses the detailed rank and labels a make-up score in the regular exam row separately', () => {
+test('Gmail labels a make-up score in the regular exam row separately', () => {
   const item = { id: 'detail', summaryId: 'overview', kind: 'grade', title: 'Ara Sınav', course: 'Örnek Ders',
     fields: { 'Sınav Tipi': 'Ara Sınav', 'Sınav Notu': '85', 'Mazeret': '74', 'Sınıf Sıralaması': '3 / 25' } };
   const change = { type: 'new', detectedAt: 1000, item };
@@ -355,6 +365,6 @@ test('Gmail uses the detailed rank and labels a make-up score in the regular exa
 
   const mail = digest('ÜBYS', [overview, change], String);
   assert.match(mail.subject, /Vize: 85 · Mazeret: 74/);
-  assert.match(mail.body, /Vize · 85 · Sınıf Sıralaması 3 \/ 25\nMazeret · 74/);
+  assert.match(mail.body, /Vize · 85\nMazeret · 74/);
   assert.equal((mail.body.match(/Vize · 85/g) || []).length, 1);
 });

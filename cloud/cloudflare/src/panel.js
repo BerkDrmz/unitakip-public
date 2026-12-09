@@ -1,7 +1,7 @@
 import { isClassroomURL } from './classroom.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
 import { reportStatus } from './health.js';
-import { cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink } from "./core.js";
+import { cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink, withoutClassRank, withoutClassRankDetail } from "./core.js";
 import { courseCreditLookup, gradeCourseName, gradeStatus, isExam } from "./academic.js";
 import { hash } from "./hash.js";
 import {
@@ -105,7 +105,7 @@ export function dashboard(
       pcfg = { display_name: site.name, base_url: site.base_url };
     const record = state.platforms[id],
       // Kaybolmuş (missingSince) kayıtlar yalnızca yeniden bildirimi önlemek için tutulur; panelde gösterilmez.
-      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => entry.item);
+      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => withoutClassRank(entry.item));
     const surveyGrades = new Set(record?.surveyGrades || []);
     const courseCredits = courseCreditLookup(items);
     const detailedGrades = new Set(items.filter(item => item.kind === "grade" && item.summaryId).map(item => item.summaryId));
@@ -298,7 +298,7 @@ export function dashboard(
     category: ["exam", "grade", "material"].includes(entry.category)
       ? entry.category
       : "other",
-    detail: short(entry.detail, 1800),
+    detail: short(entry.category === "grade" ? withoutClassRankDetail(entry.detail) : entry.detail, 1800),
     detectedAt: entry.detectedAt || null,
     sentAt: entry.sentAt || null,
   }));
