@@ -1,7 +1,7 @@
 import { load } from 'cheerio/slim';
 import * as URI from 'uri-js';
 import { hash } from './hash.js';
-import { academicCategory } from './academic.js';
+import { academicCategory, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, publishedGradeValue } from './academic.js';
 import { PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements } from './web-announcements.js';
 
 export class MonitorError extends Error {
@@ -299,6 +299,13 @@ function ubysResultCourses(html, url, page) {
 }
 
 const examKey = value => text(value).toLocaleLowerCase('tr').replace(/\s*:\s*$/, '');
+const CLASS_RANK = 'Sınıf Sıralaması';
+
+function classRank(value) {
+  const match = /^([1-9]\d{0,5})\.?(?:\s*\/\s*([1-9]\d{0,5}))?$/.exec(text(value));
+  if (!match || match[2] && Number(match[2]) < Number(match[1])) return '';
+  return match[2] ? `${match[1]} / ${match[2]}` : match[1];
+}
 
 function ubysResultRows(html, course, summaries) {
   const $ = load(html);
@@ -314,11 +321,19 @@ function ubysResultRows(html, course, summaries) {
     if (cells.length === 1 && EMPTY_TABLE.test(text(cells.text()))) continue;
     if (cells.length !== headers.length) throw new MonitorError('site', 'Sınav sütunları değişti.');
     const fields = Object.fromEntries(headers.flatMap((h, i) => allowed.has(h) ? [[h, text(cells.eq(i).text())]] : []));
+    const rankColumn = headers.indexOf(CLASS_RANK);
+    const rank = rankColumn >= 0 ? classRank(cells.eq(rankColumn).text()) : '';
+    if (rank) fields[CLASS_RANK] = rank;
     const label = fields['Sınav Adı'] || fields['Sınav Tipi'];
     if (!label) throw new MonitorError('site', 'Sınav adı okunamadı.');
     const key = hash([fields['Sınav Tipi'], label]), occurrence = (occurrences.get(key) || 0) + 1;
     occurrences.set(key, occurrence);
-    const summary = summaries.filter(item => [label, fields['Sınav Tipi']].some(v => examKey(v) === examKey(item.fields['Sütun 1'])));
+    const exam = gradeExamType(fields);
+    const exact = summaries.filter(item => {
+      const heading = item.fields['Sütun 1'], type = examType(heading);
+      return (!exam || !type || type === exam) && [label, fields['Sınav Tipi']].some(value => examKey(value) === examKey(heading));
+    });
+    const summary = exact.length || !exam ? exact : summaries.filter(item => examType(item.fields['Sütun 1']) === exam);
     results.push(makeItem(course.scope, `${key}/${occurrence}`, 'grade', label, {
       course: course.name, url: course.url, fields, ...(summary.length === 1 ? { summaryId: summary[0].id } : {}),
     }));
@@ -394,6 +409,11 @@ export function parseOgrenAssignments(html, url, page) {
 
 /** Değişiklik özeti: platformun her okumada yeniden ürettiği bağlantılar (volatileURL) özete girmez. */
 export function itemFingerprint(item) {
+  if (item.kind === 'grade' && item.scope?.startsWith('exam-results/') && Object.hasOwn(item.fields || {}, CLASS_RANK)) {
+    const fields = { ...item.fields };
+    delete fields[CLASS_RANK];
+    return hash({ ...item, fields });
+  }
   return hash(item.material?.volatileURL ? { ...item, material: { ...item.material, url: '' } } : item);
 }
 
@@ -789,7 +809,13 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       const base = contentKey(item), n = (seenContent.get(base) || 0) + 1;
       seenContent.set(base, n);
       const content = n > 1 ? hash([base, n]) : base;
-      if (old?.fingerprint === fingerprint) { delete old.missingSince; old.content = content; continue; }
+      if (old?.fingerprint === fingerprint) {
+        delete old.missingSince;
+        old.content = content;
+        // Rank changes as other students receive scores; retain the latest rank without generating a second alert.
+        if (item.fields?.[CLASS_RANK] !== old.item.fields?.[CLASS_RANK]) old.item = item;
+        continue;
+      }
       // Kimliği değişmiş ama içeriği aynı kayıt (ör. her yüklemede değişen bağlantı): yeniden bildirilmez.
       // Yayın tarihi eski diye içerik bastırılmaz: hoca eski tarihli ya da önceden hazırlanmış bir dosyayı
       // sonradan açabilir ve bu gerçek bir yeniliktir.
@@ -812,18 +838,19 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
         }
       }
     }
-    if (batch.length >= BULK_NEW) {
-      for (const entry of batch) { delete state.pending[entry.id]; for (const key of entry.jobs) delete state.fileJobs[key]; }
-      changes -= batch.length;
-      const courses = [...new Set(batch.map((entry) => entry.item.course).filter(Boolean))].slice(0, 4);
-      const updated = batch.filter((entry) => entry.type === 'updated').length;
+    const ordinary = batch.filter(entry => !gradeResults(entry).length);
+    if (ordinary.length >= BULK_NEW) {
+      for (const entry of ordinary) { delete state.pending[entry.id]; for (const key of entry.jobs) delete state.fileJobs[key]; }
+      changes -= ordinary.length;
+      const courses = [...new Set(ordinary.map((entry) => entry.item.course).filter(Boolean))].slice(0, 4);
+      const updated = ordinary.filter((entry) => entry.type === 'updated').length;
       queueNotice(state, `bulk/${name}/${scope}/${now}`, name, updated ? 'Toplu içerik değişikliği' : 'Toplu içerik göründü',
-        `${courses.length ? `${courses.join(', ')}: ` : ''}${batch.length} kayıt aynı kontrolde topluca göründü.\n` +
-        `${batch.length - updated} yeni kayıt, ${updated} güncellenen kayıt.\n` +
+        `${courses.length ? `${courses.join(', ')}: ` : ''}${ordinary.length} kayıt aynı kontrolde topluca göründü.\n` +
+        `${ordinary.length - updated} yeni kayıt, ${updated} güncellenen kayıt.\n` +
         'Bu gerçek bir toplu yükleme veya site yapısı değişikliği olabilir. ' +
         'Tek bir özet gönderildi; bütün kayıtlar panelde korunuyor.\nİlk kayıtlar:\n' +
-        batch.slice(0, 10).map((entry) => `• ${entry.item.title}${entry.previous ? `: ${fieldDiff(entry.previous, entry.item).slice(0, 300)}` : ''}`).join('\n') +
-        (batch.length > 10 ? `\n… ve ${batch.length - 10} kayıt daha` : ''), now);
+        ordinary.slice(0, 10).map((entry) => `• ${entry.item.title}${entry.previous ? `: ${fieldDiff(entry.previous, entry.item).slice(0, 300)}` : ''}`).join('\n') +
+        (ordinary.length > 10 ? `\n… ve ${ordinary.length - 10} kayıt daha` : ''), now);
     }
     if (!confirmRemovals) continue;
     for (const [id, record] of Object.entries(platform.items)) if (record.scope === scope && !found.has(id)) {
@@ -866,19 +893,42 @@ export function activityEntry(change, sentAt) {
     detectedAt: change.detectedAt, sentAt };
 }
 
+// A class average or exam schedule can change while the student's score stays the same.
+function gradeResults({ item, previous, type }) {
+  if (item?.kind !== 'grade' || !gradeCourseName(item).trim() || !['new', 'updated'].includes(type)) return [];
+  const fields = item.fields || {};
+  const label = text(fields['Sınav Adı'] || fields['Sınav Türü'] || fields['Sınav Tipi'] || fields['Sütun 1'] || item.title).replace(/[:\s]+$/, '');
+  const title = item.title?.startsWith(`${item.course} — `) ? item.title.slice(item.course.length + 3) : item.title;
+  const exam = gradeExamType(fields, title) || label || 'Not';
+  const value = publishedGradeValue(item.fields);
+  const before = publishedGradeValue(previous?.fields);
+  const results = value && before !== value ? [{ value, before, exam, rank: classRank(fields[CLASS_RANK]) }] : [];
+  // ÜBYS can publish a make-up mark in the parent exam's result row.
+  if (exam !== 'Mazeret' && Object.hasOwn(fields, 'Sınav Notu')) {
+    const score = (value) => /^\d+(?:[,.]\d+)?$/.test(text(value)) ? text(value) : '';
+    const makeup = score(fields.Mazeret), previousMakeup = score(previous?.fields?.Mazeret);
+    if (makeup && makeup !== previousMakeup) results.push({ value: makeup, before: previousMakeup, exam: 'Mazeret' });
+  }
+  return results;
+}
+
+const resultScore = result => result.before ? `${result.before} → ${result.value}` : result.value;
+const resultHeadline = result => `${result.exam}: ${resultScore(result)}`;
 function* mailBatches(changes) {
-  const levels = [new Map(), new Map()];
+  const levels = [new Map(), new Map(), new Map()];
   for (const change of changes) {
-    const sites = levels[change.noticeKey?.startsWith('incident/') ? 0 : 1];
-    if (!sites.has(change.platform)) sites.set(change.platform, []);
-    sites.get(change.platform).push(change);
+    const grade = gradeResults(change).length > 0;
+    const sites = levels[change.noticeKey?.startsWith('incident/') ? 0 : grade ? 1 : 2];
+    const key = grade ? JSON.stringify([change.platform, gradeCourseName(change.item).trim()]) : change.platform;
+    if (!sites.has(key)) sites.set(key, []);
+    sites.get(key).push(change);
   }
   for (const sites of levels) {
-    const batches = [...sites].map(([site, records]) => {
+    const batches = [...sites.values()].map((records) => {
       const ordinary = records.filter((record) => !(record.attempts >= 3));
       const groups = Array.from({ length: Math.ceil(ordinary.length / 30) }, (_, index) => ordinary.slice(index * 30, index * 30 + 30));
       groups.push(...records.filter((record) => record.attempts >= 3).map((record) => [record]));
-      return { site, groups };
+      return { site: records[0].platform, groups };
     });
     const totalRounds = Math.max(0, ...batches.map(({ groups }) => groups.length));
     for (let index = 0; index < totalRounds; index++) {
@@ -935,7 +985,30 @@ export function fieldDiff(previous, item) {
   return changes.length ? changes.join('\n') : item.body || '';
 }
 
-export function digest(name, changes, formatDate) {
+export function digest(name, changes, formatDate, courseCredits = gradeCredits) {
+  const results = changes.map(gradeResults);
+  if (results.length && results.every(batch => batch.length)) {
+    const course = gradeCourseName(changes[0].item).trim();
+    const key = (id, exam) => JSON.stringify([id, exam]);
+    // The detailed row supersedes its overview for that exam and carries the official class rank.
+    const detailed = new Set(results.flatMap((batch, index) => changes[index].item.summaryId
+      ? batch.map(result => key(changes[index].item.summaryId, result.exam)) : []));
+    const matching = results.flatMap((batch, index) => batch.filter(result => !detailed.has(key(changes[index].item.id, result.exam))));
+    const visible = matching.length ? matching : results.flat();
+    const scores = [...new Set(visible.map(resultHeadline))];
+    const preview = scores.slice(0, 4);
+    while (preview.length > 1 && preview.join(' · ').length > 110) preview.pop();
+    const subject = `[UniTakip] ${preview.join(' · ').slice(0, 110)}${scores.length > preview.length ? ` +${scores.length - preview.length}` : ''} · ${course.slice(0, 80)}`;
+    const credits = [...new Set(changes.map(change => courseCredits(change.item)).filter(Number.isFinite))];
+    const lines = [
+      ...(credits.length === 1 ? [`AKTS · ${formatEcts(credits[0])}`] : []),
+      ...new Set(visible.map(result => `${result.exam} · ${resultScore(result)}${result.rank ? ` · ${CLASS_RANK} ${result.rank}` : ''}`)),
+    ];
+    const title = visible.some(result => !result.before) ? 'Not açıklandı' : 'Not güncellendi';
+    const details = [`${name} · ${title}`, course, ...lines, `Tespit: ${formatDate(changes[0].detectedAt)}`];
+    const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><p>${escapeHTML(details[0])}</p><h2>${escapeHTML(course)}</h2><ul>${lines.map(line => `<li>${escapeHTML(line)}</li>`).join('')}</ul><p>${escapeHTML(details.at(-1))}</p></div>`;
+    return { subject, body: details.join('\n'), html, gradeNotice: true };
+  }
   const labels = { new: 'Yeni', updated: 'Güncellendi', removed: 'Kaldırıldı', notice: 'Uyarı', file_ready: 'Dosya hazır' };
   const lines = changes.map((change) => {
     const item = change.item;

@@ -2,8 +2,11 @@
 // içerikleri tamamen uydurmadır (kişi adı, ders, tarih, kimlik değerleri gerçek değildir).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { webSnapshot, parsePage, parseOgrenCountdown, ubysCourseTabs, mergeSnapshot, emptyState } from '../src/core.js';
+import { webSnapshot, parsePage, parseOgrenCountdown, ubysCourseTabs, mergeSnapshot, emptyState, digest, flushQueue } from '../src/core.js';
 import { hash } from '../src/hash.js';
+import { dashboard } from '../src/panel.js';
+import { message } from '../src/smtp.js';
+import { examLabel } from '../ui/src/grade-groups.js';
 import { capabilities, PRESETS } from '../src/sites.js';
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64');
@@ -229,11 +232,11 @@ test('ÜBYS matches an announced absence to the summary and reads statistics onl
   const index = '<table id="Guz2026table"><tr><th>Kod</th><th>Ders</th></tr>' +
     '<tr><td><a href="/AIS/Student/Class/ClassDetail?classId=abc" data-class-id="abc">D1</a></td><td>Ders</td></tr>' +
     '<tr><td><table><tr><td>Vize :</td><td>Girmedi</td></tr></table></td></tr></table>';
-  const headers = ['Sınav Tipi', 'Sınav Adı', 'Sınav Notu', 'İlan Tarihi', 'Mazeret', 'Sınıf Ortalaması', 'Standart Sapma', 'Harf Notu Aralığı'];
-  const term = (year, semester, score) => `<li class="y${year}"><div class="semester">${semester}</div><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
-    <tr>${['Ara Sınav', 'Vize', score, '20.11.2026 15:00', '0', '47,5', '6,5', '70–80'].map(v => `<td>${v}</td>`).join('')}</tr></tbody></table></li>`;
+  const headers = ['Sınav Tipi', 'Sınav Adı', 'Sınav Notu', 'İlan Tarihi', 'Mazeret', 'Sınıf Ortalaması', 'Standart Sapma', 'Harf Notu Aralığı', 'Sınıf Sıralaması'];
+  const term = (year, semester, score, rank = '18 / 50') => `<li class="y${year}"><div class="semester">${semester}</div><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+    <tr>${['Ara Sınav', 'Vize', score, '20.11.2026 15:00', '0', '47,5', '6,5', '70–80', rank].map(v => `<td>${v}</td>`).join('')}</tr></tbody></table></li>`;
   const model = `<script>_jsm = JSON.parse(Base64.decode("${b64({ StudentClassInfo: { Homeworks: [{ Id: 123, Name: 'Ders çalışması' }] } })}"));</script>`;
-  const detail = `${model}<ul class="course-details">${term(2025, 'Güz', '72')}${term(2026, 'Bahar', '80')}${term(2026, 'Güz', 'Girmedi')}</ul>`;
+  const detail = `${model}<ul class="course-details">${term(2025, 'Güz', '72')}${term(2026, 'Bahar', '80')}${term(2026, 'Güz', 'Girmedi', '2 / 50')}</ul>`;
   const out = await webSnapshot({ pages: [page] }, { request: async url => ({ url, text: url === page.url ? index : detail }) });
   assert.deepEqual(out.errors, []);
   const [assignment] = out.items.filter(i => i.kind === 'assignment');
@@ -243,7 +246,7 @@ test('ÜBYS matches an announced absence to the summary and reads statistics onl
   assert.equal(rows.length, 1);
   const [row] = rows;
   assert.ok(out.items.some(i => i.id === row.summaryId));
-  assert.deepEqual(Object.values(row.fields), ['Ara Sınav', 'Vize', 'Girmedi', '20.11.2026 15:00', '0', '47,5', '6,5', '70–80']);
+  assert.deepEqual(Object.values(row.fields), ['Ara Sınav', 'Vize', 'Girmedi', '20.11.2026 15:00', '0', '47,5', '6,5', '70–80', '2 / 50']);
   const locked = model + '<ul class="course-details"><li class="y2026"><div class="semester">Güz</div><div class="success-status">Notlarınızı görebilmeniz için ankete katılmanız gerekmektedir.</div></li></ul>';
   const later = await webSnapshot({ pages: [page] }, { request: async url => ({ url, text: url === page.url ? index : locked }) });
   assert.deepEqual(later.errors, []);
@@ -291,4 +294,67 @@ test('Bartın archives retain stable announcement links and migrate from the old
   const missing = await read('<main>Arşive ulaşılamadı</main>');
   assert.deepEqual(missing.complete, []);
   assert.equal(missing.errors[0].code, 'site');
+});
+
+test('ÜBYS exam types and the official class rank reach Notlar and the outgoing Gmail message', async () => {
+  const origin = 'https://ubys.bartin.edu.tr';
+  const platform = { type: 'webpages', display_name: 'ÜBYS', base_url: origin + '/', features: { assignments: false } };
+  const page = { id: 'term', url: origin + '/AIS/Student/Class/Index', kind: 'grade', content_selector: '#Guz2026table', track_text: false };
+  platform.pages = [page];
+  const config = { platforms: { ubys: platform }, smtp: { username: 'sender@example.com' }, to: 'receiver@example.com' };
+  const index = '<table id="Guz2026table"><tr><td><a href="/AIS/Student/Class/ClassDetail?classId=example" data-class-id="example">D001</a></td><td>Örnek Ders</td></tr></table>';
+  const labels = ['Ara Sınav', 'Final Mazereti', 'Dönem Sonu', 'Büt.'];
+  const types = ['Vize', 'Mazeret', 'Final', 'Bütünleme'];
+  const examRows = (published, rank) => labels.map((label, index) =>
+    [index === 1 ? 'Final' : label, label, published ? 80 + index : '-', published ? '01.12.2026' : '', index === 0 ? rank : '-']);
+  const snapshot = (published, rank) => {
+    const headers = ['Sınav Tipi', 'Sınav Adı', 'Sınav Notu', 'İlan Tarihi', 'Sınıf Sıralaması'];
+    const rows = examRows(published, rank).map(cells => '<tr>' + cells.map(cell => `<td>${cell}</td>`).join('') + '</tr>').join('');
+    const detail = '<ul class="course-details"><li class="y2026"><div class="semester">Güz</div><table><thead><tr>' +
+      headers.map(header => `<th>${header}</th>`).join('') + '</tr></thead><tbody>' + rows + '</tbody></table></li></ul>';
+    return webSnapshot(platform, { request: async url => ({ url, text: url === page.url ? index : detail }) });
+  };
+
+  const state = emptyState();
+  const pending = await snapshot(false, '-');
+  const published = await snapshot(true, '3 / 25');
+  assert.deepEqual(published.errors, []);
+  mergeSnapshot(state, 'ubys', pending, 1000);
+  mergeSnapshot(state, 'ubys', published, 2000);
+
+  const grades = dashboard(config, state).grades.filter(grade => grade.ubysExam && examLabel(grade));
+  assert.deepEqual(grades.map(examLabel), types);
+  assert.equal(grades[0].fields['Sınıf Sıralaması'], '3 / 25');
+  assert.ok(!Object.hasOwn(grades[1].fields, 'Sınıf Sıralaması'));
+
+  const sent = [];
+  await flushQueue(state, { quota: () => 10, save: async () => {}, send: async (_site, batch) => sent.push(digest('ÜBYS', batch, String)) }, 3000);
+  assert.equal(sent.length, 1, 'Tüm türler ders başına tek bildirimde');
+  const [mail] = sent;
+  for (const type of types) {
+    assert.ok(mail.subject.includes(type));
+    assert.ok(mail.html.includes(type));
+  }
+  assert.match(mail.body, /Vize · 80 · Sınıf Sıralaması 3 \/ 25/);
+  assert.match(mail.html, /Vize · 80 · Sınıf Sıralaması 3 \/ 25/);
+  const raw = message(config, mail);
+  const [, encoded] = /Content-Type: text\/html;[^\r]*\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]+?)\r\n--/.exec(raw);
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf8'), mail.html);
+
+  mergeSnapshot(state, 'ubys', await snapshot(true, '4 / 26'), 4000);
+  assert.deepEqual(state.pending, {});
+  assert.equal(dashboard(config, state).grades.find(grade => examLabel(grade) === 'Vize').fields['Sınıf Sıralaması'], '4 / 26');
+});
+
+test('Gmail uses the detailed rank and labels a make-up score in the regular exam row separately', () => {
+  const item = { id: 'detail', summaryId: 'overview', kind: 'grade', title: 'Ara Sınav', course: 'Örnek Ders',
+    fields: { 'Sınav Tipi': 'Ara Sınav', 'Sınav Notu': '85', 'Mazeret': '74', 'Sınıf Sıralaması': '3 / 25' } };
+  const change = { type: 'new', detectedAt: 1000, item };
+  const overview = { ...change, item: { id: 'overview', kind: 'grade', title: 'Vize', course: item.course,
+    fields: { 'Sütun 1': 'Vize', 'Sütun 2': '85' } } };
+
+  const mail = digest('ÜBYS', [overview, change], String);
+  assert.match(mail.subject, /Vize: 85 · Mazeret: 74/);
+  assert.match(mail.body, /Vize · 85 · Sınıf Sıralaması 3 \/ 25\nMazeret · 74/);
+  assert.equal((mail.body.match(/Vize · 85/g) || []).length, 1);
 });

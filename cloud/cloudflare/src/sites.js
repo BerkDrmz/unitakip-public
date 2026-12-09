@@ -347,7 +347,7 @@ export function capabilities(site, { detectedAnnouncements = false } = {}) {
       : level('partial', 'Yalnızca sayfadaki dosya bağlantıları'),
     assignments,
     exams,
-    grades: kinds.has('grade') ? level(ubys ? 'full' : 'partial', ubys ? 'Not tablosu (vize/final ayrıştırılır)' : 'Not tablosu satır satır; anlamı sınırlı')
+    grades: kinds.has('grade') ? level(ubys ? 'full' : 'partial', ubys ? 'Vize, mazeret, final ve bütünleme notları ile yayımlanan sınıf sıralaması okunur' : 'Not tablosu satır satır; anlamı sınırlı')
       : level('none', ogrenSite ? 'Öğreniyorum.net\'te not sayfası yok ("Performansım" yalnızca video/soru istatistiği gösterir)' : 'Bu bağlantı notu tanıyamaz'),
     pageChanges: onlyAnnouncements
       ? level('none', 'Arşivdeki duyurular ayrı kayıtlar olarak okunur') : level('full', 'Sayfa metni ve tablolardaki değişiklikler'),

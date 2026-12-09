@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { ChevronRight, GraduationCap } from "lucide-react";
+import { formatEcts } from "../../../src/academic.js";
 import { groupByCourse } from "../grade-groups.js";
 import { Card, Chip, Empty, FilterChips, PlatformDot, SearchField, Segmented } from "../components/ui/primitives.jsx";
 import { clean, search } from "../lib/format.js";
@@ -34,7 +35,7 @@ function GradeEntry({ entry, onOpen }) {
 }
 
 function UbysExamTable({ entries, onOpen }) {
-  const extra = ["Standart Sapma", "Harf Notu Aralığı"].filter(key =>
+  const extra = ["Sınıf Sıralaması", "Standart Sapma", "Harf Notu Aralığı"].filter(key =>
     entries.some(({ record }) => !isBlank(record.fields[key])),
   );
   return (
@@ -50,7 +51,10 @@ function UbysExamTable({ entries, onOpen }) {
             <tr key={id}>
               <th scope="row" className="px-2 py-3 font-medium">
                 <button className="text-left underline-offset-4 hover:underline" onClick={() => onOpen(record)}>
-                  {clean(record.fields["Sınav Adı"] || label)}
+                  {clean(label)}
+                  {record.fields["Sınav Adı"] && record.fields["Sınav Adı"] !== label && (
+                    <span className="block font-normal text-ink-2">{clean(record.fields["Sınav Adı"])}</span>
+                  )}
                 </button>
                 <span className={cn("mt-1 block text-[0.6875rem] font-normal", status === "published" ? "text-cool" : "text-ink-3")}>
                   {status === "published" ? "İlan Edildi" : record.surveyRequired ? "İlan bilgisi kapalı" : "İlan bekleniyor"}
@@ -129,6 +133,7 @@ export function GradesPage({ data, onOpen }) {
           {courses.map((c) => {
             const exams = c.entries.filter(e => e.record.ubysExam);
             const others = c.entries.filter(e => !e.record.ubysExam);
+            const ects = c.entries.find(({ record }) => Number.isFinite(record.ects))?.record.ects;
             const published = c.entries.filter(e => e.status === "published").length;
             return (
               <motion.div
@@ -143,6 +148,9 @@ export function GradesPage({ data, onOpen }) {
                       <p className="mt-1 flex items-center gap-1.5 text-xs text-ink-3">
                         <PlatformDot platform={c.platform} />
                         {platformLabel(c.platform)}
+                        {ects != null && (
+                          <span>· {formatEcts(ects)} AKTS</span>
+                        )}
                       </p>
                     </div>
                     <span

@@ -1,3 +1,5 @@
+import { gradeExamType } from "../../src/academic.js";
+
 const normalized = (value) =>
   String(value || "")
     .normalize("NFC")
@@ -6,34 +8,13 @@ const normalized = (value) =>
 
 export function examLabel(record) {
   const fields = record.fields || {};
-  const explicit =
-    fields["Sınav Adı"] ||
-    fields["Sınav Türü"] ||
-    fields["Sınav Tipi"] ||
-    fields["Sınav"] ||
-    fields["Değerlendirme Türü"] ||
-    fields["Sütun 1"];
   const title = String(record.title || "").startsWith(`${record.course} — `)
     ? record.title.slice(record.course.length + 3)
     : record.title;
-  const label = normalized(explicit || title).replace(/[:\s]+$/, "");
-  if (/\bmazeret\b/.test(label)) return "Mazeret";
-  if (
-    /(?:^|[^a-zçğıöşü])(?:vize|ara\s*sınav[ıi]?|midterm)(?:$|[^a-zçğıöşü])/.test(
-      label,
-    )
-  )
-    return "Vize";
-  if (
-    /(?:^|[^a-zçğıöşü])(?:final|yarıyıl\s*sonu|yıl\s*sonu)(?:$|[^a-zçğıöşü])/.test(
-      label,
-    )
-  )
-    return "Final";
-  return null;
+  return gradeExamType(fields, title);
 }
 
-const examOrder = label => ({ Vize: 0, Mazeret: 1, Final: 2 })[label] ?? 3;
+const examOrder = label => ({ Vize: 0, Mazeret: 1, Final: 2, Bütünleme: 3 })[label] ?? 4;
 
 export function gradeValue(record) {
   const fields = record.fields || {};

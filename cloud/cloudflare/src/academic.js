@@ -4,6 +4,22 @@ const fold = (value) =>
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/ı/g, "i");
+
+export function examType(value) {
+  const label = fold(value);
+  if (/\bmazeret(?:i|li)?\b/.test(label)) return "Mazeret";
+  if (/\b(?:butunleme|but\.?|resit)\b/.test(label)) return "Bütünleme";
+  if (/\b(?:final|(?:donem|yariyil|yil)\s+sonu)\b/.test(label)) return "Final";
+  if (/\b(?:vize|ara\s+sinavi?|midterm)\b/.test(label)) return "Vize";
+  return null;
+}
+
+export function gradeExamType(fields = {}, title = "") {
+  const labels = ["Sınav Adı", "Sınav Türü", "Sınav Tipi", "Sınav", "Değerlendirme Türü", "Sütun 1"];
+  const types = labels.map(label => examType(fields[label]));
+  return ["Mazeret", "Bütünleme", "Final", "Vize"].find(type => types.includes(type)) || examType(title);
+}
+
 export function isExam(item) {
   return (
     item?.kind === "quiz" ||
@@ -22,18 +38,23 @@ export function academicCategory(item) {
         ? "material"
         : "other";
 }
-export function gradeStatus(fields) {
-  if (Object.hasOwn(fields || {}, "Sınav Notu") && /^\d{1,2}[./]\d{1,2}[./]\d{4}\b/.test(fields?.["İlan Tarihi"] || "")) return "published";
-  if (fields?.["Ders Kodu"] && fields["Ders Adı"] && Object.hasOwn(fields, "Geçme Notu")) return "record";
-  // The two-column ÜBYS overview also says "Girmedi" before an exam is announced.
-  if (/^(vize|final|ara sinav|mazeret)\s*:?$/.test(fold(fields?.["Sütun 1"]).trim())) {
-    return /^\d+(?:[,.]\d+)?$/.test(String(fields["Sütun 2"] ?? "").trim()) ? "published" : "pending";
-  }
-  const scores = Object.entries(fields || {}).filter(
+function scoreFields(fields) {
+  return Object.entries(fields || {}).filter(
     ([label]) =>
       /(?:^|\s)(?:not|notu|puan|puani|score|grade)(?:$|\s)/.test(fold(label)) &&
       !/not sistemi|not turu|notu? araligi|not tipi/.test(fold(label)),
   );
+}
+
+export function gradeStatus(fields) {
+  if (Object.hasOwn(fields || {}, "Sınav Notu") && /^\d{1,2}[./]\d{1,2}[./]\d{4}\b/.test(fields?.["İlan Tarihi"] || "")) return "published";
+  if (/^(?:girmedi|gr)(?:\s*\(gr\))?$/.test(fold(fields?.["Sınav Notu"]).trim())) return "pending";
+  if (fields?.["Ders Kodu"] && fields["Ders Adı"] && Object.hasOwn(fields, "Geçme Notu")) return "record";
+  // The two-column ÜBYS overview also says "Girmedi" before an exam is announced.
+  if (examType(fields?.["Sütun 1"])) {
+    return /^\d+(?:[,.]\d+)?$/.test(String(fields["Sütun 2"] ?? "").trim()) ? "published" : "pending";
+  }
+  const scores = scoreFields(fields);
   if (!scores.length) return "record";
   return scores.some(
     ([, value]) =>
@@ -44,3 +65,41 @@ export function gradeStatus(fields) {
     ? "published"
     : "pending";
 }
+
+export function publishedGradeValue(fields) {
+  if (gradeStatus(fields) !== "published") return "";
+  const value = fields["Sınav Notu"] ?? fields.Not ?? fields["Sütun 2"] ?? scoreFields(fields)[0]?.[1];
+  const result = String(value ?? "").trim();
+  return /^[-–—]$/.test(result) ? "" : result;
+}
+
+export function gradeCourseName(item) {
+  const name = String(item.fields?.["Ders Adı"] || "").trim();
+  return name && !/^[-–—]$/.test(name) ? name : String(item.course || "");
+}
+const courseKey = course => course.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("tr");
+
+export function gradeCredits(item) {
+  const value = String(item.fields?.AKTS ?? item.fields?.ECTS ?? "").trim();
+  if (!/^\d+(?:[.,]\d+)?$/.test(value)) return undefined;
+  const number = Number(value.replace(",", "."));
+  return Number.isFinite(number) ? number : undefined;
+}
+
+export function courseCreditLookup(items) {
+  const creditsByCourse = new Map();
+  for (const item of items) {
+    if (item.kind !== "grade") continue;
+    const name = courseKey(gradeCourseName(item)), credits = gradeCredits(item);
+    if (!name || credits === undefined) continue;
+    if (!creditsByCourse.has(name)) creditsByCourse.set(name, new Set());
+    creditsByCourse.get(name).add(credits);
+  }
+  return item => {
+    const matches = creditsByCourse.get(courseKey(gradeCourseName(item)));
+    return gradeCredits(item) ?? (matches?.size === 1 ? matches.values().next().value : undefined);
+  };
+}
+
+const ectsFormatter = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 6 });
+export const formatEcts = value => ectsFormatter.format(value);

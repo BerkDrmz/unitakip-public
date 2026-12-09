@@ -11,7 +11,12 @@ const wrapped = (bytes) => b64(bytes).match(/.{1,76}/g)?.join('\r\n') || '';
 export function message(config, mail, attachments = []) {
   const from = address(config.smtp.username), to = address(config.to);
   const boundary = `unitakip-${crypto.randomUUID()}`;
-  const textPart = `Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(new TextEncoder().encode(mail.body))}`;
+  const plain = `Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(new TextEncoder().encode(mail.body))}`;
+  const inner = `unitakip-alt-${crypto.randomUUID()}`;
+  const textPart = typeof mail.html === 'string' && mail.html
+    ? `Content-Type: multipart/alternative; boundary="${inner}"\r\n\r\n--${inner}\r\n${plain}\r\n--${inner}\r\n` +
+      `Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(new TextEncoder().encode(mail.html))}\r\n--${inner}--`
+    : plain;
   const files = attachments.map((file) => `Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename="${encoded(file.name.replace(/[\r\n]/g, '_'))}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(file.bytes)}`);
   return [`From: UniTakip <${from}>`, `To: <${to}>`, `Subject: ${encoded(mail.subject)}`,
     `Date: ${new Date().toUTCString()}`, `Message-ID: <${hash(mail.id || crypto.randomUUID())}@unitakip.local>`, 'MIME-Version: 1.0',

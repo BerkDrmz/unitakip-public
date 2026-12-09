@@ -2,6 +2,7 @@ import { classroomSnapshot, isClassroomURL } from './classroom.js';
 import { brokerSnapshot } from './classroom-broker-client.js';
 import { PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
 import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, mergeSnapshot, queueNotice, flushQueue, digest, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL } from './core.js';
+import { courseCreditLookup } from './academic.js';
 import { SiteClient } from './http.js';
 import { moodleSnapshot, moodleCall } from './moodle.js';
 import { hash } from './hash.js';
@@ -197,7 +198,10 @@ async function files(state, sites, clients, store, now, deadline, budget = null)
 }
 
 export async function sendGroup(connect, config, state, store, name, group) {
-  const mail = digest(siteName(state, name), group, date);
+  const gradeItems = Object.values(state.platforms[name]?.items || {})
+    .filter(record => !record.missingSince).map(record => record.item);
+  const mail = digest(siteName(state, name), group, date, courseCreditLookup(gradeItems));
+  if (!mail.gradeNotice) delete mail.html;
   mail.id = group.map((change) => change.id).sort().join('/');
   if (group.every((change) => change.noticeKey?.startsWith('status/'))) mail.subject = `[UniTakip] ${group[0].item.title}`;
   else {

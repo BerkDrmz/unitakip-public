@@ -2,7 +2,7 @@ import { isClassroomURL } from './classroom.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
 import { reportStatus } from './health.js';
 import { cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink } from "./core.js";
-import { isExam, gradeStatus } from "./academic.js";
+import { courseCreditLookup, gradeCourseName, gradeStatus, isExam } from "./academic.js";
 import { hash } from "./hash.js";
 import {
   PRESETS,
@@ -107,6 +107,7 @@ export function dashboard(
       // Kaybolmuş (missingSince) kayıtlar yalnızca yeniden bildirimi önlemek için tutulur; panelde gösterilmez.
       items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => entry.item);
     const surveyGrades = new Set(record?.surveyGrades || []);
+    const courseCredits = courseCreditLookup(items);
     const detailedGrades = new Set(items.filter(item => item.kind === "grade" && item.summaryId).map(item => item.summaryId));
     const counts = {
       items: items.length,
@@ -156,7 +157,9 @@ export function dashboard(
         const ubysExam = site.preset === "bartin-ubys" && Boolean(fields["Sütun 1"] || fields["Sınav Tipi"]);
         const surveyRequired = surveyGrades.has(item.summaryId || item.id);
         const status = gradeStatus(fields);
-        grades.push({ ...common, fields, status: surveyRequired && status === "pending" ? "record" : status,
+        const ects = courseCredits(item);
+        grades.push({ ...common, course: short(gradeCourseName(item)), fields, ...(ects === undefined ? {} : { ects }),
+          status: surveyRequired && status === "pending" ? "record" : status,
           ...(ubysExam ? { ubysExam, surveyRequired } : {}) });
       }
       if (item.kind === "file" || item.files?.length) {

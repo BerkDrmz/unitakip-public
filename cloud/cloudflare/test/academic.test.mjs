@@ -145,7 +145,8 @@ test("published exam grade queues an update and successful mail retains the actu
     },
     now + 2,
   );
-  assert.ok(sent.body.includes("Not: - → 85"));
+  assert.match(sent.body, /Vize · 85/);
+  assert.match(sent.subject, /Vize: 85 · Algoritmalar/);
   assert.equal(state.activity[0].category, "grade");
   assert.equal(state.activity[0].detail, "Not: - → 85");
   assert.equal(Object.keys(state.pending).length, 0);
