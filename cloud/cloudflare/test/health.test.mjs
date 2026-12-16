@@ -265,6 +265,18 @@ test('a good session check cannot hide a failing content section', () => {
   assert.equal(state.platforms.x.error, null);
 });
 
+test('a successful session ping cannot close a content outage or cancel the retry', () => {
+  const state = stateAt();
+  state.platforms.x.networkRetryAt = now + 300000;
+  platformFailure(state, 'x', 'network', now);
+  platformRecovered(state, 'x', now + 1);
+  assert.equal(state.platforms.x.error, 'network');
+  assert.equal(state.platforms.x.networkRetryAt, now + 300000);
+  platformRecovered(state, 'x', now + 2, { full: true });
+  assert.equal(state.platforms.x.error, null);
+  assert.equal(state.platforms.x.networkRetryAt, undefined);
+});
+
 test('pausing one site holds its pending mail across retries and resume delivers it once', async () => {
   const state = stateAt();
   state.sites = [{ id: 'x' }, { id: 'other' }, { id: 'system', paused: true }];
@@ -322,7 +334,8 @@ test('Moodle token is checked between full scans and urgent warning is attempted
   state.platforms.web = { items: {}, scopes: {}, lastSuccess: at, error: null };
   const cfg = { platforms: {
     sanal: { type: 'moodle', base_url: 'https://sanalogrenme.bartin.edu.tr', token: 'fake' },
-    web: { type: 'webpages', base_url: 'https://www.uni.edu.tr', pages: [{ id: 'p', url: 'https://www.uni.edu.tr/p' }] },
+    web: { type: 'webpages', base_url: 'https://www.uni.edu.tr', cookies: [{ name: 'session', value: 'valid', domain: 'www.uni.edu.tr' }],
+      pages: [{ id: 'p', url: 'https://www.uni.edu.tr/p' }] },
   } };
   let current = state, warningAttempted = false, checkedNext = false;
   await tick(cfg, { load: async () => structuredClone(current), save: async (s) => { current = structuredClone(s); } },

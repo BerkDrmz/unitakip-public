@@ -91,7 +91,9 @@ test('an old content backlog cannot spend the quota before all newly detected si
   let state = emptyState(); Object.assign(state, { armed: true, nextFullAt: NOW + 3600000, lastDailySummary: '2026-11-12', sequence: 200 });
   const config = { to: 'owner@example.org', smtp: { username: 'owner@gmail.com', password: 'abcdefghijklmnop' }, platforms: {} };
   for (const id of ['a', 'b', 'c']) {
-    config.platforms[id] = { ...web, base_url: `https://${id}.school.example.org/`, pages: [{ id: 'p', url: `https://${id}.school.example.org/p` }] };
+    config.platforms[id] = { ...web, base_url: `https://${id}.school.example.org/`,
+      cookies: [{ name: 'session', value: 'expired', domain: `${id}.school.example.org` }],
+      pages: [{ id: 'p', url: `https://${id}.school.example.org/p` }] };
     state.platforms[id] = { items: {}, scopes: {}, lastSuccess: NOW, error: null };
   }
   for (let i = 0; i < 180; i++) state.pending['old-' + i] = { id: 'old-' + i, platform: 'a', type: 'new', item: { title: 'Old content' }, nextAttempt: NOW, attempts: 0 };

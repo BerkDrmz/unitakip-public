@@ -1,3 +1,4 @@
+import { LIVENESS_KEY, liveness, livenessRecord } from './liveness.js';
 import { CLASSROOM_SCRIPT_LIMIT, CLASSROOM_SCRIPT_PATH, importClassroomScriptSnapshot, issueClassroomScriptKey, matchesClassroomScriptKey, readClassroomScriptSnapshot, validClassroomScriptKey, verifyClassroomScriptKey } from './classroom-script.js';
 import { hash } from './hash.js';
 import { CLASSROOM_CALLBACK, classroomConsent, classroomCookie, classroomOAuth, classroomRandomToken, exchangeClassroomCode, isClassroomURL, validClassroomCallback } from './classroom.js';
@@ -52,6 +53,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
     if (path === '/health') return json({ ok: true, service: 'UniTakip' });
+    // Dış canlılık kontrolü: istemcinin başlıkları Durable Object'e taşınmaz.
+    if (path === '/health/live') return request.method === 'GET' ? object(env).fetch(new Request('https://monitor.internal/liveness')) : json({ error: 'method' }, 405);
     if (path === CLASSROOM_CALLBACK && request.method === 'GET') return object(env).fetch(request);
     if (path === '/oauth/classroom/start' && request.method === 'GET') {
       if (!classroomBroker(env)) return json({ error: 'not_found' }, 404);
@@ -385,6 +388,12 @@ export class Monitor {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === CLASSROOM_CALLBACK && request.method === 'GET') return this.finishClassroom(request);
+    if (path === '/liveness') {
+      try {
+        const report = liveness(await this.ctx.storage.get(LIVENESS_KEY), Date.now());
+        return json(report, report.ok ? 200 : 503);
+      } catch { return json({ ok: false, reason: 'storage' }, 503); }
+    }
     if (path === '/oauth/classroom/start' && request.method === 'GET') return this.openSharedClassroom(request);
     if (path === '/panel/sites/google') return this.connectClassroom(request);
     if (path === '/panel/sites/google/status') return this.finishSharedClassroom(request);
@@ -510,6 +519,8 @@ export class Monitor {
       if (this.env.LIVE_ENABLED !== 'true') return json({ disabled: true }, 409);
       if (path === '/ubys-keepalive') { await keepUbysSession(config, store, { connect }); return json({ ok: true }); }
       const { manualPending, fastPending, ...result } = await tick(config, store, connect, { panelURL: this.env.PANEL_URL, force: path === '/run', scheduled: path === '/tick' ? (new URL(request.url).searchParams.get('source') === 'alarm' ? 'alarm' : 'cron') : false, onProgress: (value) => { this.checkProgress = value; } });
+      // Canlılık kaydı yalnızca kontrol hatasız bittiğinde yazılır; hata veren kontrol dışarıdan "durmuş" görünür.
+      if (path === '/tick') await this.ctx.storage.put(LIVENESS_KEY, livenessRecord(result, Date.now()));
       // Hızlı veya elle başlatılan tur kotaya sığmadıysa birkaç saniye sonra kaldığı yerden sürer.
       if (manualPending || fastPending) await this.ctx.storage.setAlarm(Date.now() + 3000);
       return json(result);

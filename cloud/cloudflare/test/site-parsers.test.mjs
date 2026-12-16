@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { webSnapshot, parsePage, parseOgrenCountdown, ubysCourseTabs, mergeSnapshot, emptyState, digest, flushQueue } from '../src/core.js';
+import { SiteClient } from '../src/http.js';
 import { hash } from '../src/hash.js';
 import { dashboard } from '../src/panel.js';
 import { message } from '../src/smtp.js';
@@ -294,6 +295,102 @@ test('Bartın archives retain stable announcement links and migrate from the old
   const missing = await read('<main>Arşive ulaşılamadı</main>');
   assert.deepEqual(missing.complete, []);
   assert.equal(missing.errors[0].code, 'site');
+});
+
+test('Bartın outages use only the current Istanbul month on the same site and keep stable announcement IDs', async () => {
+  for (const host of ['fen', 'btbs']) {
+    const base_url = `https://${host}.bartin.edu.tr/`;
+    const url = base_url + 'duyuru-arsiv.html';
+    const alternate = base_url + 'arsiv/2027/1/duyuru-arsiv.html';
+    const site = { base_url, pages: [{ id: 'p', kind: 'announcement', url }] };
+    const html = '<main><article><time>01/01/2027</time><a href="/duyurular/test.html">Test</a></article></main>';
+    const requests = [];
+    const client = new SiteClient(site, {
+      clock: () => Date.parse('2026-12-31T21:01:00Z'), deadline: Infinity, pause: async () => {},
+      fetcher: async target => {
+        requests.push(target);
+        return target === alternate ? new Response(html) : new Response('', { status: 503 });
+      },
+    });
+    const fallback = await webSnapshot(site, client);
+    assert.deepEqual(requests, [url, url, alternate]);
+    const primary = await webSnapshot(site, { request: async () => ({ text: html, url }) });
+    assert.equal(primary.items.length, 1);
+    assert.deepEqual(fallback, primary);
+    const state = emptyState();
+    mergeSnapshot(state, host, primary, client.clock());
+    client.fetcher = async target => target === alternate
+      ? new Response(html.replace('test.html', 'older.html')) : new Response('', { status: 503 });
+    const stale = await webSnapshot(site, client, null, {}, state.platforms[host]);
+    assert.equal(stale.errors[0]?.code, 'network');
+    assert.deepEqual(stale.complete, []);
+    for (const invalid of ['<main>Missing</main>', html.replace('01/01/2027', '31/12/2026')]) {
+      client.fetcher = async target => target === alternate ? new Response(invalid) : new Response('', { status: 503 });
+      const failed = await webSnapshot(site, client);
+      assert.deepEqual(failed.complete, []);
+      assert.equal(failed.errors[0].code, 'network');
+    }
+  }
+});
+
+test('Bartın month rollover preserves history and reports the first new announcement once', async () => {
+  for (const host of ['btbs', 'fen']) {
+    const url = `https://${host}.bartin.edu.tr/duyuru-arsiv.html`;
+    const page = { id: 'arsiv', kind: 'announcement', url };
+    const read = (rows, link = '/arsiv/2026/11/duyuru-arsiv.html') => webSnapshot({ pages: [page] }, {
+      request: async () => ({ url, text: `<main><div class="content-area"><div class="col-lg-10"><ul class="list-group"> ${rows} </ul></div>
+        <div class="col-lg-2"><a href="${link}">Kasım</a></div></div></main>` }),
+    });
+    const row = (i, date) => `<li class="list-group-item"><div class="col-2">${date}</div><div class="col-10"><a href="/${i}.html">Duyuru ${i}</a></div></li>`;
+    const state = emptyState();
+    const midnight = Date.parse('2026-12-01T00:00:00+03:00');
+    const merge = (snapshot, offset) => mergeSnapshot(state, host, snapshot, midnight + offset, { notifyRemoved: true });
+    merge(await read(Array.from({ length: 6 }, (_, i) => row(i, '30/11/2026')).join('')), -60000);
+    const empty = await read('');
+    assert.deepEqual(empty.errors, []);
+    assert.deepEqual(empty.complete, ['arsiv']);
+    for (const n of [0, 60000, 120000]) merge(empty, n);
+    assert.equal(state.platforms[host].lastSuccess, midnight + 120000);
+    assert.equal(Object.values(state.platforms[host].items).filter(r => !r.missingSince).length, 6);
+    assert.deepEqual(state.pending, {});
+    const first = await read(row(7, '01/12/2026'));
+    merge(first, 180000);
+    merge(first, 240000);
+    assert.deepEqual(Object.values(state.pending).map(c => [c.type, c.item.title]), [['new', 'Duyuru 7']]);
+    merge(empty, 300000);
+    assert.deepEqual(Object.values(state.pending).map(c => c.type), ['new', 'removed']);
+    const fresh = emptyState();
+    mergeSnapshot(fresh, host, empty, midnight);
+    mergeSnapshot(fresh, host, first, midnight + 60000);
+    assert.deepEqual(Object.values(fresh.pending).map(c => c.item.title), ['Duyuru 7']);
+    for (const broken of [await read('<li>Format değişti</li>'), await read('Bakım'), await read('', 'https://example.org/arsiv/2026/11/duyuru-arsiv.html')]) {
+      assert.deepEqual(broken.complete, []);
+      assert.equal(broken.errors[0].code, 'site');
+    }
+  }
+});
+
+test('Bartın archive tolerates changed layout without turning navigation or unreadable pages into announcements', async () => {
+  const url = 'https://btbs.bartin.edu.tr/duyuru-arsiv.html';
+  const page = { id: 'duyuru', kind: 'announcement', url };
+  const read = html => webSnapshot({ pages: [page] }, { request: async () => ({ url, text: html }) });
+  const original = '<main><div class="content-area"><div class="col-lg-10"><ul class="list-group"><li class="list-group-item"><div class="col-2">02/01/2027</div><div class="col-10"><a href="/duyurular/ornek.html">Örnek duyuru</a></div></li></ul></div></div></main>';
+  const entry = '<article><time datetime="2027-01-02T09:00:00+03:00"></time><a href="/duyurular/ornek.html">Örnek duyuru</a></article>';
+  const nav = '<nav>'+entry.replace('ornek.html', 'menu.html')+'</nav>';
+  const index = '<aside><a href="'+new URL('/arsiv/2026/12/duyuru-arsiv.html', url).href+'">Aralık</a></aside>';
+  const expected = (await read(original)).items;
+  assert.equal(expected.length, 1);
+  for (const content of [entry, '<section aria-label="Duyurular">'+entry+'</section>']) {
+    const snapshot = await read('<div role="main">'+nav+content+index+'</div>');
+    assert.deepEqual(snapshot.items, expected);
+    assert.deepEqual(snapshot.errors, []);
+  }
+  const blank = await read('<main>'+nav+'<ol aria-label="Duyurular"></ol>'+index+'</main>');
+  assert.deepEqual(blank.complete, ['duyuru']);
+  assert.deepEqual(blank.items, []);
+  for (const content of [nav+index, '<ul></ul>'+index, '<div class="announcements">Liste yüklenemedi</div>'+index]) {
+    assert.equal((await read('<main>'+content+'</main>')).errors[0]?.code, 'site');
+  }
 });
 
 test('ÜBYS exam types reach Notlar and Gmail while the class rank is ignored', async () => {

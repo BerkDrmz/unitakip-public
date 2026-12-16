@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { emptyState, mergeSnapshot, webSnapshot } from '../src/core.js';
-import { tick } from '../src/runtime.js';
+import { keepUbysSession, tick } from '../src/runtime.js';
 
 function fixture() {
   const now = Date.now(), state = emptyState();
   const config = { platforms: Object.fromEntries(['a', 'b', 'c'].map((id) => [id, {
     type: 'webpages', base_url: `https://${id}.uni.edu.tr/`, download_files: false,
+    cookies: [{ name: 'session', value: 'original', domain: `${id}.uni.edu.tr`, path: '/' }],
     pages: [{ id: 'p', url: `https://${id}.uni.edu.tr/p`, content_selector: '#c' }],
   }])) };
   // Günlük özet bugün için gönderilmiş sayılır: bu testler değişiklik olmayan ara kontrolleri sınar.
   Object.assign(state, { armed: true, nextFullAt: now + 3600000, lastStatusReportAt: now, lastDailySummary: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(now) });
-  for (const id of Object.keys(config.platforms)) state.platforms[id] = { items: {}, scopes: {}, guards: {}, cookies: [], lastSuccess: now, error: null };
+  for (const id of Object.keys(config.platforms)) state.platforms[id] = { items: {}, scopes: {}, guards: {}, cookies: config.platforms[id].cookies, lastSuccess: now, error: null };
   return { state, config };
 }
 const noMail = () => { throw Error('SMTP must not run during an unchanged health check'); };
@@ -121,16 +122,17 @@ test('request budget: a full scan that exceeds the per-run subrequest allowance 
   const usage = (await import('../src/core.js')).usageStatus(current);
   assert.equal(usage.deferred, 1); assert.equal(usage.resuming, true); assert.equal(usage.peak, perRun[0]);
   await run();
-  assert.equal(perRun[1], 22);                                      // kalan site okunur; a ve b yeniden taranmaz, yalnızca oturumları yoklanır
+  assert.equal(perRun[1], 20);                                      // yalnızca kalan site okunur
   assert.equal(current.fullRound, undefined); assert.ok(current.lastFullAt); assert.ok(current.nextFullAt > Date.now());
   assert.equal(Object.keys(current.platforms.c.items).length, 20);
   await run();
-  assert.equal(perRun[2], 3);                                       // sonraki çalışma: site başına tek oturum kontrolü
+  assert.equal(perRun[2], 0);                                       // herkese açık sayfalar oturum yoklaması gerektirmez
 });
 
 test('keep-alive: during a multi-run full scan every cookie site is contacted in every run, and known costs prevent half reads', async () => {
   const now = Date.now(), state = emptyState();
   const config = { platforms: Object.fromEntries(['a', 'b', 'c'].map((id) => [id, { type: 'webpages', base_url: `https://${id}.uni.edu.tr/`, download_files: false,
+    cookies: [{ name: 'session', value: 'original', domain: `${id}.uni.edu.tr`, path: '/' }],
     pages: Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, url: `https://${id}.uni.edu.tr/p${i}` })) }])) };
   Object.assign(state, { armed: true, nextFullAt: now - 1, lastStatusReportAt: now });
   let current = state; const runs = [];
@@ -171,12 +173,14 @@ test('a rejected web session is confirmed with the stored cookie and can recover
   assert.deepEqual(current.connectionLog.map((entry) => entry.code), ['auth', 'ok']);
 });
 
-test('ÜBYS verifies a suspected session failure and retries the same page with the trusted cookie', async () => {
+test('ÜBYS retries a blocked page and confirms persistent sign-out across independent checks', async (t) => {
   const origin = 'https://ubys.bartin.edu.tr', endpoint = '/conversation/GetMyNewMessagesCount', now = Date.now();
+  let clock = now;
+  t.mock.method(Date, 'now', () => clock);
   const config = { platforms: { ubys: { type: 'webpages', base_url: origin + '/', download_files: false,
     cookies: [{ name: 'sid', value: 'good', domain: 'ubys.bartin.edu.tr', path: '/' }],
     pages: [{ id: 'p', url: origin + '/p' }] } } };
-  let state = { ...emptyState(), armed: true, intervalMinutes: 10, lastStatusReportAt: now };
+  let state = { ...emptyState(), armed: true, intervalMinutes: 10 };
   const store = { load: async () => structuredClone(state), save: async (value) => { state = structuredClone(value); } };
   const seen = [];
   let expired = false, pageReads = 0;
@@ -199,9 +203,28 @@ test('ÜBYS verifies a suspected session failure and retries the same page with 
   expired = true;
   await tick(config, store, noMail, options);
   assert.deepEqual(seen, ['/p', endpoint].map((path) => [path, 'sid=good']));
-  assert.equal(state.platforms.ubys.error, 'auth');
+  assert.equal(state.platforms.ubys.error, null);
   assert.equal(state.platforms.ubys.cookies[0].value, 'good');
-  assert.ok(Object.values(state.pending).some((change) => change.item.title === 'Yeniden giriş gerekiyor'));
+  assert.equal(state.platforms.ubys.ubysAuthCheck.at, clock);
+  assert.equal(Object.values(state.pending).filter(change => change.noticeKey?.startsWith('incident/')).length, 0);
+
+  clock += 5 * 60000;
+  expired = false;
+  await keepUbysSession(config, store, options);
+  assert.equal(state.platforms.ubys.ubysAuthCheck, undefined);
+  assert.equal(state.platforms.ubys.error, null);
+
+  expired = true;
+  clock += 5 * 60000;
+  await keepUbysSession(config, store, options);
+  await tick(config, store, noMail, options);
+  assert.equal(state.platforms.ubys.error, null);
+  clock += 5 * 60000;
+  await keepUbysSession(config, store, options);
+  assert.equal(state.platforms.ubys.error, 'auth');
+  await tick(config, store, noMail, options);
+  assert.equal(state.platforms.ubys.cookies[0].value, 'good');
+  assert.equal(Object.values(state.pending).filter(change => change.item.title === 'Yeniden giriş gerekiyor').length, 1);
 });
 
 test('request budget: a single site that alone exceeds the allowance is reported instead of blocking the others forever', async () => {

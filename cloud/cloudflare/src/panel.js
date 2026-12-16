@@ -441,10 +441,16 @@ export async function panelAction(
 /** Site kaydı işlemleri (ekle/düzenle, duraklat, sürdür, kaldır). Çağıran durumu kaydeder. */
 export function siteAction(action, payload, state, config, now = Date.now()) {
   ensureSites(state, config, now);
-  if (action === "save") return { ok: true, site: saveSite(state, payload, now).id };
-  if (action === "pause" || action === "resume") {
-    setPaused(state, String(payload.id || ""), action === "pause", now);
-    return { ok: true };
+  if (action === "save" || action === "pause" || action === "resume") {
+    const site = action === "save"
+      ? saveSite(state, payload, now)
+      : setPaused(state, String(payload.id || ""), action === "pause", now);
+    if (state.armed && !site.paused) {
+      // İçeriği değişen ya da yeniden başlatılan site bir sonraki turu beklemesin.
+      state.nextFullAt = now;
+      if (state.fullRound) state.fullRound.done = state.fullRound.done.filter(id => id !== site.id);
+    }
+    return action === "save" ? { ok: true, site: site.id } : { ok: true };
   }
   if (action === "remove") {
     removeSite(state, String(payload.id || ""), now);

@@ -105,7 +105,7 @@ Gönderen Gmail hesabında iki adımlı doğrulamayı aç ve UniTakip için 16 k
 
 ### 3. Paneli kendi Cloudflare hesabında yayımla
 
-Cloudflare’da **Workers & Pages** bölümünde kendine bir `workers.dev` alt alanı seç. [Worker ayarları](cloud/cloudflare/wrangler.jsonc) dosyasında `PANEL_URL` değerine `https://unitakip.ornek-hesap.workers.dev` biçimindeki kendi adresini, sondaki `/` olmadan yaz. Böylece e-postalardaki bağlantılar senin panelini açar. [Cloudflare alt alan rehberi](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
+Cloudflare’da **Workers & Pages** bölümünde kendine bir `workers.dev` alt alanı seç. [Worker ayarları](cloud/cloudflare/wrangler.jsonc) dosyasında `PANEL_URL` değerine `https://unitakip.<alt-alan-adın>.workers.dev` biçimindeki kendi adresini, sondaki `/` olmadan yaz. Böylece e-postalardaki bağlantılar senin panelini açar. [Cloudflare alt alan rehberi](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)
 
 ```sh
 cd cloud/cloudflare
@@ -125,7 +125,7 @@ cd ../..
 Terminal proje klasöründeyken aşağıdaki ilk komutta örnek adres yerine Cloudflare’ın dağıtım sonunda gösterdiği kendi `https://…workers.dev` adresini yaz. Gmail kontrolü başarılı olunca bu adres sonraki komutlar ve Classroom kurulumu için yerelde kaydedilir.
 
 ```sh
-node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.ornek-hesap.workers.dev" &&
+node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.workers.dev" &&
   node cloud/cloudflare/manage.mjs start &&
   node cloud/cloudflare/manage.mjs status
 ```
@@ -177,6 +177,8 @@ UniTakip’te **Siteler** sayfasını aç. Bir sitenin kartındaki **Son başar�
 
 ÜBYS oturumu yaklaşık 5 dakikada bir yoklanır. Geçici bir giriş hatasında UniTakip mevcut bağlantıyı tekrar dener. Okul veya Google bağlantının geçersiz olduğunu doğrularsa yeniden bağlanman gerekir.
 
+Panel adresinin sonuna `/health/live` ekleyerek zamanlayıcıyı ve e-posta kuyruğunu kontrol edebilirsin. İlk zamanlanmış taramaya kadar `no_check` görünür. `stale` son kontrolün geciktiğini, `mail` ise gönderilmeyi bekleyen en az bir bildirimin üç saati doldurduğunu belirtir. Tek tek sitelerin durumunu **Siteler** sayfasında görebilirsin.
+
 Cloudflare tarafında **Workers & Pages → unitakip → Settings → Trigger Events → View events** yolundan zamanlanmış çalışmaları görebilirsin. İki zamanlama dağıtım sırasında proje ayarlarından kurulur. [Cloudflare zamanlanmış görevler rehberi](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
 
 <a id="yeniden-giris"></a>
@@ -188,7 +190,7 @@ Cloudflare tarafında **Workers & Pages → unitakip → Settings → Trigger Ev
 | **UniTakip giriş ekranı** | Kendi panel adresini aç, **Giriş kodu gönder** düğmesine bas ve Gmail’e gelen kodu gir. Bu işlem telefonda da bilgisayarda da çalışır. Panel oturumunun kapanması arka plan takibini durdurmaz. |
 | **Bir okul sitesinde “Giriş gerekli”** | Gmail’deki yeniden bağlanma bağlantısını aç veya panelde **Siteler → ilgili site → Panelden yeniden bağlan** yolunu izle. Sitenin kendi kullanıcı adı ve şifresiyle giriş destekleniyorsa telefondan da bilgisayardan da **Bağlan**’a bas. Site SMS kodu isterse kodu gir ve **Doğrula**’ya bas. Eski bir uyarı seni **Bugün** ekranına getirirse **Siteler** kartına bak. Oturum arada düzelmişse yeni giriş gerekmez. Diğer etkin sitelerin takibi sürer. |
 | **Classroom aktarımı gecikti** | [Classroom bağlantısını yeniden çalıştırma](docs/google-classroom.md#baglanti-duserse) adımlarını izle. |
-| **“Siteye ulaşılamadı” veya bakım uyarısı** | Biraz sonra **Bağlantıyı test et** ile tekrar dene. Site yeniden yanıt verdiğinde son başarılı kontrol zamanına bak. |
+| **“Siteye ulaşılamadı” veya bakım uyarısı** | UniTakip önceki kayıtları korur ve yeniden dener. Bartın Fen Fakültesi ve BTBS için ana duyuru arşivine ulaşılamazsa aynı sitenin aylık arşivini de kontrol eder. Site açıldığında **Şimdi kontrol et** ile taramayı başlatabilir, sonucu **Siteler** sayfasından doğrulayabilirsin. |
 
 <a id="e-devlet-terminal"></a>
 

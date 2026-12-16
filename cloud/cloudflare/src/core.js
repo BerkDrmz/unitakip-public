@@ -2,7 +2,7 @@ import { load } from 'cheerio/slim';
 import * as URI from 'uri-js';
 import { hash } from './hash.js';
 import { academicCategory, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, publishedGradeValue } from './academic.js';
-import { PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements } from './web-announcements.js';
+import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements } from './web-announcements.js';
 
 export class MonitorError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -101,6 +101,7 @@ export function makeItem(scope, id, kind, title, data = {}) {
   return withoutClassRank({ scope, id: `${scope}/${id}`, kind, title: text(title), body: '', url: '', ...data });
 }
 
+const BARTIN_ARCHIVE_FORMAT = 'bartin-announcements-v1';
 const BARTIN_ARCHIVE_PATH = '/duyuru-arsiv.html';
 const BARTIN_ARCHIVE_HOSTS = new Set(['btbs.bartin.edu.tr', 'fen.bartin.edu.tr']);
 
@@ -129,38 +130,101 @@ export function bartinAnnouncementLink(href, archive) {
   } catch { return ''; }
 }
 
+const BARTIN_MONTH_PATH = /^\/arsiv\/\d{4}\/(?:0?[1-9]|1[0-2])\/duyuru-arsiv\.html$/;
+const ARCHIVE_CONTENT = 'main, [role="main"]';
+const ARCHIVE_SIDEBAR = 'nav, header, footer, aside, [role="navigation"], .sidebar, .col-lg-2';
+
+function hasBartinMonthIndex($, main, url) {
+  return main.find('a[href]').toArray().some(link => {
+    try {
+      const month = new URL($(link).attr('href'), url);
+      return month.origin === new URL(url).origin && BARTIN_MONTH_PATH.test(month.pathname);
+    } catch { return false; }
+  });
+}
+
 function parseBartinAnnouncements(html, url, page) {
   const $ = load(html);
-  const rows = $('main .content-area .col-lg-10 > ul.list-group > li.list-group-item');
-  if (!rows.length) throw new MonitorError('site', 'Bartın duyuru arşivi okunamadı.');
+  const main = $(ARCHIVE_CONTENT);
+  const exact = main.find('.content-area .col-lg-10 > ul.list-group');
+  // Sütun sınıfları değişse de etiketli liste, tarih ve duyuru bağlantısı birlikte tanınır.
+  const named = main.find('.duyurular, .announcements, [aria-label], [data-announcements]').filter((_, el) =>
+    !$(el).closest(ARCHIVE_SIDEBAR).length && ($(el).is('.duyurular, .announcements, [data-announcements]') ||
+      /^(?:duyurular|duyuru arşivi?|announcements)$/iu.test(text($(el).attr('aria-label')))));
+  const lists = exact.add(named);
   const entries = new Map();
-  for (const row of rows) {
-    const anchor = $(row).find('.col-10 a[href]').first();
-    const title = text(anchor.text());
-    const href = anchor.attr('href');
-    if (!title || !href) continue;
-    const source = bartinAnnouncementLink(href, url);
+  const candidates = main.find('a[href]').filter((_, el) => !$(el).closest(ARCHIVE_SIDEBAR).length);
+  for (const el of candidates) {
+    const anchor = $(el);
+    const source = bartinAnnouncementLink(anchor.attr('href'), url);
     if (!source) continue;
-    const date = text($(row).find('.col-2').first().text());
+    const path = new URL(source).pathname;
+    if (path === BARTIN_ARCHIVE_PATH || BARTIN_MONTH_PATH.test(path)) continue;
+    const row = anchor.closest('li, tr, article, [role="listitem"], .announcement-item, .duyuru');
+    if (!row.length) continue;
+    const inside = row.parents().toArray().some(parent => lists.is(parent));
+    const original = inside && anchor.closest('.col-10').length && row.is('li.list-group-item');
+    const title = text(anchor.text());
+    const time = row.find('time').first();
+    const raw = text(time.attr('datetime') || time.text() || row.text());
+    const matched = raw.match(/\b(?:\d{1,2}[./]\d{1,2}[./]\d{4}|\d{4}-\d{2}-\d{2})(?!\d)/)?.[0];
+    const iso = announcementDateKey(matched);
+    const date = text(row.find('.col-2').first().text()) || (iso ? iso.split('-').reverse().join('/') : '');
+    if (!title || (!original && (!date || (!inside && !/^\/duyurular\//i.test(path))))) continue;
     // Bazı duyurular aynı yönlendirme adresini farklı tarihlerde tekrar kullanıyor.
     const key = new URL(source).origin === new URL(url).origin ? source : `${source}|${date}`;
     entries.set(key, makeItem(page.id, `announcement/${hash(key)}`, 'announcement', title, {
       url: source, fields: date ? { Tarih: date } : {}, body: date ? `Yayın tarihi: ${date}` : '',
     }));
   }
-  if (!entries.size) throw new MonitorError('site', 'Bartın duyuru arşivinde geçerli duyuru bulunamadı.');
+  if (!entries.size) {
+    if (lists.length === 1 && !lists.children().length && !lists.text().trim() && hasBartinMonthIndex($, main, url)) return [];
+    throw new MonitorError('site', 'Bartın duyuru arşivinde geçerli liste bulunamadı.');
+  }
   return [...entries.values()];
 }
 
 const announcementPageFormat = (url) => `${PUBLIC_ANNOUNCEMENTS_FORMAT}${hash(cleanURL(url))}:`;
 
-async function readWebPage(platform, client, url) {
+async function readWebPage(platform, client, url, options) {
   const read = async () => {
-    const response = await client.request(url);
-    assertLoggedIn(response.text, platform);
+    const response = await client.request(url, options);
+    if (!response.pdf) assertLoggedIn(response.text, platform);
     return response;
   };
   return client.recoverPage ? client.recoverPage(read) : read();
+}
+
+// Ana arşiv ve aynı aya ait tarihli arşiv aynı listeyi sunar. Ana sayfa yalnızca son birkaç duyuruyu içerir.
+async function readBartinArchive(platform, client, page, previous) {
+  const options = { attempts: 2, timeoutMs: 12000 };
+  try {
+    return await readWebPage(platform, client, page.url, options);
+  } catch (error) {
+    if (error.code !== 'network') throw error;
+    const now = new Date(client.clock?.() ?? Date.now());
+    const month = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit',
+    }).format(now);
+    const [year, number] = month.split('-');
+    const alternate = new URL(`/arsiv/${year}/${Number(number)}${BARTIN_ARCHIVE_PATH}`, page.url).href;
+    try {
+      const response = await readWebPage(platform, client, alternate, { ...options, attempts: 1 });
+      if (response.url !== alternate || response.pdf) throw error;
+      const entries = parseBartinAnnouncements(response.text, alternate, page);
+      if (entries.some(item => !announcementDateKey(item.fields.Tarih).startsWith(month + '-'))) throw error;
+      // Gecikmeli güncellenen bir yedek liste mevcut ayın duyurularını silemez.
+      const found = new Set(entries.map(item => item.id));
+      for (const record of Object.values(previous?.items || {})) {
+        if (record.scope !== page.id || record.missingSince || found.has(record.item.id)) continue;
+        if (announcementDateKey(record.item.fields?.Tarih).startsWith(month + '-')) throw error;
+      }
+      return { ...response, archiveEntries: entries };
+    } catch (fallback) {
+      if (['deadline', 'quota'].includes(fallback.code)) throw fallback;
+      throw error;
+    }
+  }
 }
 
 async function discoverAnnouncements(response, client, platform, canFollow, pageFormat, previousFormat) {
@@ -191,7 +255,7 @@ function publicAnnouncementItems(entries, page) {
 }
 
 /** Read configured pages and their supported same-site sections. */
-export async function webSnapshot(platform, client, pageFilter = null, previousFormats = {}) {
+export async function webSnapshot(platform, client, pageFilter = null, previousFormats = {}, previous = {}) {
   const items = [], complete = [], errors = [], formats = {};
   const learningCourses = new Map();
   let canDiscoverArchive = true;
@@ -199,7 +263,8 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
   for (const page of platform.pages) {
     if (pageFilter && !pageFilter(page)) continue;
     try {
-      const response = await readWebPage(platform, client, page.url);
+      const response = isBartinAnnouncementArchive(page.url) ? await readBartinArchive(platform, client, page, previous)
+        : await readWebPage(platform, client, page.url);
       // ÜBYS ders modeli: yalnızca açıkça "course_materials" olarak yapılandırılmış ÜBYS ders sayfalarında.
       // Aynı ÜBYS yazılımını kullanan başka üniversitelerde de çalışabilir; yalnızca Bartın'da doğrulandı.
       const isUbysCourse = page.kind === 'course_materials' && new URL(response.url).pathname === '/AIS/Student/Class/ClassDetail';
@@ -207,8 +272,8 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       const isOgrenCountdown = page.kind === 'event' && source.hostname === 'ogreniyorum.net' && source.searchParams.get('do') === 'kacgunkaldi';
       const isOgrenAssignments = page.kind === 'assignment' && source.hostname === 'ogreniyorum.net' && source.pathname === '/mooc/index.php' && source.searchParams.get('do') === 'odevler';
       const isBartinArchive = isBartinAnnouncementArchive(page.url) || isBartinAnnouncementArchive(response.url);
-      if (isBartinArchive && !isBartinAnnouncementArchive(response.url)) throw new MonitorError('site', 'Duyuru arşivi başka bir sayfa açtı.');
-      let discovered = null;
+      if (isBartinArchive && !response.archiveEntries && !isBartinAnnouncementArchive(response.url)) throw new MonitorError('site', 'Duyuru arşivi başka bir sayfa açtı.');
+      let discovered = response.archiveEntries ?? null;
       if (!isBartinArchive && platform.auto_announcements && ['page', 'announcement'].includes(page.kind) && !page.content_selector) {
         const pageFormat = announcementPageFormat(page.url);
         const previousFormat = previousFormats[page.id];
@@ -234,7 +299,7 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       if (isUbysCourse) configuredDetails.set(new URL(page.url).href, response);
       complete.push(page.id);
       if (isOgrenAssignments) formats[page.id] = 'ogren-assignments-v1';
-      if (isBartinArchive) formats[page.id] = 'bartin-announcements-v1';
+      if (isBartinArchive) formats[page.id] = BARTIN_ARCHIVE_FORMAT;
       if (isUbysCourse) await ubysCourseTabs(platform, client, response, page, { items, complete, errors });
       if (source.hostname === 'ogreniyorum.net' && source.pathname === '/mooc/index.php' &&
           ['derskonulistele', 'iceriklistele'].includes(source.searchParams.get('do'))) {
@@ -753,6 +818,24 @@ function gatedScopes(platform, snapshot) {
   return new Set([...groups.values()].filter((scopes) => scopes.length >= GATE_MIN_PAGES).flat());
 }
 
+// Ana arşiv yalnızca içinde bulunulan ayı gösterir. Önceki aylardan panelde gösterilebilen
+// son 100 duyuruyu koru; daha eski kayıtların pencereden çıkması bir silinme bildirimi değildir.
+function preserveBartinHistory(platform, scope, incoming, now) {
+  const month = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit',
+  }).format(now);
+  const visible = new Set(incoming.map(item => item.id));
+  const historical = [];
+  for (const [id, record] of Object.entries(platform.items)) {
+    if (record.scope !== scope || record.missingSince || visible.has(id)) continue;
+    const date = announcementDateKey(record.item?.fields?.Tarih);
+    if (date && date.slice(0, 7) < month) historical.push({ id, date });
+  }
+  historical.sort((a, b) => b.date.localeCompare(a.date));
+  for (const entry of historical.slice(100)) delete platform.items[entry.id];
+  return new Set(historical.slice(0, 100).map(entry => entry.id));
+}
+
 export function mergeSnapshot(state, name, snapshot, now, options = {}) {
   const platform = state.platforms[name] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null, error: null };
   // A confirmed survey wall establishes a baseline of what was visible, without merging an empty table.
@@ -783,7 +866,9 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     }
     rebaselineLegacyLearning(platform, scope);
     const incoming = snapshot.items.filter((item) => item.scope === scope).map(withoutClassRank);
-    const previous = Object.values(platform.items).filter((item) => item.scope === scope && !item.missingSince);
+    const history = format === BARTIN_ARCHIVE_FORMAT ? preserveBartinHistory(platform, scope, incoming, now) : null;
+    const previous = Object.values(platform.items).filter(record =>
+      record.scope === scope && !record.missingSince && !history?.has(record.item.id));
     let confirmRemovals = true;
     if (previous.length >= 5 && incoming.length < previous.length * 0.5) {
       const signature = hash(incoming.map((item) => item.id).sort());
@@ -853,7 +938,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
         (ordinary.length > 10 ? `\n… ve ${ordinary.length - 10} kayıt daha` : ''), now);
     }
     if (!confirmRemovals) continue;
-    for (const [id, record] of Object.entries(platform.items)) if (record.scope === scope && !found.has(id)) {
+    for (const [id, record] of Object.entries(platform.items)) if (record.scope === scope && !found.has(id) && !history?.has(id)) {
       // Kaybolan kayıt hemen silinmez: geri gelirse (site geçici olarak eksik döndüyse) yeniden bildirilmez.
       if (record.missingSince) { if (now - record.missingSince > MISSING_KEEP) delete platform.items[id]; continue; }
       if (!baseline && options.notifyRemoved) {

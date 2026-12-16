@@ -268,6 +268,18 @@ test('temporary transport timeouts retry with the same session and original requ
   }
 });
 
+test('a request that runs out of scan time while waiting uses no network quota', async () => {
+  let clock = now;
+  const budget = { used: 0, limit: 1 };
+  const client = new SiteClient(platform, {
+    budget, deadline: now + 22000, clock: () => clock,
+    pause: async () => { clock += 2100; },
+    fetcher: async () => { throw Error('no fetch expected'); },
+  });
+  await assert.rejects(client.request(platform.base_url), { code: 'deadline' });
+  assert.equal(budget.used, 0);
+});
+
 test('persistent transport timeouts stop after the normal retry limit and report a network error', async () => {
   let calls = 0;
   const client = new SiteClient(platform, { ...fast, fetcher: async () => {

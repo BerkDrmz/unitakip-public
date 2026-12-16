@@ -269,7 +269,123 @@ test('a manual check rereads every site from the start and continues without wai
   // Bir sitede okuma sorunu sürerken sonraki tam tarama 20 dakikaya çekilir.
   broken = true; current.nextFullAt = Date.now() - 1;
   for (let i = 0; i < 4 && (i === 0 || current.fullRound); i++) await run();
-  assert.equal(current.platforms.c.error, 'partial'); assert.equal(current.nextFullAt - current.lastFullAt, 20 * 60000);
+  assert.equal(current.platforms.c.error, null);
+  assert.ok(current.platforms.c.partial.every(error => error.code === 'network'));
+  assert.ok(!Object.values(current.pending).some(change => change.noticeKey?.startsWith('incident/c/')));
+  assert.equal(current.nextFullAt - current.lastFullAt, 20 * 60000);
+  current.nextFullAt = Date.now() - 1;
+  for (let i = 0; i < 4 && (i === 0 || current.fullRound); i++) await run();
+  assert.equal(current.platforms.c.error, 'partial');
+  assert.equal(Object.values(current.pending).filter(change => change.noticeKey?.startsWith('incident/c/')).length, 1);
+  broken = false;
+  current.nextFullAt = Date.now() - 1;
+  for (let i = 0; i < 4 && (i === 0 || current.fullRound); i++) await run();
+  assert.equal(current.platforms.c.error, null);
+  assert.deepEqual(current.platforms.c.partial, []);
+  assert.ok(!Object.values(current.pending).some(change => change.noticeKey?.startsWith('incident/c/')));
+});
+
+test('saving or resuming a site schedules a real read even during a split scan', () => {
+  const state = { ...emptyState(), armed: true, nextFullAt: 9999999 };
+  const config = { ...mail, platforms: {} };
+  const { site } = siteAction('save', { base_url: 'https://news.uni.edu.tr/' }, state, config, 100);
+  assert.equal(state.nextFullAt, 100);
+  state.nextFullAt = 9999999;
+  state.fullRound = { startedAt: 200, done: ['other', site] };
+  siteAction('pause', { id: site }, state, config, 300);
+  assert.equal(state.nextFullAt, 9999999);
+  siteAction('resume', { id: site }, state, config, 400);
+  assert.deepEqual(state.fullRound.done, ['other']);
+  assert.equal(state.nextFullAt, 400);
+});
+
+test('a pending public file downloads between full scans without extra page requests', async () => {
+  const base_url = 'https://news.uni.edu.tr/';
+  const config = { ...mail, platforms: { news: { type: 'webpages', base_url, download_files: true,
+    pages: [{ id: 'p', url: base_url }] } } };
+  const state = { ...emptyState(), armed: true, nextFullAt: Date.now() + 3600000 };
+  const file = { name: 'test.pdf', url: base_url + 'test.pdf' };
+  state.fileJobs.test = { key: 'test', file, platform: 'news', item: { id: 'pdf' }, baseline: true, attempts: 0, nextAttempt: 0 };
+  const store = memoryStore(state);
+  let saved;
+  store.archive = async (_, bytes) => { saved = new TextDecoder().decode(bytes); };
+  const hits = [];
+  await tick(config, store, () => { throw Error('SMTP offline'); }, { ...fast, fetcher: async url => {
+    hits.push(url);
+    return new Response('%PDF-1.4 test', { headers: { 'Content-Type': 'application/pdf' } });
+  } });
+  assert.deepEqual(hits, [file.url]);
+  assert.equal(saved, '%PDF-1.4 test');
+  assert.equal(store.state.archive.test.name, file.name);
+  assert.deepEqual(store.state.fileJobs, {});
+});
+
+test('first launch reports an unavailable server accurately and observes the chosen interval', async () => {
+  const base_url = 'https://news.uni.edu.tr/';
+  const config = { ...mail, platforms: { news: { type: 'webpages', base_url, pages: [{ id: 'p', url: base_url }] } } };
+  const store = memoryStore({ ...emptyState(), intervalMinutes: 10 });
+  await assert.rejects(baseline(config, store, { ...fast, fetcher: async () => new Response('', { status: 503 }) }), { code: 'network' });
+  assert.ok(!store.state.armed);
+  await baseline(config, store, { ...fast, fetcher: async () => new Response('<main>News</main>') });
+  assert.equal(store.state.nextFullAt - store.state.lastTick, 600000);
+});
+
+test('a transient outage retries only the failed content, preserves history and reports a persistent outage once', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const config = { ...mail, platforms: {} };
+  for (const id of ['public', 'other']) {
+    const base_url = `https://${id}.uni.edu.tr/`;
+    config.platforms[id] = { type: 'webpages', base_url, pages: [{ id: 'p', url: base_url + 'news' }] };
+  }
+  const store = memoryStore({ ...emptyState(), armed: true, intervalMinutes: 60 });
+  const hits = [];
+  let offline = false;
+  const run = (force = false) => tick(config, store, () => { throw Error('SMTP offline'); }, {
+    ...fast, force, scheduled: 'cron', fetcher: async url => {
+      hits.push(url);
+      if (offline && url.includes('public.uni')) return new Response('', { status: 503 });
+      return new Response('<main>University announcements</main>');
+    },
+  });
+  const publicRecord = () => store.state.platforms.public;
+  const incidents = () => Object.values(store.state.pending).filter(c => c.noticeKey?.startsWith('incident/public/'));
+  await run(true);
+  const before = publicRecord();
+  now += 600000;
+  offline = true;
+  await run(true);
+  assert.deepEqual(publicRecord().items, before.items);
+  assert.equal(publicRecord().lastSuccess, before.lastSuccess);
+  assert.ok(publicRecord().networkRetryAt > now);
+  assert.equal(incidents().length, 0);
+  hits.length = 0;
+  await run();
+  assert.deepEqual(hits, []);
+  now += 600000;
+  offline = false;
+  await run();
+  assert.deepEqual(hits, ['https://public.uni.edu.tr/news']);
+  assert.equal(publicRecord().lastSuccess, now);
+  assert.equal(publicRecord().networkRetryAt, undefined);
+  assert.equal(incidents().length, 0);
+  offline = true;
+  await run(true);
+  await run(true);
+  assert.equal(incidents().length, 0);
+  now += 600000;
+  await run();
+  assert.equal(publicRecord().error, 'network');
+  assert.equal(incidents().length, 1);
+  now += 600000;
+  await run();
+  assert.equal(incidents().length, 1);
+  offline = false;
+  now += 600000;
+  await run();
+  assert.equal(publicRecord().error, null);
+  assert.equal(incidents().length, 0);
+  assert.deepEqual(store.state.connectionLog.map(entry => entry.code), ['network', 'ok']);
 });
 
 test('an address alone selects a known preset or an announcement archive, and generic websites still work', () => {

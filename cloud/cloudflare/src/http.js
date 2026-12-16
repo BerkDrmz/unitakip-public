@@ -22,15 +22,18 @@ export class SiteClient {
     }
     let retries = 0;
     for (let redirects = 0; redirects <= 4;) {
-      if (this.clock() > this.deadline - 20000) throw new MonitorError('deadline', 'Çalışma süresi doldu.');
+      const wait = Math.max(0, this.minIntervalMs - (this.clock() - this.last));
+      if (this.clock() + wait >= this.deadline - 20000) throw new MonitorError('deadline', 'Çalışma süresi doldu.');
       // Yönlendirmeler ve yeniden denemeler de birer dış istektir. Pay dolunca site hatası üretmeden durulur.
+      await this.pause(wait);
+      this.last = this.clock();
+      const remaining = this.deadline - 20000 - this.last;
+      if (remaining <= 0) throw new MonitorError('deadline', 'Çalışma süresi doldu.');
       if (this.budget) {
         if (this.budget.used >= this.budget.limit) throw new MonitorError('quota', 'Bu çalışmanın dış istek payı doldu; kalanlar sonraki kontrolde okunur.');
         this.budget.used++;
       }
-      await this.pause(Math.max(0, this.minIntervalMs - (this.clock() - this.last)));
-      this.last = this.clock();
-      const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 25000);
+      const abort = new AbortController(), timer = setTimeout(() => abort.abort(), Math.min(remaining, options.timeoutMs ?? 25000));
       let response;
       try {
         response = await this.fetcher(target, {
@@ -76,9 +79,10 @@ export class SiteClient {
       } catch (error) {
         await response?.body?.cancel().catch(() => {});
         if (error instanceof MonitorError && error.code !== 'network') throw error;
+        if (this.clock() >= this.deadline - 20000) throw new MonitorError('deadline', 'Çalışma süresi doldu.');
         // Platformun kendi sınırı: yeniden denemek payı daha da tüketir ve "siteye ulaşılamıyor" diye yanlış uyarı üretir.
         if (/subrequest/i.test(String(error?.message || ''))) throw new MonitorError('quota', 'Cloudflare dış istek sınırına ulaşıldı.');
-        if (++retries >= (this.failures >= 2 ? 1 : 3)) { this.failures++; throw new MonitorError('network', 'Siteye bağlanılamadı.'); }
+        if (++retries >= (options.attempts ?? (this.failures >= 2 ? 1 : 3))) { this.failures++; throw new MonitorError('network', 'Siteye bağlanılamadı.'); }
         await this.pause(1000 * 2 ** (retries - 1));
       } finally { clearTimeout(timer); }
     }

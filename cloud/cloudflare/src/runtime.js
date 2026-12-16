@@ -102,10 +102,10 @@ function remember(state, name, client) {
   const record = state.platforms[name] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null };
   record.cookies = client.cookies; record.credentialRevision = client.revision;
 }
-async function snapshot(platform, client, now, previousFormats) {
+async function snapshot(platform, client, now, previous) {
   const data = platform.type === 'classroom' ? await (platform.connection.broker ? brokerSnapshot : classroomSnapshot)(platform, client)
     : platform.type === 'moodle' ? await moodleSnapshot(platform, client, now)
-      : await webSnapshot(platform, client, null, previousFormats);
+      : await webSnapshot(platform, client, null, previous?.formats, previous);
   if (!data.complete.length) throw new MonitorError(data.errors[0]?.code || 'site', 'Hiçbir bölüm okunamadı.');
   return data;
 }
@@ -122,8 +122,15 @@ export async function probe(config, options = {}) {
   return result;
 }
 
+/** Gönderilebilir en eski bildirimin tespit zamanı. Duraklatılmış sitelerin bilerek bekletilen bildirimleri sayılmaz. */
+export function oldestDeliverable(state) {
+  const paused = new Set((state.sites || []).filter((site) => site.paused).map((site) => site.id));
+  const times = Object.values(state.pending).filter((change) => !paused.has(change.platform)).map((change) => change.detectedAt).filter(Number.isFinite);
+  return times.length ? Math.min(...times) : null;
+}
+
 export function status(state, store = null) {
-  return { ...reportStatus(state), usage: usageStatus(state, Date.now(), store?.usage?.() ?? null), armed: Boolean(state.armed), lastTick: state.lastTick || null, lastScheduledAt: state.lastScheduledAt || null, lastScheduledSource: state.lastScheduledSource || null, scheduledRuns: state.scheduledRuns || 0, pending: Object.keys(state.pending).length,
+  return { ...reportStatus(state), usage: usageStatus(state, Date.now(), store?.usage?.() ?? null), armed: Boolean(state.armed), lastTick: state.lastTick || null, lastScheduledAt: state.lastScheduledAt || null, lastScheduledSource: state.lastScheduledSource || null, scheduledRuns: state.scheduledRuns || 0, pending: Object.keys(state.pending).length, oldestPendingAt: oldestDeliverable(state),
     files: Object.keys(state.archive).length, platforms: Object.fromEntries(Object.entries(state.platforms).map(([name, record]) => [name,
       { lastSuccess: record.lastSuccess || null, error: record.error || null, items: Object.keys(record.items).length, partial: record.partial || [],
         ...(record.lastGradeCheckAt ? { lastGradeCheckAt: record.lastGradeCheckAt } : {}) }])) };
@@ -137,6 +144,8 @@ export async function baseline(config, store, options = {}) {
   const budget = { used: 0, limit: SUBREQUEST_BUDGET };
   const { active, problems } = siteSetup(config, staged, now);
   let successful = 0;
+  const deferred = new Set();
+  const failures = new Set(Object.values(problems));
   for (const [name, code] of Object.entries(problems)) recordProblem(staged, name, code, now);
   for (const [name, platform] of Object.entries(active)) {
     const client = clientFor(platform, staged.platforms[name], deadline, { ...options, budget }), startedWith = budget.used;
@@ -148,33 +157,46 @@ export async function baseline(config, store, options = {}) {
     } catch (error) {
       remember(staged, name, client);
       // Payı önceki siteler tükettiyse bu sitenin suçu yok: ilk takip kontrolünde sessizce başlatılır.
-      if (error.code !== 'quota' || startedWith === 0) platformFailure(staged, name, error.code || 'site', now);
-      else successful++;
+      if (startedWith > 0 && ['quota', 'deadline'].includes(error.code)) deferred.add(name);
+      else {
+        failures.add(error.code || 'site');
+        platformFailure(staged, name, error.code || 'site', now);
+      }
     }
     remember(staged, name, client);
   }
   // Hiç site yoksa (yeni kurulum; siteler panelden eklenecek) takip boş başlatılır. Panelden eklenen
   // her yeni site ilk kontrolde sessiz başlangıç yapar. Site varsa ama hiçbiri okunamadıysa başlatılmaz.
   const attempted = Object.keys(active).length + Object.keys(problems).length;
-  if (!successful && attempted) throw new MonitorError('auth', 'Hiçbir site başlatılamadı; eski durum korundu.');
-  staged.armed = true; staged.startedAt ||= now; staged.lastTick = now; staged.nextFullAt = now + 3600000;
+  if (!successful && attempted) {
+    const code = failures.size === 1 ? [...failures][0] : 'site';
+    throw new MonitorError(code, 'Hiçbir site başlatılamadı; eski durum korundu.');
+  }
+  staged.armed = true; staged.startedAt ||= now; staged.lastTick = now;
+  staged.nextFullAt = now + intervalMinutes(staged) * 60000;
+  if (deferred.size) {
+    staged.fullRound = { startedAt: now, done: Object.keys(active).filter(name => !deferred.has(name)) };
+    staged.nextFullAt = now;
+  }
   await store.save(staged);
   return status(staged, store);
 }
 
-async function files(state, sites, clients, store, now, deadline, budget = null) {
+async function files(state, sites, getClient, store, now, deadline, budget) {
   let count = 0;
   for (const job of Object.values(state.fileJobs)) {
     if (count >= 2 || Date.now() > deadline - 60000 || (budget && budget.used >= budget.limit)) break;
     if (job.failed || job.nextAttempt > now) continue;
     const platform = sites[job.platform];
-    if (!platform || !clients[job.platform]) continue; // duraklatılmış site: iş korunur
+    if (!platform) continue;
+    const record = state.platforms[job.platform];
+    if (record?.networkRetryAt || record?.error === 'auth') continue;
     if (!platform.download_files) { delete state.fileJobs[job.key]; continue; }
     count++;
     try {
       if (job.file.size > 20 * 1024 * 1024) throw new MonitorError('size', 'Dosya 20 MB sınırını aşıyor.');
       const url = platform.type === 'moodle' ? withQuery(fetchableURL(job.file.url), { token: platform.token }) : job.file.url;
-      const response = await clients[job.platform].request(url, { binary: true });
+      const response = await getClient(job.platform).request(url, { binary: true });
       if (/text\/html|application\/json/i.test(response.headers.get('content-type') || '')) throw new MonitorError('file', 'Dosya yerine giriş sayfası geldi.');
       const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', response.bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
       const existing = Object.values(state.archive).some((entry) => entry.sha === sha);
@@ -187,7 +209,7 @@ async function files(state, sites, clients, store, now, deadline, budget = null)
       }
       await store.save(state);
     } catch (error) {
-      if (error.code === 'quota') break; // dosya sonraki kontrolde indirilir
+      if (['quota', 'deadline'].includes(error.code)) break; // dosya sonraki kontrolde indirilir
       job.attempts++; job.nextAttempt = now + 3600000;
       if (job.attempts >= 3 || ['size', 'storage'].includes(error.code)) {
         job.failed = true;
@@ -231,11 +253,24 @@ export async function sendGroup(connect, config, state, store, name, group) {
 /** Bu sorunlar sürerken tam tarama RETRY_MINUTES'ta bir yinelenir (kendiliğinden ya da sahibinin sitede yaptığı işlemle düzelebilir). */
 const RETRY_SOON = new Set(['gate', 'partial', 'network', 'maintenance', 'deadline', 'site']);
 const RETRY_MINUTES = 20;
+const NETWORK_CONFIRM_MS = 5 * 60000;
 /** Elle başlatılan kontrolün zamanlayıcıyı beklemeden sürdürülebileceği en uzun süre. */
 const MANUAL_CHAIN = 10 * 60 * 1000;
 /** Tam okunmayan çerezli bir sitenin oturum yoklaması için ayrılan dış istek (yoklama + olası bir yönlendirme). */
 const PING_COST = 2;
 const UBYS_ORIGIN = 'https://ubys.bartin.edu.tr';
+
+// Confirm across separate visits. Several responses from the same visit can come from the same
+// temporarily unavailable node. A new login or a successful protected read clears the suspicion.
+function confirmUbysAuth(record, revision, now) {
+  if (!record.lastSuccess || record.healthIncident?.code === 'auth') return true;
+  const first = record.ubysAuthCheck;
+  if (first?.revision === revision && now >= first.at && now - first.at <= 15 * 60000) {
+    return now - first.at >= 60000;
+  }
+  record.ubysAuthCheck = { revision, at: now };
+  return false;
+}
 
 async function checkWebSession(platform, client, forceProtected = false) {
   const configuredCheck = platform.session_check_url;
@@ -266,10 +301,11 @@ export async function keepUbysSession(config, store, options = {}) {
     platform.features?.grades !== false && platform.pages.some(({ kind }) => kind === 'grade');
   const budget = { used: 0, limit: readGrades ? SUBREQUEST_BUDGET - PING_COST : PING_COST };
   const client = clientFor(platform, record, now + (readGrades ? 90000 : 30000), { ...options, budget });
+  let sendAuthAlert = false;
   try {
     if (readGrades) {
       const data = await webSnapshot({ ...platform, features: { ...platform.features, assignments: false } },
-        client, (page) => page.kind === 'grade', record.formats);
+        client, (page) => page.kind === 'grade', record.formats, record);
       if (data.complete.length) mergeSnapshot(state, 'ubys', data, now, { scoped: true });
       if (data.complete.length && !data.errors.length) {
         record.lastGradeCheckAt = now;
@@ -279,18 +315,24 @@ export async function keepUbysSession(config, store, options = {}) {
       }
     } else await checkWebSession(platform, client);
     remember(state, 'ubys', client);
+    delete state.platforms.ubys.ubysAuthCheck;
     platformRecovered(state, 'ubys', now);
   } catch (error) {
     if (!(error instanceof MonitorError)) throw error;
-    // Hatalı yanıt oturumu değiştirmez. Olağan kontrol hatayı doğrulayıp uyarıları yönetir.
+    if (error.code === 'auth' && record?.lastSuccess && confirmUbysAuth(record, client.revision, now)) {
+      platformFailure(state, 'ubys', 'auth', now);
+      sendAuthAlert = true;
+    }
+    // Hatalı yanıttaki çerezler kaydedilmez.
   }
   recordUsage(state, now, { requests: budget.used });
   await store.save(state);
-  if (readGrades && options.connect) {
+  if ((readGrades || sendAuthAlert) && options.connect) {
     let sent = 0;
     await flushQueue(state, {
       save: (value) => store.save(value),
-      filter: (change) => change.platform === 'ubys' && change.item.kind === 'grade',
+      filter: (change) => change.platform === 'ubys' &&
+        ((readGrades && change.item.kind === 'grade') || (sendAuthAlert && change.noticeKey?.startsWith('incident/'))),
       quota: () => sent < 2 && Date.now() < now + 60000 ? 1 : 0,
       send: async (name, group) => {
         sent++;
@@ -325,30 +367,43 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   for (const [name, code] of Object.entries(problems)) recordProblem(state, name, code, now);
   if (Object.keys(problems).length) { await store.save(state); await flush(true); }
   const clients = {}, entries = Object.entries(active), contacted = new Set(); let completedLoop = true, reads = 0;
+  // Bir dosya işi, sitenin o turda oturum yoklamasına ihtiyacı olmasa da çalışabilir.
+  const getClient = name => clients[name] ||= clientFor(active[name], state.platforms[name], deadline,
+    { ...options, budget, minIntervalMs: manual ? 1000 : 1500 });
   // İlerleme yalnızca Worker belleğinde tutulur; panelin mevcut yoklamalarıyla gelir, kayıt yazımı eklemez.
   const checked = new Set(round.done.filter((id) => Object.hasOwn(active, id)));
   const progress = (current) => options.onProgress?.({ startedAt: now, full, completed: checked.size, total: entries.length, current });
   const postpone = () => { completedLoop = false; deferred = true; };
   // Oturumu boşta kalınca düşen siteler çerezle bağlananlardır; Moodle anahtarı boşta kalmakla düşmez.
-  const needsPing = (name) => active[name].type === 'webpages' && !contacted.has(name);
+  const needsPing = (name) => active[name].type === 'webpages' && active[name].cookies?.length && !contacted.has(name);
   const reserve = (except) => PING_COST * entries.filter(([name]) => name !== except && needsPing(name)).length;
   /** Bir sitenin bu kontroldeki tek ziyareti: tam okuma (read) ya da tek istekli oturum yoklaması. 'defer': pay yetmedi. */
   const visit = async (name, platform, read) => {
     const startedWith = budget.used;
     const previousCookies = JSON.stringify(state.platforms[name]?.cookies || platform.cookies || []);
     const hadError = Boolean(state.platforms[name]?.error || state.platforms[name]?.healthIncident);
-    const client = clients[name] ||= clientFor(platform, state.platforms[name], deadline, { ...options, budget, minIntervalMs: manual ? 1000 : 1500 });
+    const client = getClient(name);
     progress(name);
     const trusted = structuredClone(client.cookies);
     contacted.add(name);
     try {
       if (read) {
-        const data = await snapshot(platform, client, now, state.platforms[name]?.formats);
+        const previous = state.platforms[name];
+        const data = await snapshot(platform, client, now, previous);
+        const firstNetworkGap = previous?.lastSuccess && !previous.partial?.length && !previous.healthIncident && !previous.networkRetryAt &&
+          data.complete.length && data.errors.length && data.errors.every(error => error.code === 'network');
         mergeSnapshot(state, name, data, now, { notifyRemoved: platform.notify_removed, downloadExisting: false });
+        const record = state.platforms[name];
+        delete record.networkRetryAt;
+        delete record.ubysAuthCheck;
         // Sonraki turlarda, kalan paya sığmayacak okuma hiç başlatılmasın diye sitenin istek maliyeti hatırlanır.
         state.platforms[name].readCost = budget.used - startedWith;
         state.platforms[name].lastConnectivityAt = now; // içerik okunabildiyse oturum açıktır (anket ekranı olsa bile)
-        if (data.errors.length) {
+        if (firstNetworkGap) {
+          // Kısmi okuma, eski tam tarama uyarısını kapatamaz.
+          record.error = null;
+          record.networkRetryAt = now + NETWORK_CONFIRM_MS;
+        } else if (data.errors.length) {
           platformFailure(state, name, data.errors.some((error) => error.code === 'gate') ? 'gate' : 'partial', now, data.errors);
           await store.save(state); await flush(true);
         } else platformRecovered(state, name, now, { full: true });
@@ -356,6 +411,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         const ping = () => checkWebSession(platform, client);
         if (client.recoverPage) await client.recoverPage(ping, false);
         else await ping();
+        delete state.platforms[name].ubysAuthCheck;
         platformRecovered(state, name, now);
       } else {
         const info = await moodleCall(client, 'core_webservice_get_site_info');
@@ -369,17 +425,28 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       remember(state, name, client);
       // Pay başka siteler ya da yoklama ayrımı yüzünden yetmediyse bu site hatalı değildir: uyarı üretmeden sonraki
       // kontrole bırakılır. Site payın tamamını tek başına tüketiyorsa hiçbir zaman okunamaz; o zaman sahibine bildirilir.
-      if (error.code === 'quota' && (startedWith > 0 || budget.limit < SUBREQUEST_BUDGET || !read)) {
-        if (read) state.platforms[name].readCost = startedWith > 0 ? Math.max(state.platforms[name].readCost || 0, budget.used - startedWith + 1) : SUBREQUEST_BUDGET;
+      if ((error.code === 'deadline' && startedWith > 0) ||
+          (error.code === 'quota' && (startedWith > 0 || budget.limit < SUBREQUEST_BUDGET || !read))) {
+        if (read && error.code === 'quota') state.platforms[name].readCost = startedWith > 0 ? Math.max(state.platforms[name].readCost || 0, budget.used - startedWith + 1) : SUBREQUEST_BUDGET;
         await store.save(state);
         progress(null);
         return 'defer';
       }
-      platformFailure(state, name, error.code || 'site', now);
-      await store.save(state); await flush(true);
+      const record = state.platforms[name];
+      const deferredAuth = error.code === 'auth' && name === 'ubys' && client.cookies.length &&
+        new URL(platform.base_url).origin === UBYS_ORIGIN && !confirmUbysAuth(record, client.revision, now);
+      // Aynı taramadaki denemeler tek gözlemdir. Kesintiyi ancak sonraki içerik okuması doğrulayabilir.
+      let deferredNetwork = false;
+      if (error.code === 'network' && record.lastSuccess) {
+        record.networkRetryAt ??= now + NETWORK_CONFIRM_MS;
+        deferredNetwork = !read || now < record.networkRetryAt;
+      } else if (read && !deferredAuth) delete record.networkRetryAt;
+      if (!deferredAuth && !deferredNetwork) platformFailure(state, name, error.code || 'site', now);
+      await store.save(state);
+      if (!deferredAuth && !deferredNetwork) await flush(true);
     }
     remember(state, name, client);
-    if (read) round.done.push(name);
+    if (read && full) round.done.push(name);
     const last = state.platforms[name].lastSuccess || state.startedAt;
     // Kesinti başına bir kez: site düzelmeden aynı uyarı her gün yinelenmez.
     if (last && now - last >= 86400000) queueNotice(state, `stale/${name}/${last}`, name, '24 saattir başarılı kontrol yok', siteName(state, name), now, { once: true });
@@ -412,20 +479,34 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       if (Date.now() > deadline - 45000 || budget.used >= budget.limit) break;
       await visit(name, platform, false);
     }
-  } else for (const [name, platform] of entries) {
-    if (platform.type === 'classroom') continue;
-    if (Date.now() > deadline - 30000 || budget.used >= budget.limit) { postpone(); break; }
-    if (await visit(name, platform, false) === 'defer') { postpone(); break; }
+  } else {
+    // Ara kontrolde yalnızca sorunlu sitelerin içeriğini yeniden oku. Diğer oturumlara pay bırak.
+    for (const [name, platform] of entries) {
+      const retry = (state.platforms[name]?.networkRetryAt ?? Infinity) <= now;
+      if (!retry && !needsPing(name) && platform.type !== 'moodle') continue;
+      if (Date.now() > deadline - 30000 || budget.used >= SUBREQUEST_BUDGET) { postpone(); break; }
+      budget.limit = retry ? SUBREQUEST_BUDGET - reserve(name) : SUBREQUEST_BUDGET;
+      if (retry && (state.platforms[name].readCost || 1) > budget.limit - budget.used) {
+        deferred = true;
+        if (!needsPing(name)) continue;
+        budget.limit = SUBREQUEST_BUDGET;
+        await visit(name, platform, false);
+      } else if (await visit(name, platform, retry) === 'defer') deferred = true;
+    }
+    budget.limit = SUBREQUEST_BUDGET;
   }
   if (full && completedLoop) {
     // Okuma sorunu (anket ekranı, eksik bölüm, ulaşılamayan site) sürerken tam tarama sıklaşır: sorun giderildiğinde
     // panel ve e-posta bir saat beklemeden haberdar olur. Sahibinin çözmesi gereken kalıcı durumlarda sıklaşmaz.
-    const troubled = entries.some(([name]) => RETRY_SOON.has(state.platforms[name]?.healthIncident?.code));
+    const troubled = entries.some(([name]) => {
+      const record = state.platforms[name];
+      return record?.partial?.length || RETRY_SOON.has(record?.healthIncident?.code);
+    });
     state.nextFullAt = now + Math.min(interval, troubled ? RETRY_MINUTES : Infinity) * 60000;
     state.lastFullAt = now; state.manualRequestedAt = null; delete state.fullRound;
   }
   else if (full) state.fullRound = round;
-  if (Object.keys(clients).length === Object.keys(active).length) await files(state, active, clients, store, now, deadline, budget);
+  await files(state, active, getClient, store, now, deadline, budget);
   queueStatusReport(state, config, now);
   if (scheduled) { state.lastScheduledAt = now; state.lastScheduledSource = typeof scheduled === 'string' ? scheduled : 'cron'; state.scheduledRuns = (state.scheduledRuns || 0) + 1; }
   recordUsage(state, now, { requests: budget.used, deferred });
@@ -483,7 +564,7 @@ export async function testSite(config, state, id, options = {}) {
   if (!code) {
     try {
       const platform = active[id];
-      const data = await snapshot(platform, clientFor(platform, null, now + 90000, { ...options, budget: { used: 0, limit: SUBREQUEST_BUDGET } }), now, state.platforms[id]?.formats);
+      const data = await snapshot(platform, clientFor(platform, null, now + 90000, { ...options, budget: { used: 0, limit: SUBREQUEST_BUDGET } }), now, state.platforms[id]);
       const counts = {};
       for (const item of data.items) { const key = TEST_KINDS[item.kind] || 'pageChanges'; counts[key] = (counts[key] || 0) + 1; }
       const [firstError] = data.errors;

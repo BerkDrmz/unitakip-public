@@ -30,6 +30,10 @@ test('actual Worker runtime protects routes and retains SQLite state across rest
       durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } }, durableObjectsPersist: directory };
     mf = new Miniflare(convertV4MiniflareOptions(options));
     assert.equal((await mf.dispatchFetch('https://test/health')).status, 200);
+    const firstCheck = await mf.dispatchFetch('https://test/health/live');
+    assert.equal(firstCheck.status, 503);
+    assert.deepEqual(await firstCheck.json(), { ok: false, reason: 'no_check' });
+    assert.equal((await mf.dispatchFetch('https://test/health/live', { method: 'POST' })).status, 405);
     assert.equal((await mf.dispatchFetch('https://test/status')).status, 401);
     assert.equal((await mf.dispatchFetch('https://test/api/dashboard')).status, 401);
     assert.equal((await mf.dispatchFetch('https://test/auth/code', { method: 'POST', headers: { Origin: 'https://evil.test' } })).status, 403);

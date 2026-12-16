@@ -53,7 +53,7 @@ function discardPendingWarnings(state, name, full = false) {
 
 /**
  * A recovered site starts a new incident even if it fails again on the same day.
- * Erişim, giriş ve okuma hataları ilk tespitte bildirilir. Aynı kesinti sürdükçe yinelenmez.
+ * Doğrulanan hata kesinti boyunca bir kez bildirilir.
  */
 export function platformFailure(state, name, code, now, errors = []) {
   const record = state.platforms[name];
@@ -92,7 +92,8 @@ export function platformRecovered(state, name, now, { full = false } = {}) {
   const record = state.platforms[name];
   record.lastConnectivityAt = now;
   // A session check cannot prove that a previously failing content section recovered.
-  if (full || ['auth', 'network'].includes(record.healthIncident?.code)) {
+  if (full) delete record.networkRetryAt;
+  if (full || record.healthIncident?.code === 'auth') {
     discardPendingWarnings(state, name, full);
     if (record.healthIncident) logConnection(state, name, 'ok', now);
     record.healthIncident = null;
@@ -112,7 +113,7 @@ function siteStatus(state, site, now) {
   const stale = !record.lastSuccess || now - record.lastSuccess > Math.max(state.intervalMinutes || 60, 60) * 120000;
   // Önceki sürümden kalmış, henüz duyurulmamış hatalar da raporda sağlıklı diye gösterilmez.
   const failing = !site.paused && Boolean(record.error) && record.healthIncident?.announced !== false;
-  const unconfirmed = !site.paused && Boolean(record.error) && !failing;
+  const unconfirmed = !site.paused && !failing && Boolean(record.error || record.networkRetryAt || record.ubysAuthCheck || record.partial?.length);
   return { name: site.name, count: Object.keys(record.items || {}).filter((id) => !record.items[id]?.missingSince).length, failing, unconfirmed,
     label: site.paused ? PAUSED : failing ? reasons[record.error] || 'Kontrol hatası' : unconfirmed ? 'Kontrol sorunu yeniden doğrulanıyor' : stale ? 'Tam kontrol güncel değil' : OK };
 }
@@ -132,7 +133,7 @@ export function queueStatusReport(state, config, now) {
   const snapshot = () => Object.fromEntries(Object.entries(current).map(([id, { label, count }]) => [id, { label, count }]));
   const lines = (selected = sites) => selected.map((site) => `${site.name}: ${current[site.id].label}\nSon başarılı tam kontrol: ${date(state.platforms[site.id]?.lastSuccess)}\nTakip edilen kayıt: ${current[site.id].count}`).join('\n\n');
   const previous = state.lastStatusSnapshot;
-  const recovered = previous ? Object.entries(current).filter(([id, site]) => FAILURES.has(previous[id]?.label) && !site.failing && site.label !== PAUSED) : [];
+  const recovered = previous ? Object.entries(current).filter(([id, site]) => FAILURES.has(previous[id]?.label) && site.label === OK) : [];
   if (recovered.length) {
     const last = state.lastStatusReportAt;
     // Pencere içindeyse fark kaybolmaz: önceki durum saklı kalır, pencere dolunca gönderilir.
