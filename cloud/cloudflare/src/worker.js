@@ -518,11 +518,16 @@ export class Monitor {
       }
       if (this.env.LIVE_ENABLED !== 'true') return json({ disabled: true }, 409);
       if (path === '/ubys-keepalive') { await keepUbysSession(config, store, { connect }); return json({ ok: true }); }
-      const { manualPending, fastPending, ...result } = await tick(config, store, connect, { panelURL: this.env.PANEL_URL, force: path === '/run', scheduled: path === '/tick' ? (new URL(request.url).searchParams.get('source') === 'alarm' ? 'alarm' : 'cron') : false, onProgress: (value) => { this.checkProgress = value; } });
+      const { manualPending, fastPending, retryAt, ...result } = await tick(config, store, connect, { panelURL: this.env.PANEL_URL, force: path === '/run', scheduled: path === '/tick' ? (new URL(request.url).searchParams.get('source') === 'alarm' ? 'alarm' : 'cron') : false, onProgress: (value) => { this.checkProgress = value; } });
       // Canlılık kaydı yalnızca kontrol hatasız bittiğinde yazılır; hata veren kontrol dışarıdan "durmuş" görünür.
       if (path === '/tick') await this.ctx.storage.put(LIVENESS_KEY, livenessRecord(result, Date.now()));
       // Hızlı veya elle başlatılan tur kotaya sığmadıysa birkaç saniye sonra kaldığı yerden sürer.
       if (manualPending || fastPending) await this.ctx.storage.setAlarm(Date.now() + 3000);
+      else if (retryAt && this.env.LIVE_ENABLED === 'true') {
+        const alarm = await this.ctx.storage.getAlarm();
+        const due = Math.max(Date.now() + 3000, retryAt);
+        if (alarm === null || alarm > due) await this.ctx.storage.setAlarm(due);
+      }
       return json(result);
     } catch (error) {
       // Never return upstream error bodies, URLs, cookies, email addresses or stack traces.

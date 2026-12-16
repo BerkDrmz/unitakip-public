@@ -224,6 +224,7 @@ export function dashboard(
     } catch {}
     platforms.push({
       id,
+      retrying: Boolean(!site.paused && !error && record?.networkRetryAt),
       name: site.name,
       url: publicURL,
       hostname: host,
@@ -248,6 +249,7 @@ export function dashboard(
       .slice(0, 100);
     sites.push({
       id,
+      retrying: Boolean(!site.paused && !error && record?.networkRetryAt),
       name: site.name,
       url: publicURL,
       hostname: host,

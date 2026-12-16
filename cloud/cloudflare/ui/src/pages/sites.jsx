@@ -309,7 +309,7 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
       <p className="mt-3 text-xs text-ink-3">
         {site.lastSuccess ? `Son başarılı kontrol ${relative(site.lastSuccess)}` : "Henüz takip kontrolünden geçmedi"}
         {site.items ? ` · ${site.items} kayıt` : ""}
-        {site.partialCount ? ` · ${site.partialCount} bölüm okunamadı` : ""}
+        {site.retrying ? " · Geçici bağlantı sorunu. Son kayıtlar korunuyor." : site.partialCount ? ` · ${site.partialCount} bölüm okunamadı` : ""}
         {site.type === "webpages" && site.pagesCount ? ` · ${site.pagesCount} sayfa izleniyor` : ""}
       </p>
 
@@ -788,7 +788,7 @@ export function SitesPage({ data, active, onSiteAction }) {
     }
   };
 
-  const healthy = sites.filter((s) => s.lastSuccess && !s.paused && !s.error && !siteTestFailure(s)).length;
+  const healthy = sites.filter((s) => s.lastSuccess && !s.paused && !s.error && !s.retrying && !siteTestFailure(s)).length;
   return (
     <>
       <PageHeader

@@ -324,6 +324,50 @@ test('Classroom OAuth callback requires the initiating browser, rejects revocati
   } finally { await mf.dispose(); }
 });
 
+test('a partial network outage arms a content retry in the actual Worker without leaking retry state', async () => {
+  const script = await bundle({ stdin: { contents: `
+    import worker, { Monitor } from './src/worker.js';
+    export default worker;
+    export class TestMonitor extends Monitor {
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        if (path === '/clear-startup') {
+          await this.ctx.storage.deleteAlarm();
+          return new Response('ok');
+        }
+        if (path === '/test-alarm') return Response.json(await this.ctx.storage.getAlarm());
+        return super.fetch(request);
+      }
+    }
+  `, resolveDir: path.resolve('.'), sourcefile: 'retry-alarm-test.js' } });
+  const base_url = 'https://dept.uni.edu.tr/';
+  const pages = ['news', 'docs'].map(id => ({ id, url: base_url + id }));
+  const config = { ...fakeConfig, platforms: { dept: { type: 'webpages', base_url, pages } } };
+  let offline = false;
+  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script, compatibilityDate: '2026-11-01',
+    bindings: { ...bindings, CONFIG_JSON: JSON.stringify(config), LIVE_ENABLED: 'true' },
+    outboundService: async request => offline && request.url.endsWith('/docs')
+      ? new Response('', { status: 503 }) : new Response('<main>Course information</main>'),
+    durableObjects: { MONITOR: { className: 'TestMonitor', useSQLite: true } } }));
+  try {
+    const namespace = await mf.getDurableObjectNamespace('MONITOR');
+    const object = namespace.get(namespace.idFromName('personal-monitor-v1'));
+    const post = path => mf.dispatchFetch('https://test' + path, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal((await post('/start')).status, 200);
+    await object.fetch('https://test/clear-startup');
+    offline = true;
+    const before = Date.now();
+    const response = await post('/run');
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.platforms.dept.partial[0].code, 'network');
+    assert.equal(result.platforms.dept.error, null);
+    assert.equal('retryAt' in result, false);
+    const alarm = await (await object.fetch('https://test/test-alarm')).json();
+    assert.ok(alarm >= before + 300000 && alarm <= Date.now() + 300000);
+  } finally { await mf.dispose(); }
+});
+
 test('Classroom Apps Script pairing, import, replay and rotation are scoped to the recorded site', async () => {
   const script = await bundle({ stdin: { contents: `
     import worker, { Monitor } from './src/worker.js';

@@ -92,7 +92,10 @@ export function platformRecovered(state, name, now, { full = false } = {}) {
   const record = state.platforms[name];
   record.lastConnectivityAt = now;
   // A session check cannot prove that a previously failing content section recovered.
-  if (full) delete record.networkRetryAt;
+  if (full) {
+    delete record.networkRetryAt;
+    delete record.networkGapSince;
+  }
   if (full || record.healthIncident?.code === 'auth') {
     discardPendingWarnings(state, name, full);
     if (record.healthIncident) logConnection(state, name, 'ok', now);

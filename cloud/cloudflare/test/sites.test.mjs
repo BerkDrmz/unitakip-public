@@ -246,7 +246,9 @@ test('a tracked Moodle file is downloaded through the panel with the cloud token
   await assert.rejects(fileDownload(config, state, id, async () => { throw new Error('offline'); }), (e) => e.code === 'network');
 });
 
-test('a manual check rereads every site from the start and continues without waiting for the timer; an open problem shortens the next scan', async () => {
+test('a manual check rereads every site from the start and continues without waiting for the timer; an open problem shortens the next scan', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const { tick } = await import('../src/runtime.js'); const { panelAction } = await import('../src/panel.js');
   const config = { ...mail, platforms: Object.fromEntries(['a', 'b', 'c'].map((id) => [id, { type: 'webpages', base_url: `https://${id}.uni.edu.tr/`, download_files: false,
     pages: Array.from({ length: 20 }, (_, i) => ({ id: `p${i}`, url: `https://${id}.uni.edu.tr/p${i}` })) }])) };
@@ -273,6 +275,7 @@ test('a manual check rereads every site from the start and continues without wai
   assert.ok(current.platforms.c.partial.every(error => error.code === 'network'));
   assert.ok(!Object.values(current.pending).some(change => change.noticeKey?.startsWith('incident/c/')));
   assert.equal(current.nextFullAt - current.lastFullAt, 20 * 60000);
+  now += 5 * 60000;
   current.nextFullAt = Date.now() - 1;
   for (let i = 0; i < 4 && (i === 0 || current.fullRound); i++) await run();
   assert.equal(current.platforms.c.error, 'partial');
@@ -412,6 +415,55 @@ test('first launch reports an unavailable server accurately and observes the cho
   assert.ok(!store.state.armed);
   await baseline(config, store, { ...fast, fetcher: async () => new Response('<main>News</main>') });
   assert.equal(store.state.nextFullAt - store.state.lastTick, 600000);
+});
+
+test('section failures require a timed retry of the same section, preserve data and recover without a false incident', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const base_url = 'https://school.uni.edu.tr/';
+  const pages = ['one', 'two', 'three'].map(id => ({ id, url: base_url + id }));
+  const config = { ...mail, platforms: { school: { type: 'webpages', base_url, pages } } };
+  const store = memoryStore({ ...emptyState(), armed: true, intervalMinutes: 60 });
+  const record = () => store.state.platforms.school;
+  const incidents = () => Object.values(store.state.pending).filter(c => c.noticeKey?.startsWith('incident/school/'));
+  const check = (fail, force = false) => tick(config, store, () => { throw Error('no SMTP'); }, {
+    ...fast, force, scheduled: 'alarm', fetcher: async url => fail && url.endsWith(fail)
+      ? new Response('', { status: 503 }) : new Response('<main>Faculty news</main>'),
+  });
+  await check(null, true);
+  const initial = record();
+  now += 600000;
+  const first = await check('one', true);
+  const due = record().networkRetryAt;
+  assert.equal(first.retryAt, due);
+  assert.ok(due > now);
+  assert.equal(dashboard(config, store.state).sites[0].retrying, true);
+  assert.equal(record().lastSuccess, initial.lastSuccess);
+  assert.deepEqual(record().items, initial.items);
+  now += 1000;
+  await check('one', true);
+  assert.equal(record().networkRetryAt, due);
+  assert.equal(incidents().length, 0);
+  now = due;
+  const next = await check('two');
+  assert.ok(next.retryAt > now);
+  assert.equal(record().error, null);
+  assert.equal(incidents().length, 0);
+  now = next.retryAt;
+  assert.equal((await check(null)).retryAt, null);
+  assert.equal(record().lastSuccess, now);
+  assert.equal(record().networkRetryAt, undefined);
+  assert.deepEqual(record().partial, []);
+  assert.equal(incidents().length, 0);
+  now += 600000;
+  now = (await check('three', true)).retryAt;
+  assert.equal((await check('three')).retryAt, null);
+  assert.equal(record().error, 'partial');
+  assert.equal(incidents().length, 1);
+  await check('three', true);
+  assert.equal(incidents().length, 1);
+  await check(null, true);
+  assert.equal(incidents().length, 0);
 });
 
 test('a transient outage retries only the failed content, preserves history and reports a persistent outage once', async (t) => {

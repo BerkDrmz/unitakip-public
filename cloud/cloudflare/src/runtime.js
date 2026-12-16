@@ -254,6 +254,21 @@ export async function sendGroup(connect, config, state, store, name, group) {
 const RETRY_SOON = new Set(['gate', 'partial', 'network', 'maintenance', 'deadline', 'site']);
 const RETRY_MINUTES = 20;
 const NETWORK_CONFIRM_MS = 5 * 60000;
+
+// İki farklı sayfanın geçici ağ hataları birbirini doğrulamaz. Sürekli değişen kesintiler
+// de sınırsız ertelenmez. Oturum, içerik yapısı ve kota hataları bu beklemeye girmez.
+function sectionRetryAt(previous, data, now) {
+  if (!previous?.lastSuccess || previous.healthIncident || !data.complete.length ||
+      !data.errors.length || data.errors.some(error => error.code !== 'network')) return null;
+  const since = previous.networkGapSince ?? now;
+  const limit = since + 3 * NETWORK_CONFIRM_MS;
+  if (now >= limit) return null;
+  const failed = new Set(previous.partial?.filter(e => e.code === 'network').map(e => e.scope));
+  if (previous.networkRetryAt && data.errors.some(e => !e.deferred && failed.has(e.scope))) {
+    return now < previous.networkRetryAt ? previous.networkRetryAt : null;
+  }
+  return Math.min(now + NETWORK_CONFIRM_MS, limit);
+}
 /** Elle başlatılan kontrolün zamanlayıcıyı beklemeden sürdürülebileceği en uzun süre. */
 const MANUAL_CHAIN = 10 * 60 * 1000;
 /** Tam okunmayan çerezli bir sitenin oturum yoklaması için ayrılan dış istek (yoklama + olası bir yönlendirme). */
@@ -390,8 +405,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       if (read) {
         const previous = state.platforms[name];
         const data = await snapshot(platform, client, now, previous);
-        const firstNetworkGap = previous?.lastSuccess && !previous.partial?.length && !previous.healthIncident && !previous.networkRetryAt &&
-          data.complete.length && data.errors.length && data.errors.every(error => error.code === 'network');
+        const retryAt = sectionRetryAt(previous, data, now);
         mergeSnapshot(state, name, data, now, { notifyRemoved: platform.notify_removed, downloadExisting: false });
         const record = state.platforms[name];
         delete record.networkRetryAt;
@@ -399,11 +413,13 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         // Sonraki turlarda, kalan paya sığmayacak okuma hiç başlatılmasın diye sitenin istek maliyeti hatırlanır.
         state.platforms[name].readCost = budget.used - startedWith;
         state.platforms[name].lastConnectivityAt = now; // içerik okunabildiyse oturum açıktır (anket ekranı olsa bile)
-        if (firstNetworkGap) {
-          // Kısmi okuma, eski tam tarama uyarısını kapatamaz.
+        if (retryAt && data.errors.every(error => error.code === 'network')) {
+          // Sağlam bölümlerdeki değişiklikler işlendi. Tam başarı için içerik yeniden okunmalı.
           record.error = null;
-          record.networkRetryAt = now + NETWORK_CONFIRM_MS;
+          record.networkGapSince ??= now;
+          record.networkRetryAt = retryAt;
         } else if (data.errors.length) {
+          delete record.networkGapSince;
           platformFailure(state, name, data.errors.some((error) => error.code === 'gate') ? 'gate' : 'partial', now, data.errors);
           await store.save(state); await flush(true);
         } else platformRecovered(state, name, now, { full: true });
@@ -440,7 +456,10 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       if (error.code === 'network' && record.lastSuccess) {
         record.networkRetryAt ??= now + NETWORK_CONFIRM_MS;
         deferredNetwork = !read || now < record.networkRetryAt;
-      } else if (read && !deferredAuth) delete record.networkRetryAt;
+      } else if (read && !deferredAuth) {
+        delete record.networkRetryAt;
+        delete record.networkGapSince;
+      }
       if (!deferredAuth && !deferredNetwork) platformFailure(state, name, error.code || 'site', now);
       await store.save(state);
       if (!deferredAuth && !deferredNetwork) await flush(true);
@@ -481,11 +500,13 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     }
   } else {
     // Ara kontrolde yalnızca sorunlu sitelerin içeriğini yeniden oku. Diğer oturumlara pay bırak.
+    const retryOnly = scheduled === 'alarm' && entries.some(([id]) => state.platforms[id]?.networkRetryAt <= now);
     for (const [name, platform] of entries) {
       const retry = (state.platforms[name]?.networkRetryAt ?? Infinity) <= now;
+      if (retryOnly && !retry) continue;
       if (!retry && !needsPing(name) && platform.type !== 'moodle') continue;
       if (Date.now() > deadline - 30000 || budget.used >= SUBREQUEST_BUDGET) { postpone(); break; }
-      budget.limit = retry ? SUBREQUEST_BUDGET - reserve(name) : SUBREQUEST_BUDGET;
+      budget.limit = retry && !retryOnly ? SUBREQUEST_BUDGET - reserve(name) : SUBREQUEST_BUDGET;
       if (retry && (state.platforms[name].readCost || 1) > budget.limit - budget.used) {
         deferred = true;
         if (!needsPing(name)) continue;
@@ -516,7 +537,11 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   const manualPending = Boolean(state.manualRequestedAt && state.fullRound && now - state.manualRequestedAt < MANUAL_CHAIN);
   const fastPending = interval === 10 && Boolean(state.fullRound) && round.done.length > (resumed?.done.length || 0) &&
     now - round.startedAt < MANUAL_CHAIN;
-  return { ...status(state, store), manualPending, fastPending };
+  // Bir sonraki genel taramayı bekleme. Süresi geçmiş/kotaya takılmış denemeler alarm döngüsü yaratmasın.
+  const retries = entries.map(([id]) => state.platforms[id]).filter(record =>
+    record?.networkRetryAt > now && !record.healthIncident);
+  const retryAt = retries.length ? Math.min(...retries.map(record => record.networkRetryAt)) : null;
+  return { ...status(state, store), manualPending, fastPending, retryAt };
 }
 
 /**
