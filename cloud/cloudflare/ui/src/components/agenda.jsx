@@ -300,7 +300,7 @@ export function PlatformList({ platforms, active }) {
               <p className="truncate text-sm font-semibold">{p.name}</p>
               <p className="text-xs text-ink-3">
                 {p.lastSuccess ? `Son kontrol ${relative(p.lastSuccess)}` : "Henüz kontrol edilmedi"}
-                {p.retrying ? " · Geçici bağlantı sorunu" : p.partialCount ? ` · ${p.partialCount} bölüm eksik` : ""}
+                {p.retrying ? " · Tekrar kontrol planlandı" : p.partialCount ? ` · ${p.partialCount} bölüm eksik` : ""}
               </p>
             </div>
             <Chip tone={h.tone} dot>

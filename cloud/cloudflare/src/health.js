@@ -93,6 +93,7 @@ export function platformRecovered(state, name, now, { full = false } = {}) {
   record.lastConnectivityAt = now;
   // A session check cannot prove that a previously failing content section recovered.
   if (full) {
+    delete record.readRetry;
     delete record.networkRetryAt;
     delete record.networkAwaitingFull;
     delete record.networkGapSince;
@@ -117,7 +118,7 @@ function siteStatus(state, site, now) {
   const stale = !record.lastSuccess || now - record.lastSuccess > Math.max(state.intervalMinutes || 60, 60) * 120000;
   // Önceki sürümden kalmış, henüz duyurulmamış hatalar da raporda sağlıklı diye gösterilmez.
   const failing = !site.paused && Boolean(record.error) && record.healthIncident?.announced !== false;
-  const unconfirmed = !site.paused && !failing && Boolean(record.error || record.networkRetryAt || record.ubysAuthCheck || record.partial?.length);
+  const unconfirmed = !site.paused && !failing && Boolean(record.error || record.networkRetryAt || record.readRetry || record.ubysAuthCheck || record.partial?.length);
   return { name: site.name, count: Object.keys(record.items || {}).filter((id) => !record.items[id]?.missingSince).length, failing, unconfirmed,
     label: site.paused ? PAUSED : failing ? reasons[record.error] || 'Kontrol hatası' : unconfirmed ? 'Kontrol sorunu yeniden doğrulanıyor' : stale ? 'Tam kontrol güncel değil' : OK };
 }

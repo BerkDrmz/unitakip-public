@@ -309,7 +309,9 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
       <p className="mt-3 text-xs text-ink-3">
         {site.lastSuccess ? `Son başarılı kontrol ${relative(site.lastSuccess)}` : "Henüz takip kontrolünden geçmedi"}
         {site.items ? ` · ${site.items} kayıt` : ""}
-        {site.retrying ? " · Geçici bağlantı sorunu. Son kayıtlar korunuyor." : site.partialCount ? ` · ${site.partialCount} bölüm okunamadı` : ""}
+        {site.retryReason === "session" ? " · Site giriş istedi. Oturum otomatik olarak tekrar kontrol edilecek."
+          : site.retryReason === "structure" ? " · İçerik yeniden okunacak. Son kayıtlar korunuyor."
+          : site.retrying ? " · Geçici bağlantı sorunu. Son kayıtlar korunuyor." : site.partialCount ? ` · ${site.partialCount} bölüm okunamadı` : ""}
         {site.type === "webpages" && site.pagesCount ? ` · ${site.pagesCount} sayfa izleniyor` : ""}
       </p>
 

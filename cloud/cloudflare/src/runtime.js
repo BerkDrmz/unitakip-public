@@ -190,7 +190,7 @@ async function files(state, sites, getClient, store, now, deadline, budget) {
     const platform = sites[job.platform];
     if (!platform) continue;
     const record = state.platforms[job.platform];
-    if (record?.networkRetryAt || record?.error === 'auth') continue;
+    if (record?.networkRetryAt || record?.error === 'auth' || record?.ubysAuthCheck || record?.readRetry?.kind === 'session') continue;
     if (!platform.download_files) { delete state.fileJobs[job.key]; continue; }
     count++;
     try {
@@ -254,6 +254,26 @@ export async function sendGroup(connect, config, state, store, name, group) {
 const RETRY_SOON = new Set(['gate', 'partial', 'network', 'maintenance', 'deadline', 'site']);
 const RETRY_MINUTES = 20;
 const NETWORK_CONFIRM_MS = 5 * 60000;
+
+// Tek bir taramadaki yanıtlar aynı geçici giriş/bakım ekranından gelebilir.
+// Önceden okunmuş bir kaynağı ayrı bir içerik okumasında doğrula.
+function validationRetry(record, kind, revision, now, errors = []) {
+  if (!record?.lastSuccess || record.healthIncident) return null;
+  const pending = record.readRetry?.revision === revision ? record.readRetry : null;
+  const since = pending?.since ?? now;
+  const limit = since + 3 * NETWORK_CONFIRM_MS;
+  if (now >= limit) return null;
+  const repeated = pending?.kind === kind && (!errors.length || !record.partial?.length ||
+    errors.some(error => !error.deferred && record.partial.some(old => old.scope === error.scope)));
+  if (repeated) return pending.at > now ? pending : null;
+  return { kind, revision, since, at: Math.min(now + NETWORK_CONFIRM_MS, limit) };
+}
+
+function nextRetry(record) {
+  if (!record) return Infinity;
+  return Math.min(record.readRetry?.at ?? Infinity,
+    record.networkAwaitingFull ? Infinity : record.networkRetryAt ?? Infinity);
+}
 
 // İki farklı sayfanın geçici ağ hataları birbirini doğrulamaz. Sürekli değişen kesintiler
 // de sınırsız ertelenmez. Oturum, içerik yapısı ve kota hataları bu beklemeye girmez.
@@ -407,15 +427,23 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         const previous = state.platforms[name];
         const data = await snapshot(platform, client, now, previous);
         const retryAt = sectionRetryAt(previous, data, now);
+        const structureRetry = data.errors.some(e => ['site', 'partial'].includes(e.code)) &&
+          data.errors.every(e => ['site', 'partial', 'network'].includes(e.code)) &&
+          validationRetry(previous, 'structure', client.revision, now, data.errors);
         mergeSnapshot(state, name, data, now, { notifyRemoved: platform.notify_removed, downloadExisting: false });
         const record = state.platforms[name];
+        delete record.readRetry;
         delete record.networkRetryAt;
         delete record.networkAwaitingFull;
         delete record.ubysAuthCheck;
         // Sonraki turlarda, kalan paya sığmayacak okuma hiç başlatılmasın diye sitenin istek maliyeti hatırlanır.
         state.platforms[name].readCost = budget.used - startedWith;
         state.platforms[name].lastConnectivityAt = now; // içerik okunabildiyse oturum açıktır (anket ekranı olsa bile)
-        if (retryAt && data.errors.every(error => error.code === 'network')) {
+        if (structureRetry && data.errors.every(e => ['site', 'partial', 'network'].includes(e.code))) {
+          record.error = null;
+          record.readRetry = structureRetry;
+          delete record.networkGapSince;
+        } else if (retryAt && data.errors.every(error => error.code === 'network')) {
           // Sağlam bölümlerdeki değişiklikler işlendi. Tam başarı için içerik yeniden okunmalı.
           record.error = null;
           record.networkGapSince ??= now;
@@ -429,11 +457,16 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         const ping = () => checkWebSession(platform, client);
         if (client.recoverPage) await client.recoverPage(ping, false);
         else await ping();
+        remember(state, name, client);
         delete state.platforms[name].ubysAuthCheck;
-        platformRecovered(state, name, now);
+        // Herkese açık bir başlangıç sayfası, korumalı bir alt sayfanın açıldığını kanıtlamaz.
+        const record = state.platforms[name];
+        if (!record.lastSuccess || record.healthIncident?.code !== 'auth' ||
+            new URL(platform.base_url).origin === UBYS_ORIGIN) platformRecovered(state, name, now);
       } else {
         const info = await moodleCall(client, 'core_webservice_get_site_info');
         if (!info?.userid) throw new MonitorError('site', 'Moodle bağlantısı doğrulanamadı.');
+        remember(state, name, client);
         platformRecovered(state, name, now);
       }
     } catch (error) {
@@ -451,8 +484,15 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         return 'defer';
       }
       const record = state.platforms[name];
-      const deferredAuth = error.code === 'auth' && name === 'ubys' && client.cookies.length &&
-        new URL(platform.base_url).origin === UBYS_ORIGIN && !confirmUbysAuth(record, client.revision, now);
+      // ÜBYS'nin korumalı oturum yoklaması zaten ayrı bir turda çalışıyor.
+      const ubysAuth = error.code === 'auth' && name === 'ubys' && client.cookies.length &&
+        new URL(platform.base_url).origin === UBYS_ORIGIN;
+      const deferredAuth = ubysAuth && !confirmUbysAuth(record, client.revision, now);
+      const kind = error.code === 'auth' && !ubysAuth ? 'session'
+        : ['site', 'partial'].includes(error.code) ? 'structure' : null;
+      const validation = kind && validationRetry(record, kind, client.revision, now);
+      if (validation) record.readRetry = validation;
+      else if (read || kind) delete record.readRetry;
       // Aynı taramadaki denemeler tek gözlemdir. Kesintiyi ancak sonraki içerik okuması doğrulayabilir.
       let deferredNetwork = false;
       if (error.code === 'network' && record.lastSuccess) {
@@ -471,9 +511,10 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         delete record.networkAwaitingFull;
         delete record.networkGapSince;
       }
-      if (!deferredAuth && !deferredNetwork) platformFailure(state, name, error.code || 'site', now);
+      const confirmed = !deferredAuth && !deferredNetwork && !validation;
+      if (confirmed) platformFailure(state, name, error.code || 'site', now);
       await store.save(state);
-      if (!deferredAuth && !deferredNetwork) await flush(true);
+      if (confirmed) await flush(true);
     }
     remember(state, name, client);
     if (read && full) round.done.push(name);
@@ -513,7 +554,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     // Ara kontrolde yalnızca sorunlu sitelerin içeriğini yeniden oku. Diğer oturumlara pay bırak.
     for (const [name, platform] of entries) {
       const record = state.platforms[name];
-      const retry = (record?.networkRetryAt ?? Infinity) <= now && !record.networkAwaitingFull && !(retryOnly && record.healthIncident);
+      const retry = nextRetry(record) <= now && !(retryOnly && record.healthIncident);
       if (retryOnly && !retry) continue;
       if (!retry && !needsPing(name) && platform.type !== 'moodle') continue;
       if (Date.now() > deadline - 30000 || budget.used >= SUBREQUEST_BUDGET) { postpone(); break; }
@@ -550,9 +591,9 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   const fastPending = interval === 10 && Boolean(state.fullRound) && round.done.length > (resumed?.done.length || 0) &&
     now - round.startedAt < MANUAL_CHAIN;
   // Bir sonraki genel taramayı bekleme. Süresi geçmiş/kotaya takılmış denemeler alarm döngüsü yaratmasın.
-  const retries = entries.map(([id]) => state.platforms[id]).filter(record =>
-    record?.networkRetryAt > now && !record.healthIncident);
-  const retryAt = retries.length ? Math.min(...retries.map(record => record.networkRetryAt)) : null;
+  const retries = entries.map(([id]) => state.platforms[id]).filter(record => !record?.healthIncident)
+    .map(nextRetry).filter(at => Number.isFinite(at) && at > now);
+  const retryAt = retries.length ? Math.min(...retries) : null;
   return { ...status(state, store), manualPending, fastPending, retryAt };
 }
 
@@ -650,6 +691,8 @@ export async function siteLogin(config, state, id, payload, pending, now = Date.
     ...(result.token ? { token: result.token } : { cookies: result.cookies }) };
   // Eski (düşmüş) oturum çerezleri bırakılır; sonraki kontrol panel girişinin çerezleriyle başlar.
   delete record.cookies; delete record.credentialRevision;
+  delete record.ubysAuthCheck;
+  if (record.readRetry?.kind === 'session') delete record.readRetry;
   const incident = record.healthIncident;
   if (incident?.code === 'auth') {
     for (const [key, change] of Object.entries(state.pending)) {

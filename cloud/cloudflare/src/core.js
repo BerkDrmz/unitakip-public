@@ -70,18 +70,24 @@ export function updateCookies(cookies, headers, url, now = Date.now()) {
     const eq = parts[0].indexOf('=');
     if (eq <= 0) continue;
     const cookie = { name: parts[0].slice(0, eq).trim(), value: parts[0].slice(eq + 1).trim(), domain: host, path: '/', expires: -1 };
+    let maxAge;
     for (const part of parts.slice(1)) {
       const [key, ...values] = part.trim().split('=');
       const value = values.join('=');
       if (key.toLowerCase() === 'domain') cookie.domain = value.toLowerCase();
       if (key.toLowerCase() === 'path') cookie.path = value;
-      if (key.toLowerCase() === 'expires') cookie.expires = Date.parse(value) / 1000;
-      if (key.toLowerCase() === 'max-age') cookie.expires = now / 1000 + Number(value);
+      if (key.toLowerCase() === 'expires' && Number.isFinite(Date.parse(value))) cookie.expires = Math.max(0, Date.parse(value) / 1000);
+      if (key.toLowerCase() === 'max-age' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value))) maxAge = Number(value);
     }
+    if (maxAge !== undefined) cookie.expires = now / 1000 + Math.max(0, maxAge);
     const domain = cookie.domain.replace(/^\./, '');
     if (host !== domain && !host.endsWith(`.${domain}`)) continue;
-    const index = result.findIndex((old) => old.name === cookie.name && old.domain === cookie.domain && old.path === cookie.path);
-    if (index >= 0) result.splice(index, 1);
+    // Aynı kapsamın eski kopyaları yenilenen oturumu gölgelemesin.
+    for (let i = result.length - 1; i >= 0; i--) {
+      const old = result[i];
+      if (old.name === cookie.name && String(old.domain).toLowerCase().replace(/^\./, '') === domain &&
+          (old.path || '/') === cookie.path) result.splice(i, 1);
+    }
     if (cookie.expires < 0 || cookie.expires * 1000 > now) result.push(cookie);
   }
   return result;
@@ -292,7 +298,7 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       items.push(...(discovered ?? (isBartinArchive ? parseBartinAnnouncements(response.text, response.url, page)
         : isUbysCourse ? parseUbysCourse(response.text, response.url, page)
         : isOgrenCountdown ? parseOgrenCountdown(response.text, response.url, page)
-          : isOgrenAssignments ? parseOgrenAssignments(response.text, response.url, page) : parsePage(response.text, response.url, page))));
+          : isOgrenAssignments ? parseOgrenAssignments(response.text, response.url, page) : parsePage(response.text, response.url, page, previous))));
       if (source.origin === 'https://ubys.bartin.edu.tr' && source.pathname === '/AIS/Student/Class/Index' && page.kind === 'grade') {
         resultCourses.push(...ubysResultCourses(response.text, response.url, page));
       }
@@ -662,9 +668,16 @@ export function parseOgrenCountdown(html, url, page) {
 }
 
 const EMPTY_TABLE = /^(?:kay[ıi]t|veri|sonu[çc]|g[öo]sterilecek kay[ıi]t)\s*(?:bulunamad[ıi]|bulunmamaktad[ıi]r|yok)\.?$|^no (?:records|data)(?: found)?\.?$/i;
-export function parsePage(html, url, page) {
+export function parsePage(html, url, page, previous = null) {
   const $ = load(html);
-  const selected = page.content_selector ? $(page.content_selector).first() : $('body').length ? $('body') : $.root();
+  let selected = page.content_selector ? $(page.content_selector).first() : $('body').length ? $('body') : $.root();
+  const recovering = !selected.length;
+  if (recovering && previous?.items && page.track_tables !== false && page.kind !== 'grade') {
+    // Eski seçici kaybolduğunda tüm sayfayı ders içeriği olarak kabul etme.
+    const candidates = $('table').filter((_, table) =>
+      !$(table).closest('nav,header,footer,aside,.sidebar,.navbar,form,[hidden],[aria-hidden="true"],table table').length);
+    if (candidates.length === 1 && !candidates.find('table').length) selected = candidates;
+  }
   if (!selected.length) throw new MonitorError('site', 'Sayfa içerik alanı değişti; seçici kontrol edilmeli.');
   selected.find('script,style,noscript,nav,header,footer,aside,.sidebar,.navbar,input,button,select,textarea').remove();
   for (const selector of page.ignore_selectors || []) selected.find(selector).remove();
@@ -726,14 +739,52 @@ export function parsePage(html, url, page) {
       course: page.course_name || '', url: clean, files: [{ url: clean, name, version: hash(clean) }],
     }));
   });
-  if (page.track_text !== false) {
+  if (page.track_text !== false && !recovering) {
     selected.find('table').remove();
     selected.find('p,div,li,h1,h2,h3,h4,br,tr').prepend('\n');
     const ignores = (page.ignore_patterns || []).map((pattern) => new RegExp(pattern, 'i'));
     const body = selected.text().split(/\r?\n/).map(text).filter((line) => line && !VOLATILE.test(line) && !ignores.some((rule) => rule.test(line))).join('\n').slice(0, 30000);
     if (body) items.push(makeItem(page.id, 'text', page.kind || 'page', page.title || page.course_name || text($('title').text()) || page.id, { body, url: cleanURL(url), course: page.course_name || '' }));
   }
+  if (previous?.items && page.kind !== 'grade' && (recovering || tables.length === 1)) {
+    const matched = restoreTableIdentity(page, url, items, previous, recovering);
+    if (recovering && !matched) throw new MonitorError('site', 'Önceki tablo güvenilir biçimde eşleşmedi.');
+  }
   return [...new Map(items.map((item) => [item.id, item])).values()];
+}
+
+// Yalnızca aynı adresteki tek tablo, aynı sütunlar ve en az bir tanıdık satır anahtarı.
+// Tablo kimliği değişse bile eski satırlar topluca yeni içerik olarak bildirilmez.
+function restoreTableIdentity(page, url, items, previous, recovering) {
+  const kind = !page.kind || page.kind === 'page' ? 'table_row' : page.kind;
+  const isRow = item => item.kind === kind && item.fields && /\/[a-f0-9]{64}$/.test(item.id);
+  const rows = items.filter(isRow);
+  if (!rows.length) return false;
+  const saved = Object.values(previous.items).filter(r => r.scope === page.id && !r.missingSince).map(r => r.item);
+  const known = saved.filter(isRow);
+  if (!known.length || (recovering && known.length !== saved.length)) return false;
+  const prefix = item => item.id.slice(0, -64);
+  const old = prefix(known[0]);
+  if (!recovering && old === prefix(rows[0])) return true;
+  const headers = Object.keys(known[0].fields);
+  if (headers.length < 2 || headers.every(h => /^Sütun \d+$/.test(h))) return false;
+  const address = cleanURL(url);
+  const matches = item => item.url === address && Object.keys(item.fields).length === headers.length &&
+    Object.keys(item.fields).every((h, i) => h === headers[i]);
+  if (!known.every(item => prefix(item) === old && matches(item)) || !rows.every(matches)) return false;
+  const keys = new Map(known.map(item => [item.id.slice(-64), item]));
+  const anchored = rows.some(item => {
+    const prior = keys.get(item.id.slice(-64));
+    if (!prior) return false;
+    // Sadece sıra numarasının tutması başka bir tabloyu aynı ders sanmak için yeterli değil.
+    return (page.key_columns?.length ? page.key_columns : [0]).some(index => {
+      const key = headers[index], value = item.fields[key];
+      return value && value === prior.fields[key] && /\p{L}/u.test(value);
+    });
+  });
+  if (!anchored) return false;
+  for (const row of rows) row.id = old + row.id.slice(-64);
+  return true;
 }
 
 /** Workers Free: bir çalışmada en fazla 50 dış istek. Depolama ve e-posta bağlantıları için pay bırakılır. */

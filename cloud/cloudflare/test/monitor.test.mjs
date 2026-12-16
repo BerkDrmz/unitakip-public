@@ -426,7 +426,9 @@ test('external Moodle URL resources remain modules, not downloadable files', asy
   assert.ok(!result.items.some((i) => i.kind === 'file'));
 });
 
-test('baseline isolates expired platform, then recovery is silent and later failure preserves records', async () => {
+test('baseline isolates expired platform, then recovery is silent and later failure preserves records', async t => {
+  let time = Date.now();
+  t.mock.method(Date, 'now', () => time);
   const config = { ...mailConfig, platforms: {
     sanal: { base_url: 'https://example.com', token: 'fake', type: 'moodle', features: { contents: false, assignments: false, quizzes: false, calendar: false, grades: false, announcements: false } },
     web: { ...platform, type: 'webpages', pages: [{ id: 'p', url: 'https://example.com/page', content_selector: '#c' }] },
@@ -457,8 +459,13 @@ test('baseline isolates expired platform, then recovery is silent and later fail
   const refused = () => { throw new Error('SMTP offline'); };
   await tick(config, store, refused, { ...opts, force: true });
   assert.deepEqual(state.platforms.web.items, previous);
+  assert.equal(state.platforms.web.error, null);
+  assert.equal(state.platforms.web.readRetry.kind, 'session');
+  assert.equal(Object.values(state.pending).filter(change => change.noticeKey?.startsWith('incident/web/')).length, 0);
+  time += 5 * 60000;
+  await tick(config, store, refused, { ...opts, scheduled: 'alarm' });
   assert.equal(state.platforms.web.error, 'auth');
-  // İlk gözlem uyarıyı üretir; giriş sayfasının çerezleri saklı oturumun üzerine yazılmaz.
+  // Ayrı bir içerik okuması oturum sorununu doğruladığında yalnızca bir uyarı oluşur.
   assert.equal(Object.values(state.pending).filter((change) => change.noticeKey?.startsWith('incident/web/')).length, 1);
   state.platforms.web.healthIncident.since -= 600000;
   await tick(config, store, refused, { ...opts, force: true });

@@ -296,6 +296,7 @@ export class Monitor {
     if (previous?.account !== connection.account) clearSiteRecords(state, site.id);
     const record = state.platforms[site.id] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null };
     record.classroom = connection;
+    if (record.readRetry?.kind === 'session') delete record.readRetry;
     if (record.healthIncident?.code === 'auth') {
       for (const [key, change] of Object.entries(state.pending)) {
         if (change.noticeKey === record.healthIncident.key) delete state.pending[key];

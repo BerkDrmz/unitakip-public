@@ -215,6 +215,8 @@ export function dashboard(
       (!site.paused && login === "missing" ? "auth" : null) ||
       record?.error ||
       null;
+    const retryReason = site.paused || error ? null : record?.readRetry?.kind ||
+      (record?.ubysAuthCheck ? "session" : record?.networkRetryAt ? "network" : null);
     let host = "",
       publicURL = "";
     try {
@@ -224,7 +226,7 @@ export function dashboard(
     } catch {}
     platforms.push({
       id,
-      retrying: Boolean(!site.paused && !error && record?.networkRetryAt),
+      retrying: Boolean(retryReason), retryReason,
       name: site.name,
       url: publicURL,
       hostname: host,
@@ -249,7 +251,7 @@ export function dashboard(
       .slice(0, 100);
     sites.push({
       id,
-      retrying: Boolean(!site.paused && !error && record?.networkRetryAt),
+      retrying: Boolean(retryReason), retryReason,
       name: site.name,
       url: publicURL,
       hostname: host,

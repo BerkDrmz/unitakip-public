@@ -5,7 +5,7 @@ const LIST_PATH = /(?:^|\/)(?:(?:duyuru(?:lar)?|announcements?|notices?|ilanlar)
 const DETAIL_PATH = /(?:^|\/)(?:duyuru(?:lar)?|announcements?|notices?|ilanlar|duyuru[-_]detay)\/[^/]/i;
 const ANNOUNCEMENT_LABEL = /duyuru|announcements?|\bnotices?\b|\bilanlar\b/i;
 const IGNORE = 'nav, header, footer, [role="navigation"], .sidebar, .pagination, .kategoriler, .quickMenu';
-const ROW = 'li, tr, article, .duyuru, .announcement-item, .notice-item, .list-item';
+const ROW = 'li, tr, article, [role="listitem"], .duyuru, .announcement-item, .notice-item, .list-item';
 const EXCLUDED_LINK = /(?:^|\/)(?:logout|log-out|signout|delete|remove|cikis|sil)(?:[/.\-_]|$)/i;
 const FILE_PATH = /\.(?:pdf|docx?|xlsx?|zip|jpg|png)$/i;
 
@@ -71,7 +71,11 @@ export function readPublicAnnouncements(html, base) {
     }
     if (link.closest(IGNORE).length || title.length < 5 || /^\d{1,2}\s+\p{L}+$/u.test(title) || /^\d+$/u.test(title)) return;
     const date = htmlDate($, link);
-    const inAnnouncementList = link.closest('.duyurular, .duyurular_liste, .announcements, .notices').length > 0;
+    const region = link.closest('section, [role="region"], [role="list"][aria-label], [data-announcements]');
+    const label = region.attr('aria-label') || region.children('h1,h2,h3,[role="heading"]').first().text();
+    const namedRegion = region.is('[data-announcements]') || ANNOUNCEMENT_LABEL.test(text(label));
+    const inAnnouncementList = link.closest('.duyurular, .duyurular_liste, .announcements, .notices').length > 0 ||
+      (namedRegion && announcementDateKey(date) && !FILE_PATH.test(url.pathname) && !link.closest('aside,[hidden],[aria-hidden="true"]').length);
     if (!DETAIL_PATH.test(url.pathname) && !((onList || inAnnouncementList) && date && link.closest(ROW).length)) return;
     entries.set(url.href, { title, url: url.href, date });
   });

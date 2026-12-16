@@ -81,6 +81,8 @@ export function platformHealth(platform, active) {
   if (platform.error === "site") return { tone: "warm", label: "Yapı tanınmadı" };
   if (platform.error === "quota") return { tone: "warm", label: "Çok fazla sayfa" };
   if (platform.error) return { tone: "warm", label: "Kontrol gerekli" };
+  if (platform.retryReason === "session") return { tone: "warm", label: "Oturum doğrulanacak" };
+  if (platform.retryReason === "structure") return { tone: "warm", label: "İçerik doğrulanacak" };
   if (platform.retrying) return { tone: "warm", label: "Tekrar denenecek" };
   if (!platform.initialized) return { tone: "warm", label: "İlk kontrol bekleniyor" };
   return { tone: "cool", label: "Bağlı" };

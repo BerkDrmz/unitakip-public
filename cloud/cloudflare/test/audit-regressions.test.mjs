@@ -87,7 +87,8 @@ test('a recovery report lists only recovered sites, not unchanged healthy sites'
 });
 
 test('an old content backlog cannot spend the quota before all newly detected site failures are attempted', async (t) => {
-  t.mock.method(Date, 'now', () => NOW);
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
   let state = emptyState(); Object.assign(state, { armed: true, nextFullAt: NOW + 3600000, lastDailySummary: '2026-11-12', sequence: 200 });
   const config = { to: 'owner@example.org', smtp: { username: 'owner@gmail.com', password: 'abcdefghijklmnop' }, platforms: {} };
   for (const id of ['a', 'b', 'c']) {
@@ -96,9 +97,14 @@ test('an old content backlog cannot spend the quota before all newly detected si
       pages: [{ id: 'p', url: `https://${id}.school.example.org/p` }] };
     state.platforms[id] = { items: {}, scopes: {}, lastSuccess: NOW, error: null };
   }
+  const run = scheduled => tick(config, { load: async () => structuredClone(state), save: async (s) => { state = structuredClone(s); } },
+    () => { throw Error('offline'); }, { scheduled, pause: async () => {}, fetcher: async () => new Response('<input type="password">') });
+  const first = await run('cron');
+  assert.equal(first.retryAt, NOW + 300000);
+  assert.equal(Object.values(state.pending).filter(c => c.noticeKey?.startsWith('incident/')).length, 0);
   for (let i = 0; i < 180; i++) state.pending['old-' + i] = { id: 'old-' + i, platform: 'a', type: 'new', item: { title: 'Old content' }, nextAttempt: NOW, attempts: 0 };
-  await tick(config, { load: async () => structuredClone(state), save: async (s) => { state = structuredClone(s); } },
-    () => { throw Error('offline'); }, { pause: async () => {}, fetcher: async () => new Response('<input type="password">') });
+  clock = first.retryAt;
+  await run('alarm');
   const incidents = Object.values(state.pending).filter((c) => c.noticeKey?.startsWith('incident/'));
   assert.equal(incidents.length, 3);
   assert.ok(incidents.every((c) => c.attempts === 1));
