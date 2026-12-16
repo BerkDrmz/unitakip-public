@@ -38,7 +38,7 @@ export function demoPlugin() {
   }));
   const data = {
     profile: { email: "ogrenci@example.com" },
-    usage: { day: new Date().toISOString().slice(0, 10), runs: 31, requests: 214, peak: 38, deferred: 0, mails: 4, budget: 44, limit: 50, resuming: false,
+    usage: { day: new Date().toISOString().slice(0, 10), runs: 31, requests: 214, retryRuns: 2, retryRequests: 6, peak: 38, deferred: 0, mails: 4, budget: 44, limit: 50, resuming: false,
       rowsWritten: 2140, yesterdayRows: 4870, rowsLimit: 100000, databaseSize: 3.4 * 1024 ** 2, storageLimit: 5 * 1024 ** 3 },
     liveEnabled: true,
     armed: true,

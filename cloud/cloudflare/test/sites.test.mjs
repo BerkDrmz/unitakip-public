@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState } from '../src/core.js';
+import { emptyState, recordUsage, usageStatus } from '../src/core.js';
 import { ensureSites, effectiveSites, saveSite, removeSite, setPaused, capabilities, publicSiteURL, MAX_SITES } from '../src/sites.js';
 import { baseline, tick, testSite, configuration, siteSetup } from '../src/runtime.js';
 import { dashboard, siteAction } from '../src/panel.js';
@@ -464,6 +464,69 @@ test('section failures require a timed retry of the same section, preserve data 
   assert.equal(incidents().length, 1);
   await check(null, true);
   assert.equal(incidents().length, 0);
+});
+
+test('retry costs are a subset of daily usage, including upgrades and UTC rollover', () => {
+  const now = Date.parse('2026-12-16T23:59:59Z');
+  const state = { usage: { day: '2026-12-16', runs: 35, requests: 480, peak: 30, deferred: 1, mails: 0 } };
+  recordUsage(state, now, { requests: 5, retryRequests: 3 });
+  recordUsage(state, now, { run: false, mails: 1 });
+  const usage = usageStatus(state, now);
+  assert.equal(usage.retryRuns, 1);
+  assert.equal(usage.retryRequests, 3);
+  assert.equal(usage.requests, 485);
+  assert.equal(usage.runs, 36);
+  recordUsage(state, now + 1000, { requests: 1 });
+  const next = usageStatus(state, now + 1000);
+  assert.equal(next.retryRuns, 0);
+  assert.equal(next.retryRequests, 0);
+  assert.equal(next.requests, 1);
+});
+
+test('faculty archive retries stay within budget and use the next regular scan to confirm a short outage', async t => {
+  let now = Date.parse('2026-12-16T10:27:46Z');
+  t.mock.method(Date, 'now', () => now);
+  const base = 'https://fen.bartin.edu.tr/';
+  const config = { ...mail, platforms: {} };
+  const state = { ...emptyState(), armed: true, intervalMinutes: 10 };
+  const { id } = saveSite(state, { base_url: base });
+  saveSite(state, { base_url: 'other.uni.edu.tr' });
+  const store = memoryStore(state);
+  let offline = false;
+  const hits = [];
+  const incidents = () => Object.values(store.state.pending).filter(c => c.noticeKey?.startsWith('incident/' + id + '/'));
+  const run = (scheduled = 'cron') => tick(config, store, () => { throw Error('no SMTP'); }, {
+    pause: async () => {}, clock: () => now, scheduled, fetcher: async url => {
+      if (!url.startsWith(base)) return new Response('<main>Other university</main>');
+      hits.push(url);
+      return offline ? new Response('', { status: 503 })
+        : new Response('<main><article><time>16/12/2026</time><a href="/duyurular/a.html">Duyuru</a></article></main>');
+    },
+  });
+  await run();
+  const original = store.state.platforms[id];
+  for (const persists of [false, true]) {
+    now += 600000;
+    offline = true;
+    const first = await run();
+    assert.equal(first.retryAt, now + 300000);
+    now = first.retryAt;
+    hits.length = 0;
+    const retry = await run('alarm');
+    assert.equal(incidents().length, 0);
+    assert.equal(retry.retryAt, null, 'no second alarm for the same outage');
+    assert.equal(hits.length, 3);
+    assert.deepEqual(store.state.platforms[id].items, original.items);
+    assert.equal(dashboard(config, store.state).sites[0].retrying, true);
+    assert.equal(retry.usage.retryRuns, persists ? 2 : 1);
+    assert.equal(retry.usage.retryRequests, persists ? 6 : 3);
+    now += 300000;
+    offline = persists;
+    const regular = await run();
+    assert.equal(regular.usage.retryRequests, retry.usage.retryRequests);
+    assert.equal(incidents().length, persists ? 1 : 0);
+    assert.equal(store.state.platforms[id].error, persists ? 'network' : null);
+  }
 });
 
 test('a transient outage retries only the failed content, preserves history and reports a persistent outage once', async (t) => {

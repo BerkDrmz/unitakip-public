@@ -102,8 +102,16 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
                   </span>
                 }
               >
-                Bugünkü toplam: {data.usage.runs} kontrol · {data.usage.requests} site isteği · {data.usage.mails} e-posta. Sağdaki sayı,
-                bugün tek kontrolde görülen en yüksek değerdir. Her kontrolün sınırı ayrı ayrı {data.usage.limit} istektir; bu günlük kota değildir.
+                Bugün {count(data.usage.runs)} kontrol · {count(data.usage.requests)} site isteği · {count(data.usage.mails)} e-posta.
+                Her çalıştırmada sınır {data.usage.limit} istek. UniTakip bunun {data.usage.budget} tanesini taramaya ayırıyor.
+              </Row>
+              <Row
+                title="Otomatik yeniden kontrol"
+                control={<span className="font-display text-lg font-semibold tabular">{count(data.usage.retryRequests ?? 0)} istek</span>}
+              >
+                {(data.usage.retryRuns ?? 0) > 0
+                  ? `Bağlantı sorunları için bugün ${count(data.usage.retryRuns)} ek kontrol yapıldı. Bu istekler yukarıdaki toplama dahil.`
+                  : "Bugün bağlantı sorunları için henüz ek kontrol kaydedilmedi."}
               </Row>
               {data.usage.rowsWritten != null && (
                 <Row
@@ -115,7 +123,7 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
                     </span>
                   }
                 >
-                  Bugünkü satır yazımı (günlük sınır).
+                  UniTakip’in ölçtüğü günlük kullanım %{(100 * data.usage.rowsWritten / data.usage.rowsLimit).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}. Sayaç Türkiye saatiyle 03.00’te sıfırlanır.
                   {data.usage.yesterdayRows != null && ` Dün ${count(data.usage.yesterdayRows)}.`}
                   {data.usage.databaseSize != null &&
                     ` Veritabanı ${megabytes(data.usage.databaseSize)} / ${Math.round(data.usage.storageLimit / 1024 ** 3)} GB.`}

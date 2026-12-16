@@ -94,6 +94,7 @@ export function platformRecovered(state, name, now, { full = false } = {}) {
   // A session check cannot prove that a previously failing content section recovered.
   if (full) {
     delete record.networkRetryAt;
+    delete record.networkAwaitingFull;
     delete record.networkGapSince;
   }
   if (full || record.healthIncident?.code === 'auth') {

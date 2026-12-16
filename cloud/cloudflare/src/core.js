@@ -740,10 +740,15 @@ export function parsePage(html, url, page) {
 export const SUBREQUEST_LIMIT = 50;
 export const SUBREQUEST_BUDGET = 44;
 /** Günlük (UTC) kullanım sayacı: yalnızca sayılar, mevcut kayıtlarla birlikte yazılır (ek depolama yazımı üretmez). */
-export function recordUsage(state, now, { run = true, requests = 0, deferred = false, mails = 0 } = {}) {
+export function recordUsage(state, now, { run = true, requests = 0, deferred = false, mails = 0, retryRequests = null } = {}) {
   const day = new Date(now).toISOString().slice(0, 10);
   const usage = state.usage?.day === day ? state.usage : { day, runs: 0, requests: 0, peak: 0, deferred: 0, mails: 0 };
   if (run) usage.runs++;
+  // Genel tarama ve dosya kuyruğu hariç yalnızca ek alarmın site isteklerini ayır.
+  if (retryRequests > 0) {
+    usage.retryRuns = (usage.retryRuns || 0) + 1;
+    usage.retryRequests = (usage.retryRequests || 0) + retryRequests;
+  }
   usage.requests += requests; usage.peak = Math.max(usage.peak, requests); usage.mails += mails;
   if (deferred) usage.deferred++;
   state.usage = usage;
@@ -755,6 +760,7 @@ export const STORAGE_LIMIT = 5 * 1024 ** 3;
 export function usageStatus(state, now = Date.now(), storage = null) {
   const day = new Date(now).toISOString().slice(0, 10), usage = state.usage?.day === day ? state.usage : {};
   return { day, runs: usage.runs || 0, requests: usage.requests || 0, peak: usage.peak || 0, deferred: usage.deferred || 0, mails: usage.mails || 0,
+    retryRuns: usage.retryRuns || 0, retryRequests: usage.retryRequests || 0,
     budget: SUBREQUEST_BUDGET, limit: SUBREQUEST_LIMIT, resuming: Boolean(state.fullRound),
     rowsWritten: storage?.rowsWritten ?? null, yesterdayRows: storage?.yesterdayRows ?? null, rowsLimit: ROWS_WRITTEN_LIMIT,
     databaseSize: storage?.databaseSize ?? null, storageLimit: STORAGE_LIMIT };

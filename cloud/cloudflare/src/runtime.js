@@ -372,6 +372,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   const fastCron = scheduled === 'cron' && interval === 10 && now - (state.lastFullAt || 0) >= 5 * 60000;
   const full = force || Boolean(state.manualRequestedAt) || !state.nextFullAt || now >= state.nextFullAt || Boolean(resumed) || fastCron;
   const manual = force || Boolean(state.manualRequestedAt);
+  const retryOnly = !full && scheduled === 'alarm';
   const round = { startedAt: resumed?.startedAt || now, done: [...(resumed?.done || [])] };
   const budget = { used: 0, limit: SUBREQUEST_BUDGET };
   let mails = 0, deferred = false;
@@ -409,6 +410,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         mergeSnapshot(state, name, data, now, { notifyRemoved: platform.notify_removed, downloadExisting: false });
         const record = state.platforms[name];
         delete record.networkRetryAt;
+        delete record.networkAwaitingFull;
         delete record.ubysAuthCheck;
         // Sonraki turlarda, kalan paya sığmayacak okuma hiç başlatılmasın diye sitenin istek maliyeti hatırlanır.
         state.platforms[name].readCost = budget.used - startedWith;
@@ -454,10 +456,19 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       // Aynı taramadaki denemeler tek gözlemdir. Kesintiyi ancak sonraki içerik okuması doğrulayabilir.
       let deferredNetwork = false;
       if (error.code === 'network' && record.lastSuccess) {
+        if (read && full) delete record.networkAwaitingFull;
         record.networkRetryAt ??= now + NETWORK_CONFIRM_MS;
         deferredNetwork = !read || now < record.networkRetryAt;
+        // Hızlı takipte 5. dakika denemesinden hemen sonra normal tarama var.
+        // Kesintiyi o taramada doğrula. Yeni alarm kurma, eski veriyi başarı sayma.
+        if (!deferredNetwork && retryOnly && interval === 10 && !record.healthIncident &&
+            now < record.networkRetryAt + NETWORK_CONFIRM_MS) {
+          record.networkAwaitingFull = true;
+          deferredNetwork = true;
+        }
       } else if (read && !deferredAuth) {
         delete record.networkRetryAt;
+        delete record.networkAwaitingFull;
         delete record.networkGapSince;
       }
       if (!deferredAuth && !deferredNetwork) platformFailure(state, name, error.code || 'site', now);
@@ -500,9 +511,9 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     }
   } else {
     // Ara kontrolde yalnızca sorunlu sitelerin içeriğini yeniden oku. Diğer oturumlara pay bırak.
-    const retryOnly = scheduled === 'alarm' && entries.some(([id]) => state.platforms[id]?.networkRetryAt <= now);
     for (const [name, platform] of entries) {
-      const retry = (state.platforms[name]?.networkRetryAt ?? Infinity) <= now;
+      const record = state.platforms[name];
+      const retry = (record?.networkRetryAt ?? Infinity) <= now && !record.networkAwaitingFull && !(retryOnly && record.healthIncident);
       if (retryOnly && !retry) continue;
       if (!retry && !needsPing(name) && platform.type !== 'moodle') continue;
       if (Date.now() > deadline - 30000 || budget.used >= SUBREQUEST_BUDGET) { postpone(); break; }
@@ -516,6 +527,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     }
     budget.limit = SUBREQUEST_BUDGET;
   }
+  const retryRequests = retryOnly ? budget.used : null;
   if (full && completedLoop) {
     // Okuma sorunu (anket ekranı, eksik bölüm, ulaşılamayan site) sürerken tam tarama sıklaşır: sorun giderildiğinde
     // panel ve e-posta bir saat beklemeden haberdar olur. Sahibinin çözmesi gereken kalıcı durumlarda sıklaşmaz.
@@ -530,7 +542,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   await files(state, active, getClient, store, now, deadline, budget);
   queueStatusReport(state, config, now);
   if (scheduled) { state.lastScheduledAt = now; state.lastScheduledSource = typeof scheduled === 'string' ? scheduled : 'cron'; state.scheduledRuns = (state.scheduledRuns || 0) + 1; }
-  recordUsage(state, now, { requests: budget.used, deferred });
+  recordUsage(state, now, { requests: budget.used, deferred, retryRequests });
   state.lastTick = now; await store.save(state);
   await flush();
   // Bütçeye sığmayan hızlı tur ilerleme kaydettiyse bir sonraki cron'u beklemeden devam eder.
