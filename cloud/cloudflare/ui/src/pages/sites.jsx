@@ -246,13 +246,13 @@ function TestResult({ test, historical = false, initialized = false }) {
 
 /* ------------------------------------------------------------------ Site kartı */
 function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove }) {
-  const health = platformHealth({ ...site, initialized: Boolean(site.lastSuccess) }, active);
+  const failedTest = siteTestFailure(site);
+  const health = platformHealth({ ...site, error: site.error || failedTest, initialized: Boolean(site.lastSuccess) }, active);
   const unsupported = useMemo(
     () => FEATURE_KEYS.filter((key) => site.capabilities?.[key]?.level === "none"),
     [site.capabilities],
   );
   const wantedMissing = (site.wants || []).filter((key) => unsupported.includes(key));
-  const failedTest = siteTestFailure(site);
   const code = site.error || failedTest || null;
   const login = needsLogin(site);
   const classroom = site.type === "classroom";
@@ -465,9 +465,14 @@ function SiteSheet({ site, presets, onClose, onSave }) {
   const available = presets.filter((p) => !p.added);
   const [preset, setPreset] = useState(site?.preset || null);
   const [name, setName] = useState(site?.name || "");
-  const [url, setUrl] = useState(site?.url || "");
-  const [type, setType] = useState(site?.type === "classroom" ? "webpages" : site?.type || "");
-  const [pages, setPages] = useState((site?.pages || []).join("\n"));
+  const initialURL = site?.editURL || site?.url || "";
+  const [url, setUrl] = useState(initialURL);
+  const addressChanged = editing && url.trim() !== initialURL;
+  const initialType = site?.type === "classroom" ? "webpages" : site?.type || "";
+  const [type, setType] = useState(initialType);
+  const initialPages = (site?.pages || []).join("\n");
+  const [editedPages, setEditedPages] = useState(null);
+  const pages = editedPages ?? (addressChanged ? "" : initialPages);
   const [wants, setWants] = useState(site?.wants || []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -481,13 +486,16 @@ function SiteSheet({ site, presets, onClose, onSave }) {
     if (!p) {
       setPreset(null);
       setType("");
+      setName("");
+      setUrl("");
+      setEditedPages(null);
       return;
     }
     setPreset(p.id);
     setName(p.name);
     setUrl(p.url);
     setType(p.type);
-    setPages("");
+    setEditedPages(null);
   };
   const preview = editing && type === site.type ? site.capabilities : roughCapabilities(type);
   const missing = wants.filter((key) => preview[key]?.level === "none");
@@ -495,6 +503,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
   async function submit(e) {
     e.preventDefault();
     setError("");
+    if (busy) return;
     if (!url.trim()) {
       setError("Eklemek istediğin sitenin adresini yaz.");
       return;
@@ -505,9 +514,9 @@ function SiteSheet({ site, presets, onClose, onSave }) {
         ...(editing ? { id: site.id } : {}),
         ...(preset && !editing ? { preset } : {}),
         name: name.trim(),
-        base_url: url.trim(),
-        ...(type ? { type } : {}),
-        ...(type !== "moodle" && !pagesLocked
+        ...(!editing || addressChanged ? { base_url: url.trim() } : {}),
+        ...(type && (!addressChanged || type !== initialType) ? { type } : {}),
+        ...(type !== "moodle" && !pagesLocked && (!editing || editedPages !== null)
           ? { pages: pages.split(/\s*\n\s*/).map((v) => v.trim()).filter(Boolean) }
           : {}),
         wants,
@@ -630,7 +639,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                 hint={
                   pagesLocked
                     ? "Sayfa listesi bilgisayarındaki yapılandırmadan geliyor; orada düzenlenir."
-                    : "Her satıra bir adres; hepsi aynı alan adında olmalı (en fazla 10). Boş bırakırsan ana adres izlenir."
+                    : "Aynı siteden en fazla 10 adres ekleyebilirsin. Her satıra tam adres veya /duyurular gibi bir yol yaz. Boş bırakırsan site varsayılanları kullanılır."
                 }
               >
                 {pagesLocked ? (
@@ -643,7 +652,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                     value={pages}
                     spellCheck={false}
                     placeholder={"https://obs.ornek-universite.edu.tr/duyurular\nhttps://obs.ornek-universite.edu.tr/takvim"}
-                    onChange={(e) => setPages(e.target.value)}
+                    onChange={(e) => setEditedPages(e.target.value)}
                   />
                 )}
               </Field>
@@ -779,7 +788,7 @@ export function SitesPage({ data, active, onSiteAction }) {
     }
   };
 
-  const healthy = sites.filter((s) => !s.paused && !s.error).length;
+  const healthy = sites.filter((s) => s.lastSuccess && !s.paused && !s.error && !siteTestFailure(s)).length;
   return (
     <>
       <PageHeader
@@ -861,7 +870,7 @@ export function SitesPage({ data, active, onSiteAction }) {
           presets={presets}
           onClose={() => setEditing(null)}
           onSave={async (payload) => {
-            const result = await onSiteAction("save", payload, { throwOnError: true });
+            const result = await onSiteAction("save", payload, { throwOnError: true, retryBusy: true });
             setEditing(null);
             if (result?.site) {
               const id = result.site;

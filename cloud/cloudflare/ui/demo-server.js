@@ -163,7 +163,7 @@ export function demoPlugin() {
       const classroom = isClassroomURL(site.base_url);
       const login = classroom || needsLogin(site) ? "missing" : site.type === "moodle" || site.preset ? "ok" : "not_needed";
       return {
-        id: site.id, name: site.name, url: u.origin + u.pathname, hostname: u.hostname, type: classroom ? "classroom" : site.type, preset: site.preset || null,
+        id: site.id, name: site.name, url: u.origin + u.pathname, editURL: u.href, hostname: u.hostname, type: classroom ? "classroom" : site.type, preset: site.preset || null,
         origin: site.origin || "panel", paused: Boolean(site.paused), login, error: site.paused ? null : classroom ? "classroom_setup" : errors[site.id] || null,
         ...(classroom ? { googleReady: false } : {}),
         wants: site.wants || [], capabilities: capabilities(site), pagesCount: (site.pages || []).length,

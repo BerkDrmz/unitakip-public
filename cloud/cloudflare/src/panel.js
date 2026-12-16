@@ -265,10 +265,11 @@ export function dashboard(
       pagesCount: (site.pages || []).length,
       // Sayfa listesi bilgisayardaki yapılandırmadan geliyorsa panelden düzenlenmez (bir sonraki aktarımda ezilirdi).
       localPages: localPages(site, config.platforms?.[id]),
-      // Panelde eklenen sayfaların adresleri sahibine gösterilir; yerel keşiften gelenler kişisel sorgu içerebilir.
+      // Düzenlemede ders/sayfa kimliği korunur. Yerel keşfin adresleri ve oturum anahtarları gösterilmez.
+      editURL: site.origin === "panel" ? cleanURL(site.base_url) : publicURL,
       pages:
-        (site.origin || "panel") === "panel"
-          ? (site.pages || []).map((page) => short(page.url, 300))
+        site.origin === "panel" && !localPages(site, config.platforms?.[id])
+          ? (site.pages || []).map((page) => cleanURL(page.url))
           : [],
       lastSuccess: record?.lastSuccess || null,
       // Oturumun en son doğrulandığı an (tam okuma ya da oturum yoklaması).

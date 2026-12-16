@@ -66,10 +66,76 @@ export function publicSiteURL(value) {
 }
 
 const slug = (value) => String(value || '').toLocaleLowerCase('tr').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i')
-  .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 28) || 'site';
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 28).replace(/-+$/, '') || 'site';
 export const validId = (id) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(String(id || ''));
 export function presetForURL(base) {
   try { return PRESET_HOSTS[new URL(base).hostname] || null; } catch { return null; }
+}
+
+function panelAddress(value, base) {
+  const input = String(value || '').trim();
+  if (!input || /[\r\n]/.test(input)) throw new MonitorError('config', 'Her satıra tek bir geçerli adres yaz.');
+  const address = base && input.startsWith('/') && !input.startsWith('//') ? new URL(base).origin + input
+    : /^[a-z][a-z\d+.-]*:/i.test(input) ? input : 'https://' + input.replace(/^\/\//, '');
+  const url = publicSiteURL(address);
+  url.hash = '';
+  return url;
+}
+
+// Bir adresin sayfa içi bağlantıları aynı HTTP isteğine gider. Ders numarası gibi sorgular ayrı kalır.
+function pageKey(value) {
+  try {
+    const url = new URL(typeof value === 'string' ? value : value.url);
+    return url.origin + url.pathname.replace(/\/+$/, '') + url.search;
+  } catch { return null; } // Bozuk eski bir kayıt başka sitelerin eklenmesini engellemesin.
+}
+
+function panelPages(base, values, previous, template) {
+  if (!values.length && (template?.length || !previous?.length)) return pageList('webpages', base, template);
+  const known = new Map((previous || []).map(page => [pageKey(page), page]));
+  const unique = new Map();
+  for (const value of values.length ? values : [defaultWebPage(base)]) {
+    const url = panelAddress(value, base);
+    const key = pageKey(url.href);
+    if (unique.has(key)) continue;
+    // Sıra değişince mevcut sayfa kimliği ve şablondaki tablo seçicileri kaybolmasın.
+    const old = known.get(key);
+    unique.set(key, old || { url: url.href, ...(previous?.length ? { id: 'sayfa-' + hash(key).slice(0, 16) } : {}) });
+  }
+  return pageList('webpages', base, [...unique.values()]);
+}
+
+// Listeden çıkarılan sayfalar artık taranmadığı için normal kaybolma kontrolünden geçmez.
+function retirePages(state, site, pages, now) {
+  const current = new Set(pages.map(page => page.id));
+  const retired = new Set();
+  for (const page of site.pages || []) {
+    if (!page.id || current.has(page.id)) continue;
+    retired.add(page.id);
+    retired.add('learning/' + page.id);
+    retired.add('exams/' + page.id);
+  }
+  if (!retired.size) return;
+  const platform = state.platforms?.[site.id];
+  for (const record of Object.values(platform?.items || {})) {
+    if (retired.has(record.scope)) record.missingSince ||= now;
+  }
+  for (const map of [platform?.scopes, platform?.guards, platform?.formats]) {
+    if (map) for (const key of retired) delete map[key];
+  }
+  for (const queue of [state.pending, state.fileJobs]) {
+    for (const [key, entry] of Object.entries(queue || {})) {
+      if (entry.platform === site.id && retired.has(entry.item?.scope)) delete queue[key];
+    }
+  }
+}
+
+function sameSource(site, type, baseURL, pages) {
+  if (site.type !== type) return false;
+  if (type === 'moodle') return sameBase(site.base_url, baseURL);
+  const current = new Set((site.pages || []).map(pageKey).filter(Boolean));
+  if (!current.size) return sameBase(site.base_url, baseURL);
+  return current.size === pages.length && pages.every(page => current.has(pageKey(page)));
 }
 
 function pageList(type, base, pages, limit = MAX_PAGES) {
@@ -220,41 +286,59 @@ export function saveSite(state, payload, now = Date.now()) {
   state.sites ||= []; state.removedSites ||= {};
   const existing = payload.id ? state.sites.find((site) => site.id === payload.id) : null;
   if (payload.id && !existing) throw new MonitorError('config', 'Site bulunamadı.');
-  const selected = payload.preset && PRESETS[payload.preset] ? payload.preset : null;
-  const suppliedAddress = String(payload.base_url || PRESETS[selected]?.base_url || '').trim();
-  const address = !existing && suppliedAddress && !/^[a-z][a-z\d+.-]*:/i.test(suppliedAddress) ? `https://${suppliedAddress}` : suppliedAddress;
-  const base = publicSiteURL(existing && existing.origin !== 'panel' ? existing.base_url : address);
+  const selected = payload.preset && Object.hasOwn(PRESETS, payload.preset) ? payload.preset : null;
+  const locked = existing && existing.origin !== 'panel';
+  const address = locked ? existing.base_url : payload.base_url ?? existing?.base_url ?? PRESETS[selected]?.base_url;
+  const base = existing && (locked || payload.base_url == null) ? publicSiteURL(address) : panelAddress(address);
+  if (selected && presetForURL(base.href) !== selected) throw new MonitorError('config', 'Adres seçilen hazır siteyle eşleşmiyor.');
   const classroom = isClassroomURL(base.href);
-  const preset = classroom ? 'google-classroom' : selected || (!existing && !payload.type ? presetForURL(base.href) : null);
+  const sameAddress = existing && sameBase(existing.base_url, base.href);
+  const detected = sameAddress ? existing.preset : presetForURL(base.href);
+  const customType = !locked && payload.type && (!sameAddress || payload.type !== existing.type);
+  const preset = classroom ? 'google-classroom' : selected || (customType ? null : detected);
   const template = preset ? PRESETS[preset] : {};
-  const name = String(payload.name || template.name || existing?.name || base.hostname.slice(0, 60)).trim().replace(/\s+/g, ' ');
+  const name = String(payload.name || existing?.name || template.name || base.hostname.slice(0, 60)).trim().replace(/\s+/g, ' ');
   if (name.length < 2 || name.length > 60) throw new MonitorError('config', 'Site adı 2–60 karakter olmalı.');
-  const type = classroom ? 'webpages' : existing && existing.origin !== 'panel' ? existing.type : (payload.type || template.type || existing?.type || 'webpages');
+  const type = locked ? existing.type : classroom ? 'webpages' : (payload.type || template.type || (sameAddress && existing.type) || 'webpages');
   if (!TYPES.has(type)) throw new MonitorError('config', 'Bağlantı türü geçersiz.');
-  const canonical = classroom && !existing ? new URL(CLASSROOM_HOME) : preset && !selected && !existing ? new URL(template.base_url) : base;
+  const canonical = preset && !sameAddress ? new URL(template.base_url) : base;
   const baseURL = type === 'moodle' ? canonical.origin + canonical.pathname.replace(/\/+$/, '') : canonical.href;
   // Yerel yapılandırmadan gelen sitelerin sayfaları (seçiciler, sayfa türleri) panelden ezilmez.
-  const rawPages = Array.isArray(payload.pages) && (!existing || existing.origin === 'panel') ? payload.pages.filter((value) => typeof value === 'string' && value.trim()) : null;
-  const keepPages = !rawPages?.length && existing?.pages?.length && existing.type === type && sameBase(existing.base_url, baseURL);
-  const pages = type === 'webpages' ? pageList(type, baseURL, rawPages?.length ? rawPages : (keepPages ? existing.pages : template.pages), keepPages ? MAX_SITE_PAGES : MAX_PAGES) : [];
+  const moved = existing && (existing.type !== type || !sameBase(existing.base_url, baseURL));
+  const rawPages = !locked && !classroom && Array.isArray(payload.pages)
+    ? payload.pages.filter(value => typeof value === 'string' && value.trim()) : null;
+  const previous = moved ? null : existing?.pages;
+  let pages = [];
+  if (type === 'webpages') {
+    pages = previous?.length && !rawPages ? previous : panelPages(baseURL, rawPages || [], previous, template.pages);
+  }
+  const duplicate = state.sites.find(site => site !== existing && (classroom
+    ? isClassroomURL(site.base_url) : sameSource(site, type, baseURL, pages)));
+  if (duplicate && (!existing || moved || rawPages)) {
+    throw new MonitorError('config', `Bu adres zaten ekli: ${duplicate.name}. ${duplicate.paused ? 'Kartından takibi sürdürebilirsin.' : 'Mevcut karttan düzenleyebilirsin.'}`);
+  }
   const wants = Array.isArray(payload.wants) ? FEATURES.filter((feature) => payload.wants.includes(feature)) : (existing?.wants || []);
   if (existing) {
     // Adres veya tür değiştiyse bu artık başka bir kaynaktır: eski sitenin kayıtları yeni içerikle
     // karşılaştırılırsa her şey "yeni/güncellendi" sayılır ve toplu bildirim gider. Kayıtlar sıfırlanır,
     // böylece ilk kontrol yeni eklenen bir sitedeki gibi sessiz başlangıç olur.
-    const moved = existing.type !== type || !sameBase(existing.base_url, baseURL);
+    if (!moved && rawPages && JSON.stringify(existing.pages) !== JSON.stringify(pages)) {
+      retirePages(state, existing, pages, now);
+      if (state.siteTests) delete state.siteTests[existing.id];
+    }
     Object.assign(existing, { name, base_url: baseURL, type, pages, wants, updatedAt: now });
     if (moved) {
-      existing.preset = presetForURL(baseURL);
+      for (const key of DEFINITION_KEYS) delete existing[key];
+      existing.preset = preset;
       const markers = existing.preset ? PRESETS[existing.preset].logged_out_markers : null;
-      if (markers) existing.logged_out_markers = markers; else delete existing.logged_out_markers;
+      if (markers) existing.logged_out_markers = markers;
       clearSiteRecords(state, existing.id);
     }
     return existing;
   }
-  if (classroom && state.sites.some((site) => isClassroomURL(site.base_url))) throw new MonitorError('config', 'Google Classroom zaten ekli. Kartından Google hesabını bağlayabilirsin.');
   if (state.sites.length >= MAX_SITES) throw new MonitorError('config', `En fazla ${MAX_SITES} site eklenebilir.`);
   let id = validId(payload.slug) ? payload.slug : slug(preset ? preset.replace(/^bartin-/, '') : name);
+  if (id === 'system' || Object.hasOwn(Object.prototype, id)) id = 'site-' + id;
   if (preset === 'bartin-sanal') id = 'sanal';
   if (preset === 'bartin-ogreniyorum') id = 'ogreniyorum';
   if (preset === 'bartin-ubys') id = 'ubys';

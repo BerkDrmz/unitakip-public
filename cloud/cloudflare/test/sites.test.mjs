@@ -56,7 +56,7 @@ test('panel site input is validated against private hosts, credentials in URL an
   assert.equal(saveSite(state, { name: 'Bölüm Duyuruları', base_url: 'https://www.uni.edu.tr/a', type: 'webpages' }).id, 'bolum-duyurulari-2');
   saveSite(state, { preset: 'bartin-sanal' });
   assert.throws(() => saveSite(state, { preset: 'bartin-sanal' }), (e) => e.code === 'config');
-  while (state.sites.length < MAX_SITES) saveSite(state, { name: `Site ${state.sites.length}`, base_url: 'https://www.uni.edu.tr/', type: 'webpages' });
+  while (state.sites.length < MAX_SITES) saveSite(state, { name: `Site ${state.sites.length}`, base_url: `https://www.uni.edu.tr/site-${state.sites.length}`, type: 'webpages' });
   assert.throws(() => saveSite(state, { name: 'Fazla', base_url: 'https://www.uni.edu.tr/', type: 'webpages' }), (e) => e.code === 'config');
 });
 
@@ -283,6 +283,90 @@ test('a manual check rereads every site from the start and continues without wai
   assert.equal(current.platforms.c.error, null);
   assert.deepEqual(current.platforms.c.partial, []);
   assert.ok(!Object.values(current.pending).some(change => change.noticeKey?.startsWith('incident/c/')));
+});
+
+test('site edits retain course queries, history and preset parsing rules', () => {
+  const state = emptyState(), config = { ...mail, platforms: {} };
+  const base = 'https://ders.uni.edu.tr/view?course=56';
+  const site = saveSite(state, { base_url: base, pages: ['/pdf?course=56&name=' + 'x'.repeat(320)] });
+  state.platforms[site.id] = { items: {}, scopes: {}, lastSuccess: 123 };
+  const view = dashboard(config, state).sites[0];
+  assert.equal(view.editURL, base);
+  assert.equal(view.pages[0], site.pages[0].url);
+  saveSite(state, { id: site.id, name: 'Yeni isim' });
+  assert.equal(site.base_url, base);
+  assert.equal(state.platforms[site.id].lastSuccess, 123);
+  const school = saveSite(state, { base_url: 'ogreniyorum.net' });
+  const original = structuredClone(school.pages);
+  saveSite(state, { id: school.id, name: 'Dersler', base_url: school.base_url, pages: school.pages.map(page => page.url) });
+  assert.deepEqual(school.pages, original);
+  saveSite(state, { id: school.id, base_url: 'other.uni.edu.tr/course' });
+  assert.equal(school.preset, null);
+  assert.deepEqual(school.pages.map(p => p.url), ['https://other.uni.edu.tr/course']);
+});
+
+test('duplicate websites and duplicate Classroom edits cannot overwrite an existing connection', () => {
+  const state = emptyState();
+  const first = saveSite(state, { base_url: 'DEPT.uni.edu.tr/list?id=1#news' });
+  const other = saveSite(state, { base_url: 'dept.uni.edu.tr/list?id=2' });
+  assert.throws(() => saveSite(state, { base_url: 'https://dept.uni.edu.tr/list/?id=1' }), /zaten ekli/);
+  assert.throws(() => saveSite(state, { id: other.id, base_url: first.base_url }), /zaten ekli/);
+  assert.equal(other.base_url, 'https://dept.uni.edu.tr/list?id=2');
+  saveSite(state, { base_url: 'fen.bartin.edu.tr' });
+  assert.throws(() => saveSite(state, { base_url: 'fen.bartin.edu.tr/duyuru-arsiv.html' }), /zaten ekli/);
+  saveSite(state, { base_url: 'classroom.google.com/c/123' });
+  assert.throws(() => saveSite(state, { id: other.id, base_url: 'classroom.google.com/u/1/h' }), /zaten ekli/);
+  assert.equal(state.sites.length, 4);
+});
+
+test('page paths use the selected host, deduplicate links and retain their identities across a reorder', () => {
+  const state = emptyState();
+  const site = saveSite(state, { base_url: 'uni.edu.tr', pages: ['/news', 'uni.edu.tr/docs', '/news#items'] });
+  const [news, docs] = structuredClone(site.pages);
+  assert.deepEqual(site.pages.map(p => p.url), ['https://uni.edu.tr/news', 'https://uni.edu.tr/docs']);
+  saveSite(state, { id: site.id, pages: ['/docs', '/notices', '/news'] });
+  assert.deepEqual(site.pages[0], docs);
+  assert.deepEqual(site.pages[2], news);
+  assert.equal(new Set(site.pages.map(p => p.id)).size, 3);
+  assert.throws(() => saveSite(state, { id: site.id, pages: ['//foreign.edu.tr/news'] }), /alan adında/);
+  assert.equal(site.pages.length, 3);
+  saveSite(state, { id: site.id, pages: [] });
+  assert.deepEqual(site.pages.map(p => p.url), ['https://uni.edu.tr/']);
+  assert.notEqual(site.pages[0].id, news.id);
+});
+
+test('removing one monitored page retires only its records and queued work, leaving history and the other page intact', () => {
+  const state = emptyState();
+  const site = saveSite(state, { base_url: 'uni.edu.tr', pages: ['/news', '/docs'] });
+  const [news, docs] = site.pages.map(page => page.id);
+  const record = state.platforms[site.id] = {
+    scopes: { [news]: 10, [docs]: 10 }, items: { old: { scope: news }, keep: { scope: docs } }
+  };
+  state.siteTests = { [site.id]: { ok: true } };
+  for (const queue of [state.pending, state.fileJobs]) {
+    queue.old = { platform: site.id, item: { scope: news } };
+    queue.keep = { platform: site.id, item: { scope: docs } };
+    queue.other = { platform: 'other', item: { scope: news } };
+  }
+  saveSite(state, { id: site.id, pages: ['/docs'] }, 30);
+  assert.equal(record.items.old.missingSince, 30);
+  assert.equal(record.items.keep.missingSince, undefined);
+  assert.deepEqual(record.scopes, { [docs]: 10 });
+  assert.equal(state.siteTests[site.id], undefined);
+  for (const queue of [state.pending, state.fileJobs]) assert.deepEqual(Object.keys(queue), ['keep', 'other']);
+});
+
+test('changing a source drops its old session check URL and filters, and malformed old pages do not block another site', () => {
+  const state = emptyState();
+  const site = saveSite(state, { base_url: 'old.uni.edu.tr' });
+  site.session_check_url = 'https://old.uni.edu.tr/login';
+  site.include_course_ids = [1];
+  site.pages[0].url = 'broken';
+  saveSite(state, { base_url: 'other.uni.edu.tr' });
+  saveSite(state, { id: site.id, base_url: 'new.uni.edu.tr' });
+  assert.equal(site.session_check_url, undefined);
+  assert.equal(site.include_course_ids, undefined);
+  assert.equal(site.pages[0].url, 'https://new.uni.edu.tr/');
 });
 
 test('saving or resuming a site schedules a real read even during a split scan', () => {
