@@ -41,7 +41,7 @@ function WindowsLogin() {
           </Button>
           {copied === "fail" && <p role="status">Seçili komutu Ctrl+C ile kopyala.</p>}
           <p className="text-xs leading-relaxed text-ink-3">
-            Python yoksa WinGet ile kurulur. Komut Playwright’ı hazırlar ve Edge’i açar. Edge açılmazsa Chromium indirir.
+            Komut gerekirse WinGet ve Python’u kurar, Playwright’ı hazırlar ve giriş ekranını açar. Windows kurulum için onay isteyebilir.
           </p>
           <details ref={details}>
             <summary className="cursor-pointer text-xs font-medium text-ink-2">Komutu incele</summary>
@@ -57,7 +57,7 @@ function WindowsLogin() {
         <li>ÜBYS’ye dönünce PowerShell’de Enter’a bas. Aktarım adresini kontrol et ve onaylamak için <strong>e</strong> yazıp Enter’a bas.</li>
       </ol>
       <details className="border-t border-rule pt-3" open={!command || undefined}>
-        <summary className="cursor-pointer text-sm font-medium text-ink">WinGet yoksa elle kur</summary>
+        <summary className="cursor-pointer text-sm font-medium text-ink">Otomatik kurulum olmazsa elle kur</summary>
         <p className="my-2">
           <a className="font-medium underline underline-offset-4" href="https://www.python.org/downloads/windows/" target="_blank" rel="noreferrer">Python 3.12 veya üzerini</a> kur.
           Yardımcıyı indir. Dosyanın bulunduğu klasörde adres çubuğuna <strong>powershell</strong> yazıp Enter’a bas.
