@@ -453,3 +453,42 @@ test('Classroom Apps Script pairing, import, replay and rotation are scoped to t
     assert.equal((await upload(rotated.token, shape(t + 3))).status, 401);
   } finally { await mf.dispose(); }
 });
+
+test('Windows ÜBYS renewal requires a live panel session and validates only the protected school endpoint', async () => {
+  const script = await bundle({ entryPoints: [new URL('../src/worker.js', import.meta.url).pathname] });
+  const observed = [];
+  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script, bindings, compatibilityDate: '2026-11-01',
+    durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } },
+    outboundService: async (request) => {
+      observed.push([request.url, request.headers.get('Cookie')]);
+      return observed.length === 1 ? new Response('<form id="loginForm">') : Response.json(0);
+    },
+  }));
+  try {
+    const origin = 'https://test';
+    const headers = { Origin: origin, Cookie: `${SESSION_COOKIE}=${await issueSession(bindings.STATE_KEY)}` };
+    const entry = { name: 'sid', value: 'temporary-private-state', path: '/', expires: -1 };
+    const payload = { id: 'ubys', ubysBrowser: [entry] };
+    const send = (data = payload, h = headers) => mf.dispatchFetch(origin + '/api/sites/login', {
+      method: 'POST', headers: h, body: JSON.stringify(data),
+    });
+    assert.equal((await send(payload, {})).status, 401);
+    assert.equal((await send(payload, auth)).status, 401);
+    assert.equal((await send(payload, { ...headers, Origin: 'https://other.test' })).status, 403);
+    assert.equal((await send({ ...payload, id: 'ogreniyorum' })).status, 400);
+    for (const patch of [{ domain: 'other.test' }, { value: 'secret; bad=2' }, { expires: 5 }]) {
+      assert.equal((await send({ ...payload, ubysBrowser: [{ ...entry, ...patch }] })).status, 400);
+    }
+    assert.deepEqual(observed, []);
+    assert.deepEqual(await (await send()).json(), { error: 'credentials' });
+    assert.deepEqual(await (await send()).json(), { ok: true, step: 'done' });
+    assert.deepEqual(observed, Array(2).fill(['https://ubys.bartin.edu.tr/conversation/GetMyNewMessagesCount', 'sid=' + entry.value]));
+    const dashboard = await (await mf.dispatchFetch(origin + '/api/dashboard', { headers })).json();
+    assert.equal(dashboard.sites.find(s => s.id === 'ubys').login, 'ok');
+    assert.equal(dashboard.loginLog.at(-1).mode, 'browser');
+    assert.ok(!JSON.stringify(dashboard).includes(entry.value));
+    await mf.dispatchFetch(origin + '/auth/logout', { method: 'POST', headers });
+    assert.equal((await send()).status, 401);
+    assert.equal(observed.length, 2);
+  } finally { await mf.dispose(); }
+});

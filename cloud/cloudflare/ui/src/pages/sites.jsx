@@ -338,8 +338,9 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
                     </Button>
                   </div>
                   <p className="mt-3 text-sm leading-relaxed text-ink-2">
-                    Panelden giriş olmazsa (ör. CAPTCHA) proje klasöründe şu komutu çalıştır; site kendi tarayıcında açılır, girişi sen yaparsın. CAPTCHA veya SMS doğrulaması
-                    varsa onu da sen tamamlarsın. Komut, oturumu şifreli olarak kendi Cloudflare hesabına aktarmadan önce onay ister.
+                    {site.preset === "bartin-ubys"
+                      ? "e-Devlet ile giriş için bilgisayarını seç. Girişi kendi tarayıcında tamamla."
+                      : "Panelden giriş olmazsa bu komutu terminalde çalıştır. Girişi sen tamamlarsın. Aktarımdan önce onayın istenir."}
                   </p>
                   <RefreshSessionCommand site={site} />
                 </>
@@ -357,6 +358,13 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
             </p>
           )}
         </div>
+      )}
+
+      {site.preset === "bartin-ubys" && site.id === "ubys" && !login && !site.paused && (
+        <details className="mt-4 rounded-2xl border border-rule px-4 py-3">
+          <summary className="cursor-pointer text-sm font-semibold">e-Devlet ile bağlan · Mac / Windows</summary>
+          <RefreshSessionCommand site={site} />
+        </details>
       )}
 
       {classroom && (site.login !== "ok" || code === "classroom_policy" || site.classroomSyncAt) && (

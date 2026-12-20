@@ -111,7 +111,7 @@ export default {
 
 /** Panel giriş denemelerinin sonucu (son 20). Şifre, SMS kodu, e-Devlet kodu ya da çerez yazılmaz; yalnızca adım ve hata türü. */
 function recordLogin(state, site, payload, result, failure, now) {
-  const mode = payload.code !== undefined ? 'sms' : 'password';
+  const mode = payload.ubysBrowser !== undefined ? 'browser' : payload.code !== undefined ? 'sms' : 'password';
   const code = LOGIN_FAILURE_CODES.has(failure?.code) ? failure.code : 'internal';
   const entry = { at: now, site, mode, result: result?.step || code };
   state.loginLog = [...(Array.isArray(state.loginLog) ? state.loginLog : []), entry].slice(-20);
@@ -127,9 +127,15 @@ export class Monitor {
   }
   /** Panelden yeniden giriş. Şifre/kod yalnızca bu istekte kullanılır; yanıtta yalnızca adım veya hata kodu döner. */
   async siteLogin(request) {
-    const payload = await readJSON(request, 4096).catch(() => null);
+    const payload = await readJSON(request, 16384).catch(() => null);
     if (!payload || typeof payload.id !== 'string' || !validId(payload.id)) return json({ error: 'bad_request' }, 400);
     const id = payload.id;
+    const browserLogin = payload.ubysBrowser !== undefined;
+    // Windows yardımcısı yalnızca bu panelde oturum açan kullanıcı içindir.
+    const session = browserLogin && await readPanelSession(request, this.env.STATE_KEY);
+    const allowed = () => !browserLogin || (session && sameOrigin(request) && session.expiry > Date.now() &&
+      !this.panelAuth().isSessionRevoked(session.id));
+    if (!allowed()) return json({ error: 'unauthorized' }, 401);
     // Bir kontrol sürüyorsa kısa süre beklenir (SMS kodunun süresi dolmasın diye hata vermek yerine).
     for (let waited = 0; this.running && waited < 60000; waited += 500) await new Promise((resolve) => setTimeout(resolve, 500));
     if (this.running) return json({ error: 'busy' }, 409);
@@ -151,9 +157,11 @@ export class Monitor {
       await store.save(state);
       // SMS bekleyen yarım giriş şifreli durumda saklanır: kullanıcı SMS'i beklerken panel sekmesi arka planda kalabilir ve
       // Durable Object bellekten çıkarılabilir; bellekteki bekleyen giriş kaybolmasın.
+      if (!allowed()) return json({ error: 'unauthorized' }, 401);
       const pending = new Map(Object.entries(state.loginPending || {}));
       let result, failure;
       try { result = await siteLogin(config, state, id, payload, pending, now); } catch (error) { failure = error; }
+      if (!allowed()) return json({ error: 'unauthorized' }, 401);
       state.loginPending = Object.fromEntries(pending);
       if (!pending.size) delete state.loginPending;
       recordLogin(state, id, payload, result, failure, now);

@@ -89,24 +89,10 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
         <Card className="mb-4 p-5 sm:p-6">
           <details open={ubys || undefined}>
             <summary className="cursor-pointer font-semibold text-ink">
-              {ubys ? "Mac’te e-Devlet ile bağlan" : "Bilgisayarda tarayıcıyla giriş"}
+              {ubys ? "e-Devlet ile bağlan" : "Bilgisayarda tarayıcıyla giriş"}
             </summary>
-            <p className="mt-3 text-sm leading-relaxed text-ink-2">
-              {projectDirectory
-                ? "Mac’te Terminal’i aç. Komutu kopyala, yapıştır ve Enter’a bas."
-                : "Bilgisayarında UniTakip proje klasörünü terminalde aç ve bu komutu çalıştır."}
-            </p>
             <RefreshSessionCommand site={site} projectDirectory={projectDirectory} />
-            {ubys ? (
-              <ol className="mt-4 list-decimal space-y-2 ps-5 text-sm leading-relaxed text-ink-2">
-                <li>
-                  Açılan ÜBYS sayfasında <strong>e-Devlet ile Giriş</strong>’i seç. T.C. kimlik numaranı ve e-Devlet şifreni resmi <strong>giris.turkiye.gov.tr</strong> ekranına gir.
-                </li>
-                <li>ÜBYS’ye döndüğünde giriş otomatik algılanmazsa Terminal’de <strong>Enter</strong>’a bas.</li>
-                <li>Cloudflare’a aktarma sorusu gelince <strong>e</strong> yazıp Enter’a bas.</li>
-                <li>UniTakip’te <strong>Siteler → ÜBYS → Bağlantıyı test et</strong> ile kontrol et.</li>
-              </ol>
-            ) : (
+            {!ubys && (
               <p className="mt-3 text-sm leading-relaxed text-ink-2">
                 Açılan tarayıcıda siteye giriş yap. Komut, oturumu Cloudflare’a aktarmadan önce onayını alır.
               </p>

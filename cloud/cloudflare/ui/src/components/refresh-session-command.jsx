@@ -1,39 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef } from "react";
 import { Check, ClipboardCopy } from "lucide-react";
 import { Button } from "./ui/primitives.jsx";
+import { UbysComputer } from "./ubys-computer.jsx";
+import { useCopy } from "./use-copy.js";
 
-async function copyText(text, fallback) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    if (!fallback) return false;
-    fallback.focus();
-    fallback.select();
-    try {
-      return document.execCommand("copy");
-    } catch {
-      return false;
-    }
-  }
-}
+export { useCopy };
 
-export function useCopy() {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef(null);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const copy = async (text, fallback) => {
-    const ok = await copyText(text, fallback);
-    setCopied(ok ? "ok" : "fail");
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 2500);
-  };
-  return [copied, copy];
+export function RefreshSessionCommand(props) {
+  const command = <TerminalCommand {...props} />;
+  if (props.site.preset !== "bartin-ubys" || props.site.id !== "ubys") return command;
+  return <UbysComputer>{command}</UbysComputer>;
 }
 
 const shellArg = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 
-export function RefreshSessionCommand({ site, projectDirectory }) {
+function TerminalCommand({ site, projectDirectory }) {
   const [copied, copy] = useCopy();
   const ref = useRef(null);
   const base = `${projectDirectory ? ".venv/bin/python" : "python3"} cloud/cloudflare/refresh-session.py ${site.id}`;
@@ -42,6 +23,7 @@ export function RefreshSessionCommand({ site, projectDirectory }) {
 
   return (
     <div className="mt-3 flex flex-wrap items-start gap-2">
+      <p className="basis-full text-sm text-ink-2">{projectDirectory ? "Terminal’i aç ve komutu çalıştır." : "Kurulumu yaptığın UniTakip klasörünü terminalde aç ve komutu çalıştır."}</p>
       <textarea
         ref={ref}
         readOnly

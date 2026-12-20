@@ -318,6 +318,7 @@ async function checkWebSession(platform, client, forceProtected = false) {
   if (needsProtectedCheck && (response.url !== protectedCheck || !/^application\/json\b/i.test(response.headers.get('content-type') || ''))) {
     throw new MonitorError('site', 'ÜBYS oturumu beklenen yanıtla doğrulanamadı.');
   }
+  return response;
 }
 
 /** ÜBYS notlarını olağan tam taramalar arasında kontrol eder. Not sayfası yoksa oturumu yoklar. */
@@ -662,6 +663,39 @@ export async function testSite(config, state, id, options = {}) {
 }
 export { capabilities };
 
+// Yalnızca Bartın ÜBYS. Adres ve alan adı istemciden alınmaz. Herhangi bir
+// kayıt değişmeden önce korumalı sayfayı yeni oturumla sunucudan doğrula.
+async function verifyUbysBrowser(site, payload, fetcher, now) {
+  const invalid = () => new MonitorError('bad_request', 'Geçersiz ÜBYS oturumu.');
+  const entries = payload.ubysBrowser;
+  if (site.id !== 'ubys' || site.preset !== 'bartin-ubys' || site.type !== 'webpages' ||
+      new URL(site.base_url).origin !== UBYS_ORIGIN || payload.id !== site.id ||
+      Object.keys(payload).length !== 2 || !Array.isArray(entries) || !entries.length || entries.length > 48) throw invalid();
+  const names = new Set();
+  const domain = new URL(UBYS_ORIGIN).hostname;
+  const cookies = entries.map(entry => {
+    if (!entry || typeof entry !== 'object' || Object.keys(entry).length !== 4) throw invalid();
+    const { name, value, path, expires } = entry;
+    if (typeof name !== 'string' || !/^[!#$%&'*+.^_`|~0-9a-z-]{1,160}$/i.test(name) || names.has(name) ||
+        typeof value !== 'string' || value.length > 8192 || /[^\x21-\x7e]|;/.test(value) ||
+        path !== '/' || !Number.isFinite(expires) || (expires !== -1 && expires * 1000 <= now)) throw invalid();
+    names.add(name);
+    return { name, value, domain, path, expires };
+  });
+  const platform = { ...PRESETS['bartin-ubys'], cookies };
+  const client = new SiteClient(platform, { fetcher, deadline: Date.now() + 45000, budget: { used: 0, limit: 1 } });
+  try {
+    const response = await checkWebSession(platform, client, true);
+    const count = JSON.parse(response.text);
+    if (!(Number.isSafeInteger(count) && count >= 0 || typeof count === 'string' && /^\d+$/.test(count)) ||
+        !client.cookies.length) throw invalid();
+  } catch (error) {
+    if (error.code === 'network') throw error;
+    throw new MonitorError('credentials', 'ÜBYS oturumu doğrulanamadı.');
+  }
+  return { status: 'ok', cookies: client.cookies };
+}
+
 /**
  * Panelden yeniden giriş. pending, SMS bekleyen ve süresi sınırlı girişlerin çerezlerini tutar.
  * Şifre ve kod saklanmaz. Başarılı girişte yeni oturum şifreli durumda
@@ -678,7 +712,9 @@ export async function siteLogin(config, state, id, payload, pending, now = Date.
   };
   for (const [key, entry] of pending) if (now - entry.at > LOGIN_TTL) pending.delete(key);
   let result;
-  if (payload.code !== undefined) {
+  if (payload.ubysBrowser !== undefined) {
+    result = await verifyUbysBrowser(site, payload, fetcher, now);
+  } else if (payload.code !== undefined) {
     const entry = pending.get(id);
     if (!entry) throw new MonitorError('expired', 'Giriş süresi doldu; baştan başla.');
     try { result = await finishLogin(platform, entry.pending, payload.code, fetcher); }

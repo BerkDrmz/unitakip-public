@@ -25,7 +25,7 @@ UniTakip; farklı okul sistemlerindeki yaklaşan teslimleri, açıklanan notlar�
 | **Öğreniyorum.net** | Ders etkinlikleri ve teslimler | Kullanıcı adı/şifre veya kayıtlı oturum |
 | **Bartın BTBS ve Fen Fakültesi** | Arşivdeki duyuruların başlığı, tarihi ve bağlantısı | Giriş gerekmez |
 | **Google Classroom** | Etkin öğrenci derslerinin ödevleri ve duyuruları | [Apps Script kurulumu](docs/google-classroom.md#otomatik-kurulum) · [Ortak Google bağlantısı pilotu](docs/google-classroom.md#ortak-google-bağlantısı) |
-| **ÜBYS** | Tanımlanan ders ve not sayfaları | ÜBYS kullanıcı adı ve şifresiyle panelden, yalnızca e-Devlet kullanıyorsan kurulum bilgisayarından. [Yeniden giriş adımları](#yeniden-giris) |
+| **ÜBYS** | Tanımlanan ders ve not sayfaları | ÜBYS kullanıcı adı ve şifresiyle panelden, e-Devlet için kurulum bilgisayarından veya Windows yardımcısıyla. [Yeniden giriş adımları](#yeniden-giris) |
 
 Bu sürüm, kendi derslerimi takip etmek için kullandığım UniTakip sisteminin herkese açık kopyasıdır. Kurulumda paneli kendi Cloudflare hesabında yayımlar, bildirimler için kendi Gmail hesabını bağlar ve izleyeceğin okul sitelerine kendi hesabınla giriş yaparsın.
 
@@ -156,7 +156,7 @@ Tarayıcıda derslerini gördüğün Google hesabını seç. Google önce kurulu
 
 ### ÜBYS’de ilk kez hangi sayfalar izlenecek?
 
-Önce [e-Devlet terminal komutuyla](#e-devlet-terminal) kurulum bilgisayarında ÜBYS oturumunu aç. Ardından proje klasöründe şu komutu **ilk kurulumda** çalıştır. Bu komut sayfa önerilerini yazar. Önceden elle düzenlediğin bir `config/ubys.pages.yaml` varsa önce yedeğini al.
+Önce [Mac, Linux veya WSL komutuyla](#ubys-kurulum-bilgisayari) kurulum bilgisayarında ÜBYS oturumunu aç. Ardından proje klasöründe şu komutu **ilk kurulumda** çalıştır. Bu komut sayfa önerilerini yazar. Önceden elle düzenlediğin bir `config/ubys.pages.yaml` varsa önce yedeğini al.
 
 ```sh
 .venv/bin/unitakip discover ubys --apply
@@ -194,7 +194,26 @@ Cloudflare tarafında **Workers & Pages → unitakip → Settings → Trigger Ev
 
 <a id="e-devlet-terminal"></a>
 
-### ÜBYS’yi e-Devlet ile terminalden yeniden bağla
+### Windows’ta ÜBYS oturumunu yenileme
+
+Mevcut **Bartın ÜBYS** bağlantısını başka bir Windows bilgisayardan yenileyebilirsin. Mac’i açman, WSL kurman, bulut dosyalarını kopyalaman veya Cloudflare’a giriş yapman gerekmez. İlk site kurulumu ve ders sayfalarının keşfi ayrı adımlardır.
+
+1. Windows’ta [Python 3.12 veya üzerini](https://www.python.org/downloads/windows/) kur. Kendi panelinde **Siteler → ÜBYS → e-Devlet ile bağlan → Windows** yolunu izle. **Windows yardımcısını indir** düğmesine bas ve dosyayı sakla.
+2. Dosya Gezgini’nde dosyanın bulunduğu klasörü aç. Adres çubuğuna `powershell` yazıp Enter’a bas. Dosya adı `unitakip-ubys.py` olmalı.
+
+```powershell
+py -3 -I .\unitakip-ubys.py
+```
+
+3. İlk kullanımda ayrı Python ortamı ve Playwright kurulumu için onay ver. Yardımcı Microsoft Edge’i açar. Edge açılamazsa Chromium kurulumu için onay ister.
+4. Panel adresinin sana ait olduğunu kontrol et. Açılan UniTakip penceresinde Gmail kodunla giriş yap. Ardından ÜBYS’de **e-Devlet ile Giriş**’i seç. Bilgilerini yalnızca resmî `giris.turkiye.gov.tr` ekranına gir.
+5. ÜBYS’ye dönünce PowerShell’de Enter’a bas. Yalnızca ÜBYS oturumunun kendi paneline aktarılmasını **e** yazarak onayla. Panel oturumu doğrular ve takip açıksa taramayı başlatır. Sonraki sefer aynı dosyayı aynı komutla çalıştır.
+
+`py` bulunamazsa Python kurulumunu kontrol edip PowerShell’i yeniden aç. Panel adresi değişirse yardımcıyı yeni panelden tekrar indir. Dosyayı yalnızca kendi panelinden al.
+
+<a id="ubys-kurulum-bilgisayari"></a>
+
+### Mac, Linux veya WSL ile ÜBYS’yi yeniden bağlama
 
 UniTakip’i kurduğun bilgisayarda terminali `README.md` ve `cloud` klasörünün bulunduğu proje dizininde aç. Varsayılan Bartın ÜBYS kaydı (`ubys`) için şu komutu kopyalayıp çalıştır.
 
