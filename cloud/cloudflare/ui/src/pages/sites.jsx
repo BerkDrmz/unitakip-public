@@ -43,7 +43,7 @@ const LEVEL = {
 const TYPE_LABEL = { moodle: "Moodle", webpages: "Web sayfası", classroom: "Google Classroom" };
 
 const TEST_MESSAGES = {
-  classroom_setup: ["Classroom bağlantısı kurulmalı", "Apps Script ile bir defa bağlan. Okul hesabı izin verirse ödevler ve duyurular düzenli aktarılır."],
+  classroom_setup: ["Classroom bağlantısı kurulmalı", "Apps Script ile bir defa bağlan. Okul hesabı izin verirse ödevler, materyaller ve duyurular düzenli aktarılır."],
   classroom_waiting: ["İlk Classroom aktarımı bekleniyor", "Apps Script projesinde startUniTakip işlevini çalıştır."],
   classroom_sync: ["Classroom aktarımı gecikti", "Apps Script projesinde syncUniTakip işlevini çalıştır veya yürütme geçmişine bak."],
   classroom_policy: ["Classroom erişim izni gerekiyor", "Google Cloud projesinde Classroom API’yi ve okul hesabının uygulamaya izin verdiğini kontrol et."],

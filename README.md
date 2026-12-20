@@ -24,7 +24,7 @@ UniTakip; farklı okul sistemlerindeki yaklaşan teslimleri, açıklanan notlar�
 | **Sanal Öğrenme** | Ödevler, sınavlar, notlar, dosyalar ve duyurular | Kullanıcı adı/şifre veya kayıtlı oturum |
 | **Öğreniyorum.net** | Ders etkinlikleri ve teslimler | Kullanıcı adı/şifre veya kayıtlı oturum |
 | **Bartın BTBS ve Fen Fakültesi** | Arşivdeki duyuruların başlığı, tarihi ve bağlantısı | Giriş gerekmez |
-| **Google Classroom** | Etkin öğrenci derslerinin ödevleri ve duyuruları | [Apps Script kurulumu](docs/google-classroom.md#otomatik-kurulum) · [Ortak Google bağlantısı pilotu](docs/google-classroom.md#ortak-google-bağlantısı) |
+| **Google Classroom** | Ödevler, duyurular ve Apps Script ile ders materyalleri | [Apps Script kurulumu](docs/google-classroom.md#otomatik-kurulum) · [Ortak Google bağlantısı pilotu](docs/google-classroom.md#ortak-google-bağlantısı) |
 | **ÜBYS** | Tanımlanan ders ve not sayfaları | ÜBYS kullanıcı adı ve şifresiyle panelden, e-Devlet için kurulum bilgisayarından veya Windows yardımcısıyla. [Yeniden giriş adımları](#yeniden-giris) |
 
 Bu sürüm, kendi derslerimi takip etmek için kullandığım UniTakip sisteminin herkese açık kopyasıdır. Kurulumda paneli kendi Cloudflare hesabında yayımlar, bildirimler için kendi Gmail hesabını bağlar ve izleyeceğin okul sitelerine kendi hesabınla giriş yaparsın.
@@ -150,7 +150,11 @@ Cloudflare kurulumu bitince ve `"armed":true` görününce UniTakip proje klasö
 npm --prefix cloud/cloudflare run classroom:setup
 ```
 
-Tarayıcıda derslerini gördüğün Google hesabını seç. Google önce kurulum aracına, ardından Apps Script projesinin Classroom erişimine izin isteyebilir. İzinleri verince ilk aktarım otomatik başlar. Google sayfası aktarımın tamamlandığını gösterdiğinde **Siteler → Google Classroom** kartında **Son Apps Script aktarımı** zamanına, **Teslimler** bölümünde ödevlerine bak. Sonraki aktarımlar yaklaşık 10 dakikada bir çalışır. [Adım adım Classroom rehberi ve hata çözümleri](docs/google-classroom.md#otomatik-kurulum)
+Tarayıcıda derslerini gördüğün Google hesabını seç. Kurulum aracının ve UniTakip Classroom’un izinlerini incele. Ders materyallerini görüntüleme iznini de verdiğinde ilk aktarım otomatik başlar. **Siteler → Google Classroom** kartından son aktarım saatini kontrol et.
+
+Apps Script yaklaşık **5 dakikada bir** kontrol eder. Başlığında veya ek adında “Ödev” ya da “Quiz” gibi bir ifade bulunan materyaller **Teslimler** ve **Dosyalar → Ödev** altında görünür. Diğer materyaller **Dosyalar** bölümüne gelir. İlk aktarımda eski kayıtlar için toplu e-posta gönderilmez. Sonraki yeni kayıtlar Gmail’den bildirilir.
+
+**Daha önce kurduysan** [mevcut Classroom bağlantısını güncelle](docs/google-classroom.md#classroom-guncelleme). [Kurulum ve hata çözümleri](docs/google-classroom.md#otomatik-kurulum)
 
 <a id="ubys-sayfalari"></a>
 
@@ -173,7 +177,7 @@ Tarayıcıda derslerini gördüğün Google hesabını seç. Google önce kurulu
 
 ### Cloudflare’ın çalıştığını nasıl kontrol ederim?
 
-UniTakip’te **Siteler** sayfasını aç. Bir sitenin kartındaki **Son başarılı kontrol** zamanı, o sitenin en son ne zaman okunabildiğini gösterir. Varsayılan tam tarama aralığı 60 dakikadır. Tüm sitelerin daha sık taranması için **Ayarlar → Kontrol sıklığı → 10 dk** seçeneğini kullan. Apps Script bağlantısı olan Classroom, kendi 10 dakikalık zamanlayıcısıyla gönderim yapar.
+UniTakip’te **Siteler** sayfasını aç. Bir sitenin kartındaki **Son başarılı kontrol** zamanı, o sitenin en son ne zaman okunabildiğini gösterir. Varsayılan tam tarama aralığı 60 dakikadır. Tüm sitelerin daha sık taranması için **Ayarlar → Kontrol sıklığı → 10 dk** seçeneğini kullan. Apps Script bağlantısı olan Classroom, kendi 5 dakikalık zamanlayıcısıyla gönderim yapar.
 
 ÜBYS oturumu yaklaşık 5 dakikada bir yoklanır. Geçici bir giriş hatasında UniTakip mevcut bağlantıyı tekrar dener. Okul veya Google bağlantının geçersiz olduğunu doğrularsa yeniden bağlanman gerekir.
 

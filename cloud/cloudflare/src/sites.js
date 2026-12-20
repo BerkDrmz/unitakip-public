@@ -3,7 +3,7 @@
 // Tanım (ad, adres, tür, sayfalar, istenen özellikler, duraklatma) şifreli takip durumunda (state.sites)
 // tutulur. Kimlik bilgileri (Moodle tokenı, oturum çerezleri) YALNIZCA Cloudflare Secrets'taki
 // yapılandırmadan (config.platforms[id]) gelir; panel bunları asla almaz ve geri döndürmez.
-import { defaultWebPage, isBartinAnnouncementArchive, MonitorError } from './core.js';
+import { defaultWebPage, isBartinAnnouncementArchive, publicSiteURL, MonitorError } from './core.js';
 import { hash } from './hash.js';
 import { CLASSROOM_HOME, isClassroomURL } from './classroom.js';
 import { brokerToken } from './classroom-broker-client.js';
@@ -24,7 +24,7 @@ const DEFINITION_KEYS = ['features', 'course_classification', 'include_course_id
 export const PRESETS = {
   'google-classroom': {
     name: 'Google Classroom', base_url: CLASSROOM_HOME, type: 'webpages', login: 'google',
-    description: 'Google hesabını bağlayarak derslerini, ödevlerini ve duyurularını izle.',
+    description: 'Google hesabını bağlayarak derslerini, ödevlerini, materyallerini ve duyurularını izle.',
   },
   'bartin-sanal': {
     name: 'Sanal Öğrenme (Bartın Üni.)', base_url: 'https://sanalogrenme.bartin.edu.tr', type: 'moodle', login: 'token',
@@ -52,18 +52,7 @@ export const PRESETS = {
 };
 const PRESET_HOSTS = { 'classroom.google.com': 'google-classroom', 'sanalogrenme.bartin.edu.tr': 'bartin-sanal', 'ogreniyorum.net': 'bartin-ogreniyorum', 'ubys.bartin.edu.tr': 'bartin-ubys' };
 
-/** Panel ve yerel yapılandırma girdisi için ortak adres doğrulaması (SSRF ve gizli bilgi koruması). */
-export function publicSiteURL(value) {
-  let url;
-  try { url = new URL(String(value || '').trim()); } catch { throw new MonitorError('config', 'Adres geçerli bir URL değil.'); }
-  const host = url.hostname.toLowerCase();
-  if (url.protocol !== 'https:') throw new MonitorError('config', 'Yalnızca https:// adresleri desteklenir.');
-  if (url.username || url.password || url.port) throw new MonitorError('config', 'Adreste kullanıcı adı, şifre veya port olamaz.');
-  if (!host.includes('.') || /^\d+(?:\.\d+){3}$/.test(host) || host.includes(':') || /(?:^|\.)(?:localhost|local|internal|lan|home|test|example|invalid)$/.test(host)) {
-    throw new MonitorError('config', 'Yalnızca internetteki herkese açık alan adları eklenebilir.');
-  }
-  return url;
-}
+export { publicSiteURL } from './core.js';
 
 const slug = (value) => String(value || '').toLocaleLowerCase('tr').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 28).replace(/-+$/, '') || 'site';

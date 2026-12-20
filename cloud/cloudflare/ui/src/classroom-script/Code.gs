@@ -1,4 +1,5 @@
 const UNITAKIP = __UNITAKIP_SCRIPT_CONFIG__;
+const MATERIAL_FIELDS = 'materials(driveFile(driveFile(title,alternateLink),shareMode),link(url,title))';
 
 function startUniTakip() {
   startClassroom_(false);
@@ -10,13 +11,13 @@ function startClassroom_(onlyOnce) {
   try {
     const properties = PropertiesService.getUserProperties();
     const previous = ScriptApp.getProjectTriggers().filter((trigger) => trigger.getHandlerFunction() === 'syncUniTakip');
-    const scheduled = previous.length === 1 && previous[0].getUniqueId() === properties.getProperty('UNITAKIP_TEN_MINUTE_TRIGGER');
+    const scheduled = previous.length === 1 && previous[0].getUniqueId() === properties.getProperty('UNITAKIP_FIVE_MINUTE_TRIGGER');
     if (onlyOnce && scheduled && properties.getProperty('UNITAKIP_SETUP_REVISION') === UNITAKIP.revision) return;
     syncClassroomSnapshot_(properties);
     if (!scheduled) {
-      const trigger = ScriptApp.newTrigger('syncUniTakip').timeBased().everyMinutes(10).create();
+      const trigger = ScriptApp.newTrigger('syncUniTakip').timeBased().everyMinutes(5).create();
       for (const old of previous) ScriptApp.deleteTrigger(old);
-      properties.setProperty('UNITAKIP_TEN_MINUTE_TRIGGER', trigger.getUniqueId());
+      properties.setProperty('UNITAKIP_FIVE_MINUTE_TRIGGER', trigger.getUniqueId());
     }
     if (UNITAKIP.revision) properties.setProperty('UNITAKIP_SETUP_REVISION', UNITAKIP.revision);
   } finally {
@@ -47,21 +48,34 @@ function syncClassroomSnapshot_(properties) {
   let entries = 0;
   if (active.length > 80) throw new Error('UniTakip bir aktarımda en fazla 80 etkin Classroom dersi alabilir.');
   for (const course of active) {
-    const courseWork = classroomPages(
-      (params) => Classroom.Courses.CourseWork.list(course.id, params),
-      'courseWork',
-      { courseWorkStates: ['PUBLISHED'], fields: 'nextPageToken,courseWork(id,title,description,alternateLink,dueDate,dueTime)' },
-    ).map((entry) => ({ ...entry, description: String(entry.description || '').slice(0, 12000) }));
-    const announcements = classroomPages(
-      (params) => Classroom.Courses.Announcements.list(course.id, params),
-      'announcements',
-      { announcementStates: ['PUBLISHED'], fields: 'nextPageToken,announcements(id,text,alternateLink,creationTime)' },
-    ).map((entry) => ({ ...entry, text: String(entry.text || '').slice(0, 12000) }));
-    entries += courseWork.length + announcements.length;
+    const row = { id: String(course.id), name: course.name, alternateLink: course.alternateLink, failed: [] };
+    const resources = [
+      ['courseWork', (params) => Classroom.Courses.CourseWork.list(course.id, params),
+        { courseWorkStates: ['PUBLISHED'], fields: 'nextPageToken,courseWork(id,title,description,alternateLink,dueDate,dueTime,' + MATERIAL_FIELDS + ')' }],
+      ['announcements', (params) => Classroom.Courses.Announcements.list(course.id, params),
+        { announcementStates: ['PUBLISHED'], fields: 'nextPageToken,announcements(id,text,alternateLink,creationTime,' + MATERIAL_FIELDS + ')' }],
+    ];
+    // The API path is plural but the response collection is singular.
+    if (UNITAKIP.includeMaterials !== false) resources.push([
+      'courseWorkMaterial', (params) => Classroom.Courses.CourseWorkMaterials.list(course.id, params),
+      { courseWorkMaterialStates: ['PUBLISHED'], fields: 'nextPageToken,courseWorkMaterial(id,title,description,alternateLink,creationTime,' + MATERIAL_FIELDS + ')' },
+    ]);
+    for (const [field, list, query] of resources) {
+      try {
+        row[field] = classroomPages(list, field, query).map((entry) => {
+          const key = field === 'announcements' ? 'text' : 'description';
+          return { ...entry, [key]: String(entry[key] || '').slice(0, 12000), materials: (entry.materials || []).slice(0, 20) };
+        });
+        entries += row[field].length;
+      } catch {
+        row.failed.push(field);
+        console.warn('Classroom bölümü okunamadı, sonraki kontrolde yeniden denenecek (' + field + ').');
+      }
+    }
     if (entries > 2000) throw new Error('UniTakip bir aktarımda en fazla 2.000 Classroom kaydı alabilir.');
-    courses.push({ id: String(course.id), name: course.name, alternateLink: course.alternateLink, courseWork, announcements });
+    courses.push(row);
   }
-  const body = JSON.stringify({ source, capturedAt, courses });
+  const body = JSON.stringify({ source, capturedAt, courses, attachmentVersion: 2 });
   if (Utilities.newBlob(body).getBytes().length > 1024 * 1024) throw new Error('Classroom aktarımı 1 MB sınırını aştı.');
   sendClassroomSnapshot(body);
 }
@@ -78,6 +92,9 @@ function classroomPages(list, field, query) {
       if (!/temporar(?:y|ily)|service unavailable|internal error|backend error|rate limit|too many requests|\b(?:429|50[0234])\b/i.test(String(error.message || ''))) throw error;
       Utilities.sleep(1500);
       page = list(params);
+    }
+    if (!page || typeof page !== 'object' || (page[field] !== undefined && !Array.isArray(page[field]))) {
+      throw new Error('Classroom liste biçimi tanınmadı.');
     }
     rows.push(...(page[field] || []));
     pageToken = page.nextPageToken;
@@ -99,7 +116,8 @@ function sendClassroomSnapshot(payload) {
     try { result = JSON.parse(response.getContentText()); } catch { result = {}; }
     const status = response.getResponseCode();
     if (status === 200 && result.ok) {
-      console.log(result.paused ? 'UniTakip takibi duraklatılmış.' : 'Classroom aktarımı tamamlandı.');
+      if (result.partial) console.warn('Classroom aktarımı kısmen tamamlandı.');
+      else console.log(result.paused ? 'UniTakip takibi duraklatılmış.' : 'Classroom aktarımı tamamlandı.');
       return;
     }
     if (status === 401 || result.error === 'classroom_source') throw new Error('UniTakip eşleştirmesi geçersiz. Panelden yeniden hazırla.');

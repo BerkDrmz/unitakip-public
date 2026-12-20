@@ -222,8 +222,8 @@ async function files(state, sites, getClient, store, now, deadline, budget) {
 export async function sendGroup(connect, config, state, store, name, group) {
   const gradeItems = Object.values(state.platforms[name]?.items || {})
     .filter(record => !record.missingSince).map(record => record.item);
-  const mail = digest(siteName(state, name), group, date, courseCreditLookup(gradeItems));
-  if (!mail.gradeNotice) delete mail.html;
+  const mail = digest(siteName(state, name), group, date, courseCreditLookup(gradeItems), { panelURL: state.panelURL });
+  if (!mail.gradeNotice && !mail.classroomNotice) delete mail.html;
   mail.id = group.map((change) => change.id).sort().join('/');
   if (group.every((change) => change.noticeKey?.startsWith('status/'))) mail.subject = `[UniTakip] ${group[0].item.title}`;
   else {

@@ -51,7 +51,8 @@ function CourseGroup({ course, items, now }) {
                 <FileTile ext={m.extension} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{clean(m.title)}</span>
-                  <span className="mt-1 flex items-center gap-2 text-xs text-ink-3">
+                  {m.assignmentTitle && m.assignmentTitle !== m.title && <span className="mt-0.5 block truncate text-xs text-ink-2">{clean(m.assignmentTitle)}</span>}
+                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
                     <PlatformDot platform={m.platform} />
                     {platformLabel(m.platform)}
                     {fileSize(m.size) && <span>· {fileSize(m.size)}</span>}
@@ -59,7 +60,7 @@ function CourseGroup({ course, items, now }) {
                     {m.download && <span className="hidden sm:inline">· doğrudan iner</span>}
                   </span>
                 </span>
-                {fresh && <Chip tone="accent">Yeni</Chip>}
+                {m.assignmentTitle ? <Chip tone="calm">Ödev</Chip> : fresh && <Chip tone="accent">Yeni</Chip>}
                 {m.download ? (
                   <Download className="size-4 shrink-0 text-ink-3 transition-transform group-hover:translate-y-0.5" aria-label="İndir" />
                 ) : (
@@ -95,6 +96,7 @@ export function FilesPage({ data, now }) {
   const counts = useMemo(
     () => ({
       all: materials.length,
+      assignment: materials.filter((m) => m.assignmentTitle).length,
       pdf: materials.filter((m) => typeOf(m.extension) === "pdf").length,
       slides: materials.filter((m) => typeOf(m.extension) === "slides").length,
       other: materials.filter((m) => typeOf(m.extension) === "other").length,
@@ -105,9 +107,9 @@ export function FilesPage({ data, now }) {
     const q = search(query);
     const map = new Map();
     for (const m of materials) {
-      if (type !== "all" && typeOf(m.extension) !== type) continue;
+      if (type === "assignment" ? !m.assignmentTitle : type !== "all" && typeOf(m.extension) !== type) continue;
       if (platform !== "all" && m.platform !== platform) continue;
-      if (q && !search(`${m.title} ${m.course}`).includes(q)) continue;
+      if (q && !search(`${m.title} ${m.course} ${m.assignmentTitle || ""}`).includes(q)) continue;
       const course = clean(m.course).trim() || "Ders bilgisi olmayan dosyalar";
       if (!map.has(course)) map.set(course, []);
       map.get(course).push(m);
@@ -127,11 +129,13 @@ export function FilesPage({ data, now }) {
           <SearchField value={query} onChange={setQuery} placeholder="Dosya veya ders ara" className="md:max-w-sm md:flex-1" />
           <Segmented
             label="Dosya türü"
+            className="max-w-full overflow-x-auto"
             layoutId="file-type"
             value={type}
             onChange={setType}
             options={[
               ["all", "Tümü", counts.all],
+              ...(counts.assignment ? [["assignment", "Ödev", counts.assignment]] : []),
               ["pdf", "PDF", counts.pdf],
               ["slides", "Sunum", counts.slides],
               ["other", "Diğer", counts.other],

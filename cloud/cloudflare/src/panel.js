@@ -44,7 +44,7 @@ export function fileSource(state, id) {
     for (const entry of Object.values(state.platforms[site.id]?.items || {})) {
       if (entry.missingSince) continue;
       for (const [index, file] of (entry.item.files || []).entries())
-        if (fileId(site.id, entry.item, index) === id) return { site: site.id, url: file.url, name: String(file.name || entry.item.title || "dosya") };
+        if (!file.browserOnly && fileId(site.id, entry.item, index) === id) return { site: site.id, url: file.url, name: String(file.name || entry.item.title || "dosya") };
     }
   }
   return null;
@@ -106,6 +106,7 @@ export function dashboard(
     const record = state.platforms[id],
       // Kaybolmuş (missingSince) kayıtlar yalnızca yeniden bildirimi önlemek için tutulur; panelde gösterilmez.
       items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => withoutClassRank(entry.item));
+    const classroom = isClassroomURL(site.base_url);
     const surveyGrades = new Set(record?.surveyGrades || []);
     const courseCredits = courseCreditLookup(items);
     const detailedGrades = new Set(items.filter(item => item.kind === "grade" && item.summaryId).map(item => item.summaryId));
@@ -164,15 +165,20 @@ export function dashboard(
       }
       if (item.kind === "file" || item.files?.length) {
         for (const [index, file] of (item.files || []).entries()) {
-          const url = safeLink(file.url, pcfg.base_url);
+          const url = classroom && file.browserOnly ? resourceLink(file.url) : safeLink(file.url, pcfg.base_url);
           if (!url) continue;
+          if (classroom) counts.files++;
           const archived =
             state.archive[hash(`${id}/${file.url}/${file.version}`)];
           const moodle = site.type === "moodle";
           materials.push({
             id: fileId(id, item, index),
             platform: id,
-            title: short(file.name || item.title),
+            title: short(classroom && item.kind === "material" && item.title !== file.name
+              ? item.title + " · " + file.name : file.name || item.title),
+            ...(classroom && item.publishedAt ? { publishedAt: item.publishedAt } : {}),
+            ...(classroom && (item.kind === "assignment" || (item.kind === "announcement" &&
+              /(?:^|[^\p{L}])(?:ödev\p{L}*|odev\p{L}*|assignments?|homework)(?=$|[^\p{L}])/iu.test(item.body))) ? { assignmentTitle: short(item.title) } : {}),
             course: short(item.course),
             url: moodle ? browserFileLink(url) : url,
             // Moodle dosyaları bulutun kendi anahtarıyla panelden iner; siteye giriş gerekmez.
@@ -180,7 +186,7 @@ export function dashboard(
             sourceUrl: common.url,
             size: Number(file.size || archived?.size) || null,
             archived: Boolean(archived),
-            extension: String(file.name || "")
+            extension: (classroom && file.extension) || String(file.name || "")
               .split(".")
               .pop()
               .toLowerCase()
@@ -205,7 +211,6 @@ export function dashboard(
         fields,
       });
     }
-    const classroom = isClassroomURL(site.base_url);
     const classroomBridge = classroom ? state.classroomBridges?.[id] : null;
     const login = classroom
       ? (classroomBridge?.receivedAt || classroomConnection(state, site, config)) && record?.error !== 'auth' ? 'ok' : 'missing'
@@ -394,7 +399,7 @@ export function dashboard(
               ? item.id
               : `${item.platform}/${item.url}`,
             previous = found.get(key);
-          if (!previous) found.set(key, item);
+          if (!previous || (item.assignmentTitle && !previous.assignmentTitle)) found.set(key, item);
           else if (!previous.course && item.course)
             found.set(key, { ...previous, course: item.course });
           return found;

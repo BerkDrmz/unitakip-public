@@ -1,4 +1,5 @@
-import { MonitorError, makeItem } from './core.js';
+import { MonitorError, attachmentExtension, cleanURL, makeItem, publicSiteURL, text } from './core.js';
+import { hash } from './hash.js';
 
 export const CLASSROOM_HOME = 'https://classroom.google.com/';
 export const CLASSROOM_CALLBACK = '/oauth/classroom/callback';
@@ -11,6 +12,7 @@ const SCOPES = ['openid', ...['courses', 'coursework.me', 'announcements'].map((
 const COOKIE = '__Host-unitakip-classroom';
 const OAUTH_TTL = 600;
 const MAX_RESPONSE = 3 * 1024 * 1024;
+const MATERIAL_FIELDS = 'materials(driveFile(driveFile(title,alternateLink),shareMode),link(url,title))';
 
 export function isClassroomURL(value) {
   try { return new URL(value).origin === new URL(CLASSROOM_HOME).origin; } catch { return false; }
@@ -144,8 +146,37 @@ function classroomLink(value, course) {
 export function classroomItem(course, kind, scope, entry) {
   const body = String(entry.description || entry.text || '').slice(0, 12000);
   const date = String(entry.creationTime || '').slice(0, 10);
-  return makeItem(scope, String(entry.id), kind, entry.title || body.slice(0, 110) || 'Classroom duyurusu', {
-    course: course.name, body, url: classroomLink(entry.alternateLink, course.alternateLink),
+  const files = new Map();
+  for (const material of Array.isArray(entry.materials) ? entry.materials.slice(0, 20) : []) {
+    const drive = material?.driveFile?.driveFile;
+    const name = text(drive?.title || material?.link?.title).slice(0, 300);
+    try {
+      const target = publicSiteURL(drive?.alternateLink || material?.link?.url);
+      const googleFile = ['drive.google.com', 'docs.google.com'].includes(target.hostname);
+      if (target.href.length > 2048 || (drive && !googleFile)) continue;
+      const fileType = attachmentExtension(name), pathType = attachmentExtension(target.pathname);
+      const extension = pathType === 'pdf' ? 'pdf' : fileType || pathType || (googleFile ? 'link' : '');
+      if (!extension) continue;
+      const url = cleanURL(target.href);
+      files.set(url, { url, name: name || (extension === 'pdf' ? 'PDF' : entry.title || 'Classroom eki'),
+        extension, version: hash(url), browserOnly: true });
+    } catch { /* unusable attachment URL */ }
+  }
+  const url = classroomLink(entry.alternateLink, course.alternateLink);
+  const title = entry.title || body.slice(0, 110) || (kind === 'material' ? 'Classroom materyali' : 'Classroom duyurusu');
+  // Some instructors publish a worksheet as a material. Never infer a due date from its publication date.
+  if (kind === 'material') {
+    const task = /(?:^|[^\p{L}])(?:ödev(?:i|ler|leri)?|odev|homework|assignment|qu[iİı]z|kısa sınav)(?=$|[^\p{L}])/iu;
+    if (task.test(title) || [...files.values()].some(file => task.test(file.name))) kind = 'assignment';
+    if (!files.size) files.set(url, { url, name: title, extension: 'link', version: hash(url), browserOnly: true });
+  }
+  return makeItem(scope, String(entry.id), kind, title, {
+    course: course.name, body, url,
+    ...(scope.endsWith('/courseWorkMaterial') ? {
+      publishedAt: Date.parse(entry.creationTime) || null,
+      fields: { Konu: 'Classroom materyali' },
+    } : {}),
+    ...(files.size ? { files: [...files.values()] } : {}),
     ...(kind === 'assignment' ? { dueAt: classroomDue(entry) } : { fields: date ? { Tarih: date } : {} }),
   });
 }
@@ -176,8 +207,8 @@ export async function classroomSnapshot(platform, options) {
     if (!course.id || !course.name) continue;
     const route = `courses/${encodeURIComponent(course.id)}`;
     for (const [resource, kind, stateParam, fields] of [
-      ['courseWork', 'assignment', 'courseWorkStates', 'id,title,description,alternateLink,dueDate,dueTime'],
-      ['announcements', 'announcement', 'announcementStates', 'id,text,alternateLink,creationTime'],
+      ['courseWork', 'assignment', 'courseWorkStates', `id,title,description,alternateLink,dueDate,dueTime,${MATERIAL_FIELDS}`],
+      ['announcements', 'announcement', 'announcementStates', `id,text,alternateLink,creationTime,${MATERIAL_FIELDS}`],
     ]) {
       const scope = `classroom/${course.id}/${resource}`;
       try {

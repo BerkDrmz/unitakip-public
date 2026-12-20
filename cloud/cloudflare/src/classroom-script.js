@@ -1,4 +1,4 @@
-import { MonitorError, mergeSnapshot, text } from './core.js';
+import { MonitorError, itemFingerprint, mergeSnapshot, text } from './core.js';
 import { classroomItem, classroomRandomToken } from './classroom.js';
 import { platformRecovered } from './health.js';
 import { hash } from './hash.js';
@@ -39,17 +39,28 @@ export function matchesClassroomScriptKey(token, digest) {
 
 const invalid = () => new MonitorError('bad_request', 'Classroom aktarım paketi okunamadı.');
 export function readClassroomScriptSnapshot(payload, now) {
-  const { source, capturedAt, courses } = payload;
+  const { source, capturedAt, courses } = payload || {};
   if (typeof source !== 'string' || !SOURCE.test(source) || !Number.isSafeInteger(capturedAt) ||
       capturedAt < now - 15 * 60000 || capturedAt > now + 120000 ||
       !Array.isArray(courses) || courses.length > 80) throw invalid();
-  const items = [], complete = ['classroom/courses'];
+  const items = [], complete = ['classroom/courses'], errors = [];
   const courseIds = new Set();
   for (const course of courses) {
     if (typeof course?.id !== 'string' || !ID.test(course.id) || courseIds.has(course.id) || typeof course.name !== 'string' || !text(course.name)) throw invalid();
     courseIds.add(course.id);
-    for (const [resource, kind] of [['courseWork', 'assignment'], ['announcements', 'announcement']]) {
+    const resources = [['courseWork', 'assignment'], ['announcements', 'announcement']];
+    const failed = course.failed === undefined ? [] : course.failed;
+    if (course.courseWorkMaterial !== undefined || (Array.isArray(failed) && failed.includes('courseWorkMaterial'))) {
+      resources.push(['courseWorkMaterial', 'material']);
+    }
+    if (!Array.isArray(failed) || failed.some(key => !resources.some(([name]) => name === key))) throw invalid();
+    for (const [resource, kind] of resources) {
       const scope = `classroom/${course.id}/${resource}`;
+      if (failed.includes(resource)) {
+        if (course[resource] !== undefined) throw invalid();
+        errors.push({ scope, code: 'partial' });
+        continue;
+      }
       if (!Array.isArray(course[resource]) || items.length + course[resource].length > 2000) throw invalid();
       const seen = new Set();
       for (const entry of course[resource]) {
@@ -63,30 +74,48 @@ export function readClassroomScriptSnapshot(payload, now) {
       complete.push(scope);
     }
   }
-  return { source, capturedAt, items, complete, errors: [] };
+  return { source, capturedAt, items, complete, errors, courseIds, attachmentVersion: payload.attachmentVersion };
 }
 
 export function importClassroomScriptSnapshot(state, site, bridge, update, now) {
   if (bridge.source === update.source && bridge.capturedAt >= update.capturedAt) return { ok: true, duplicate: true };
   if (bridge.source && bridge.source !== update.source && !bridge.allowNewSource) throw new MonitorError('classroom_source', 'Apps Script için yeniden eşleştirme gerekli.');
   if (bridge.source !== update.source) {
+    // Never replace a paired account with an incomplete first snapshot.
+    if (update.errors.length && bridge.source) throw invalid();
     clearSiteRecords(state, site.id);
     (state.classroomBridges ||= {})[site.id] = bridge;
   } else {
-    const scopes = new Set(update.complete);
     for (const scope of Object.keys(state.platforms[site.id]?.scopes || {})) {
-      if (scope.startsWith('classroom/') && !scopes.has(scope)) update.complete.push(scope);
+      // A legacy sender cannot report materials. Only retire scopes belonging to an inactive course.
+      if (scope.startsWith('classroom/') && scope !== 'classroom/courses' && !update.courseIds.has(scope.split('/')[1])) {
+        update.complete.push(scope);
+      }
     }
+  }
+  // On the migration to attachment support, enrich existing rows silently.
+  // New assignments and any simultaneous changes to titles or deadlines still notify.
+  if (update.attachmentVersion === 2 && !bridge.attachmentVersion) {
+    for (const item of update.items) {
+      const old = state.platforms[site.id]?.items?.[item.id];
+      if (!old || !item.files?.length) continue;
+      if (old.fingerprint === itemFingerprint({ ...item, files: undefined })) {
+        old.item = item;
+        old.fingerprint = itemFingerprint(item);
+      }
+    }
+    if (!update.errors.length) bridge.attachmentVersion = 2;
   }
   const previousIncident = state.platforms[site.id]?.healthIncident?.key;
   mergeSnapshot(state, site.id, update, now);
   const record = state.platforms[site.id];
   delete record.classroom;
-  if (previousIncident) for (const [key, change] of Object.entries(state.pending || {})) {
+  if (previousIncident && !update.errors.length) for (const [key, change] of Object.entries(state.pending || {})) {
     if (change.noticeKey === previousIncident) delete state.pending[key];
   }
   if (state.siteTests) delete state.siteTests[site.id];
   Object.assign(bridge, { source: update.source, capturedAt: update.capturedAt, receivedAt: now, allowNewSource: false });
+  if (update.errors.length) return { ok: true, items: update.items.length, partial: true };
   platformRecovered(state, site.id, now, { full: true });
   return { ok: true, items: update.items.length };
 }

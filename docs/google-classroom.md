@@ -14,9 +14,24 @@ UniTakip Classroom’daki etkin öğrenci derslerini, yayınlanmış ödevleri v
    ```
 
 3. Açılan Google ekranında derslerini gördüğün hesabı seç. İlk kurulumda **clasp – The Apps Script CLI** izni istenebilir. Bu izin, komutun hesabında özel Apps Script projesini oluşturmasını sağlar. Ardından **UniTakip Classroom** ekranında Classroom erişimine izin ver. Tarayıcı açılmazsa terminalde gösterilen Google bağlantısını aç.
-4. Google sayfasında **İlk Classroom aktarımı tamamlandı** mesajını gördüğünde paneline dön. **Siteler → Google Classroom** kartındaki **Son Apps Script aktarımı** zamanını ve **Teslimler** bölümündeki ödevlerini kontrol et. Sonraki aktarımlar yaklaşık 10 dakikada bir çalışır.
+4. Google sayfasında **İlk Classroom aktarımı tamamlandı** mesajını gördüğünde paneline dön. **Siteler → Google Classroom** kartındaki **Son Apps Script aktarımı** zamanını ve **Teslimler** bölümündeki ödevlerini kontrol et. Sonraki aktarımlar yaklaşık 5 dakikada bir çalışır.
 
-Bu akış ayrı bir Cloudflare test panelinde gerçek Google hesabıyla doğrulandı. İzinlerden sonra ilk ödevler otomatik olarak panele geldi.
+### Materyaller ve ödevler
+
+Apps Script, Google’ın [salt okunur ders materyali iznini](https://developers.google.com/workspace/classroom/reference/rest/v1/courses.courseWorkMaterials/list) kullanır. Aşağıdaki özellikler Apps Script bağlantısı içindir. Google Cloud OAuth ve ortak bağlantı pilotu ayrı kurulumlardır.
+
+- Başlıkta veya ek adında “ödev”, “quiz” veya “kısa sınav” gibi bir ifade varsa **Teslimler** ve **Dosyalar → Ödev** bölümlerine bak. Öğretmen teslim tarihi belirtmediyse paylaşım tarihi teslim tarihi olarak kullanılmaz.
+- Diğer materyaller **Dosyalar** bölümüne gelir. PDF, Word, sunum ve Google Dokümanlar bağlantıları Google hesabındaki izinlerle açılır. Desteklenen bir ek yoksa paylaşımın kendisi açılır.
+- İlk aktarım eski materyalleri sessizce kaydeder. Daha sonra yeni paylaşımlar için Gmail bildirimi gelir. Bir dersin bir bölümü geçici olarak okunamazsa önceki kayıtları korunur ve diğer bölümler aktarılır.
+
+<a id="classroom-guncelleme"></a>
+
+### Mevcut Classroom bağlantısını güncelleme
+
+1. UniTakip’in güncel sürümünü indir. Kendi `data/` klasörünü, `.env` dosyanı ve Worker ayarlarını koru. [Cloudflare kurulumundaki](../README.md#cloudflare-kurulumu) dağıtım adımıyla önce mevcut Worker’ını güncelle.
+2. **Komutla kurduysan** aynı proje klasöründe `npm --prefix cloud/cloudflare run classroom:setup` komutunu yeniden çalıştır. Mevcut eşleştirmeyi korumak için `--replace` kullanma. Aynı Google hesabında ders materyallerini görüntüleme iznini onayla.
+3. **Elle kurduysan** mevcut Apps Script projesinde `Code.gs` dosyasının sana özel `const UNITAKIP = ...` satırını koru. Altındaki kodu [güncel şablonun](../cloud/cloudflare/ui/src/classroom-script/Code.gs) ilk satırdan sonraki kısmıyla değiştir. [Güncel izin dosyasını](../cloud/cloudflare/ui/src/classroom-script/appsscript.json) aynı projeye kaydet. **startUniTakip → Çalıştır** ile izinleri tamamla.
+4. **Siteler → Google Classroom** kartında aktarım saatinin yenilendiğini doğrula. Apps Script’te **Tetikleyiciler** altında tek bir `syncUniTakip` zamanlayıcısı ve **5 dakikada bir** ayarı görünmeli.
 
 ### Kurulumda bir adım takılırsa
 
@@ -33,7 +48,7 @@ Bu yöntemde Google Apps Script, Classroom hizmeti için kendi varsayılan proje
 1. UniTakip’te takibin açık olduğunu kontrol et. **Siteler → Site ekle** bölümüne `classroom.google.com` yaz. Mevcut bir Classroom kaydın varsa onu kullan.
 2. Classroom kartında **Apps Script ile bağlan → Tarayıcıdan elle kur** düğmesine bas. Bu ekran, sana özel kodu ve manifest dosyasını ayrı ayrı kopyalamanı sağlar.
 3. Classroom derslerini gördüğün Google hesabıyla bir Apps Script projesi aç. **Proje Ayarları** bölümünden `appsscript.json` dosyasını düzenleyicide göstermeyi seç. UniTakip’in hazırladığı metinleri `appsscript.json` ve `Code.gs` dosyalarına yapıştırıp kaydet. [Apps Script ana sayfası](https://script.google.com/home)
-4. Düzenleyicide **startUniTakip** işlevini seçip **Çalıştır**’a bas. Google’da Classroom erişimine izin ver. İlk aktarım başarılı olunca **Son Apps Script aktarımı** zamanı ve okunan kayıtlar Classroom kartında görünür. Script sonraki aktarımları yaklaşık 10 dakikada bir yapar. [Apps Script zamanlayıcıları](https://developers.google.com/apps-script/guides/triggers/installable#time-driven_triggers)
+4. Düzenleyicide **startUniTakip** işlevini seçip **Çalıştır**’a bas. Google’da Classroom erişimine izin ver. İlk aktarım başarılı olunca **Son Apps Script aktarımı** zamanı ve okunan kayıtlar Classroom kartında görünür. Script sonraki aktarımları yaklaşık 5 dakikada bir yapar. [Apps Script zamanlayıcıları](https://developers.google.com/apps-script/guides/triggers/installable#time-driven_triggers)
 
 Aktarım anahtarı `Code.gs` dosyasında yer alır. Projeyi özel tut. İlk aktarım gelmezse Apps Script’te **Yürütmeler** bölümündeki hata mesajına bak. Yeni kod hazırlamak önceki anahtarı geçersiz kılar. Sadece aktarımı yeniden denemek için mevcut projedeki **syncUniTakip** işlevini çalıştır. UniTakip bir aktarımda en fazla 80 etkin ders, 2.000 kayıt ve 1 MB veri alır.
 

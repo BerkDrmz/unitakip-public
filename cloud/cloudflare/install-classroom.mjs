@@ -172,7 +172,7 @@ export async function installClassroom({ folder = dataFolder, fetcher = fetch, c
     const deployment = await deployPrivateSetup(clasp, directory, auth, setupDeploymentPrefix + digest);
     await openPrivateSetup(clasp, directory, auth, deployment, pause);
     const url = `https://script.google.com/macros/s/${deployment}/exec`;
-    log(`Açılan Google ekranında istenen izinleri ver. İlk aktarım ve saatlik takip otomatik başlar.\n${url}`);
+    log(`Açılan Google ekranında istenen izinleri ver. İlk aktarım otomatik başlar. Sonraki kontroller yaklaşık 5 dakikada bir yapılır.\n${url}`);
     return url;
   } catch {
     log(`Google otomatik kurulum sayfasını açamadı. Düzenleyicide startUniTakip → Çalıştır seçip izin verebilirsin.\n${editor}`);

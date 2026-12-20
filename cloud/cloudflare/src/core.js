@@ -13,6 +13,23 @@ const SECRET_QUERY = /^(?:token|wstoken|privatetoken|sesskey|password|sifre|code
 const BLOCKED_FILE = /(?:^|[^a-zçğıöşü])(?:logout|signout|cikis|çıkış|delete|sil|remove|kaldir|kaldır|action)(?:$|[^a-zçğıöşü])/i;
 const FILE_EXT = /\.(?:pdf|pptx?|docx?|xlsx?|odt|odp|ods|txt|rtf|zip|rar|7z|png|jpe?g)(?:[?#]|$)/i;
 
+/** Panel ve yerel yapılandırma girdisi için ortak adres doğrulaması (SSRF ve gizli bilgi koruması). */
+export function publicSiteURL(value) {
+  let url;
+  try { url = new URL(String(value || '').trim()); } catch { throw new MonitorError('config', 'Adres geçerli bir URL değil.'); }
+  const host = url.hostname.toLowerCase().replace(/\.$/, '');
+  if (url.protocol !== 'https:') throw new MonitorError('config', 'Yalnızca https:// adresleri desteklenir.');
+  if (url.username || url.password || url.port) throw new MonitorError('config', 'Adreste kullanıcı adı, şifre veya port olamaz.');
+  if (!host.includes('.') || /^\d+(?:\.\d+){3}$/.test(host) || host.includes(':') || /(?:^|\.)(?:localhost|local|internal|lan|home|test|example|invalid)$/.test(host)) {
+    throw new MonitorError('config', 'Yalnızca internetteki herkese açık alan adları eklenebilir.');
+  }
+  return url;
+}
+
+export function attachmentExtension(name) {
+  return String(name || '').match(FILE_EXT)?.[0].split(/[?#]/)[0].slice(1).toLowerCase() || '';
+}
+
 export const text = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 export const htmlText = (value) => text(load(String(value ?? '')).root().text());
 export const escapeHTML = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -973,6 +990,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       platform.items[item.id] = { scope, fingerprint, item, content };
       if (!old && !baseline && !repeat) recent[content] = now;
       if ((!baseline && !stale) || options.downloadExisting) for (const file of item.files || []) {
+        if (file.browserOnly) continue;
         const key = hash(`${name}/${file.url}/${file.version}`);
         if (!state.archive[key] && !state.fileJobs[key]) {
           state.fileJobs[key] = { key, platform: name, file, item, attempts: 0, nextAttempt: now, baseline: baseline || Boolean(stale) };
@@ -1129,7 +1147,7 @@ export function fieldDiff(previous, item) {
   return changes.length ? changes.join('\n') : item.body || '';
 }
 
-export function digest(name, changes, formatDate, courseCredits = gradeCredits) {
+export function digest(name, changes, formatDate, courseCredits = gradeCredits, { panelURL = '' } = {}) {
   const results = changes.map(gradeResults);
   if (results.length && results.every(batch => batch.length)) {
     const course = gradeCourseName(changes[0].item).trim();
@@ -1158,6 +1176,27 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits) 
     const item = change.item;
     return `${labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
   });
+  const classroom = changes.every(change => change.item?.scope?.startsWith('classroom/'));
+  if (classroom) {
+    // A worksheet and regular slides can arrive together. Put the assignment first.
+    const focus = changes.find(change => change.item.kind === 'assignment') || changes[0];
+    const kind = { assignment: 'ödev', material: 'dosya', announcement: 'duyuru' }[focus.item.kind] || 'içerik';
+    const lead = `${focus.type === 'new' ? 'Yeni ' + kind : labels[focus.type]}: ${text(focus.item.title).slice(0, 110)}`;
+    const subject = `[UniTakip] ${lead}${changes.length > 1 ? ' +' + (changes.length - 1) : ''} · ${name}`;
+    const panel = /^https:\/\/[^/]+$/.test(panelURL)
+      ? panelURL + '/#/' + ({ assignment: 'teslimler', material: 'dosyalar', announcement: 'bugun' }[focus.item.kind] || 'bugun') : '';
+    const body = [lead, ...lines, ...(panel ? [`UniTakip'te gör: ${panel}`] : [])].join('\n\n').slice(0, 90000);
+    const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><p>${escapeHTML(name)}</p><h2>${escapeHTML(lead)}</h2>` +
+      lines.map((line, index) => {
+        const url = changes[index].item.url;
+        const link = url?.startsWith('https://classroom.google.com/') ? cleanURL(url) : '';
+        const detail = link ? line.slice(0, -link.length) : line;
+        return `<p>${escapeHTML(detail).replace(/\n/g, '<br>')}` +
+          (link ? `<a href="${escapeHTML(link)}">Classroom’da aç</a>` : '') + '</p>';
+      }).join('<hr>') +
+      (panel ? `<a href="${escapeHTML(panel)}">UniTakip’te gör</a>` : '') + '</div>';
+    return { subject, body, html, classroomNotice: true };
+  }
   const subject = `[UniTakip] ${name} · ${changes.length} değişiklik`;
   const body = lines.join('\n\n────────────────\n\n').slice(0, 90000);
   const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><h2>${escapeHTML(name)}</h2>${lines.map((line) => `<p>${escapeHTML(line).replace(/\n/g, '<br>')}</p>`).join('<hr>')}</div>`;
