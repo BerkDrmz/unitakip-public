@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -11,6 +13,8 @@ export default defineConfig(({ command }) => ({
       : []),
   ],
   define: {
+    __UBYS_HELPER_SHA256__: JSON.stringify(createHash("sha256")
+      .update(readFileSync(new URL("./src/windows/unitakip-ubys.py", import.meta.url))).digest("hex")),
     __LOCAL_PREVIEW__: JSON.stringify(
       command === "serve" && process.env.UNITAKIP_UI_DEMO === "1",
     ),

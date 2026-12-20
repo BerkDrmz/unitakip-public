@@ -42,3 +42,36 @@ def test_windows_ubys_requires_consent_and_isolates_panel(monkeypatch, approve):
 def test_windows_helper_without_panel_stops_before_setup():
     with pytest.raises(SystemExit, match="panelindeki"):
         helper.main()
+
+
+def test_automatic_setup_creates_private_environment_then_reuses_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    args = ["file.py", "--setup", "https://panel.example.org"]
+    monkeypatch.setattr(helper.sys, "argv", args)
+    run = MagicMock(return_value=MagicMock(returncode=0))
+    monkeypatch.setattr(helper.subprocess, "run", run)
+    monkeypatch.setattr(helper, "consent", lambda _: pytest.fail("unexpected install prompt"))
+    with pytest.raises(SystemExit) as result:
+        helper.prepare(automatic=True)
+    assert result.value.code == 0
+    calls = [call.args[0] for call in run.call_args_list]
+    assert "venv" in calls[0] and "pip" in calls[1] and "playwright==1.64.1" in calls[1]
+    assert calls[2][-2:] == args[1:]
+    python = Path(calls[2][0])
+    assert python.is_relative_to(tmp_path)
+    python.parent.mkdir(parents=True)
+    python.touch()
+    run.reset_mock()
+    with pytest.raises(SystemExit):
+        helper.prepare(automatic=True)
+    assert run.call_count == 2
+    assert run.call_args_list[0].args[0][-1] == "import playwright.sync_api"
+    assert run.call_args.args[0] == calls[2]
+
+
+def test_automatic_setup_rejects_insecure_destination(monkeypatch):
+    monkeypatch.setattr(helper, "PANEL", "__UNITAKIP_PANEL__")
+    monkeypatch.setattr(helper.sys, "argv", ["file.py", "--setup", "http://panel.example.org"])
+    monkeypatch.setattr(helper, "prepare", lambda _: pytest.fail("unexpected setup"))
+    with pytest.raises(SystemExit, match="panelindeki"):
+        helper.main()

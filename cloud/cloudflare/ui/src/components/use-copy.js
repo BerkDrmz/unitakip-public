@@ -25,6 +25,7 @@ export function useCopy() {
     setCopied(ok ? "ok" : "fail");
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 2500);
+    return ok;
   };
   return [copied, copy];
 }

@@ -198,18 +198,18 @@ Cloudflare tarafında **Workers & Pages → unitakip → Settings → Trigger Ev
 
 Mevcut **Bartın ÜBYS** bağlantısını başka bir Windows bilgisayardan yenileyebilirsin. Mac’i açman, WSL kurman, bulut dosyalarını kopyalaman veya Cloudflare’a giriş yapman gerekmez. İlk site kurulumu ve ders sayfalarının keşfi ayrı adımlardır.
 
-1. Windows’ta [Python 3.12 veya üzerini](https://www.python.org/downloads/windows/) kur. Kendi panelinde **Siteler → ÜBYS → e-Devlet ile bağlan → Windows** yolunu izle. **Windows yardımcısını indir** düğmesine bas ve dosyayı sakla.
-2. Dosya Gezgini’nde dosyanın bulunduğu klasörü aç. Adres çubuğuna `powershell` yazıp Enter’a bas. Dosya adı `unitakip-ubys.py` olmalı.
+1. Kendi UniTakip panelinde **Siteler → ÜBYS → e-Devlet ile bağlan → Windows** yolunu izle. **PowerShell komutunu kopyala** düğmesine bas.
+2. Başlat menüsünden **PowerShell**’i aç. Komutu yapıştırıp Enter’a bas. Komut yardımcının SHA-256 değerini kontrol eder. Python 3.12 veya üzeri yoksa [WinGet](https://learn.microsoft.com/windows/package-manager/winget/install) ile Python 3.13’ü kullanıcı hesabına kurar. Playwright ayrı bir ortamda hazırlanır. Microsoft Edge açılamazsa Chromium indirilir.
+3. Açılan UniTakip penceresinde adresin sana ait olduğunu kontrol et ve Gmail kodunla giriş yap. ÜBYS’de **e-Devlet ile Giriş**’i seç. Bilgilerini yalnızca resmî `giris.turkiye.gov.tr` ekranına gir.
+4. ÜBYS’ye dönünce PowerShell’de Enter’a bas. Aktarım adresini kontrol et. Yalnızca ÜBYS oturumunun kendi paneline aktarılmasını **e** yazarak onayla. Takip açıksa tarama başlar.
+
+Her bağlantı yenilemesinde kendi panelindeki güncel komutu kopyala. Komut, kurulu araçları tekrar kullanır. Dosya doğrulanamazsa paneli yenileyip komutu yeniden kopyala.
+
+**WinGet yoksa** panelde **WinGet yoksa elle kur** bölümünü aç. [Python 3.12 veya üzerini](https://www.python.org/downloads/windows/) kur ve yardımcıyı kendi panelinden indir. Dosya Gezgini’nde dosyanın bulunduğu klasörü aç. Adres çubuğuna `powershell` yazıp Enter’a bas. Şu komutla devam et.
 
 ```powershell
 py -3 -I .\unitakip-ubys.py
 ```
-
-3. İlk kullanımda ayrı Python ortamı ve Playwright kurulumu için onay ver. Yardımcı Microsoft Edge’i açar. Edge açılamazsa Chromium kurulumu için onay ister.
-4. Panel adresinin sana ait olduğunu kontrol et. Açılan UniTakip penceresinde Gmail kodunla giriş yap. Ardından ÜBYS’de **e-Devlet ile Giriş**’i seç. Bilgilerini yalnızca resmî `giris.turkiye.gov.tr` ekranına gir.
-5. ÜBYS’ye dönünce PowerShell’de Enter’a bas. Yalnızca ÜBYS oturumunun kendi paneline aktarılmasını **e** yazarak onayla. Panel oturumu doğrular ve takip açıksa taramayı başlatır. Sonraki sefer aynı dosyayı aynı komutla çalıştır.
-
-`py` bulunamazsa Python kurulumunu kontrol edip PowerShell’i yeniden aç. Panel adresi değişirse yardımcıyı yeni panelden tekrar indir. Dosyayı yalnızca kendi panelinden al.
 
 <a id="ubys-kurulum-bilgisayari"></a>
 

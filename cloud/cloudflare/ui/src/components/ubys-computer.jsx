@@ -3,8 +3,11 @@ import { Check, ClipboardCopy, Download } from "lucide-react";
 import { Button } from "./ui/primitives.jsx";
 import { useCopy } from "./use-copy.js";
 import helper from "../windows/unitakip-ubys.py?raw";
+import bootstrap from "../windows/bootstrap.ps1?raw";
+import helperURL from "../windows/unitakip-ubys.py?url&no-inline";
+import { windowsCommand } from "../windows/command.js";
 
-const command = String.raw`py -3 -I .\unitakip-ubys.py`;
+const manualCommand = String.raw`py -3 -I .\unitakip-ubys.py`;
 
 function downloadHelper() {
   const script = helper.replace('"__UNITAKIP_PANEL__"', JSON.stringify(window.location.origin));
@@ -19,30 +22,50 @@ function downloadHelper() {
 function WindowsLogin() {
   const [copied, copy] = useCopy();
   const ref = useRef(null);
+  const details = useRef(null);
+  const command = windowsCommand(bootstrap, window.location.origin, helperURL, __UBYS_HELPER_SHA256__);
+  async function copyCommand() {
+    if (!await copy(command, ref.current)) {
+      details.current.open = true;
+      ref.current.focus();
+      ref.current.select();
+    }
+  }
   return (
     <div className="mt-3 space-y-3 text-sm leading-relaxed text-ink-2">
-      <p>
-        İlk kullanımda <a className="font-medium underline underline-offset-4" href="https://www.python.org/downloads/windows/" target="_blank" rel="noreferrer">Python 3.12 veya üzerini</a> kur.
-        Yardımcıyı bu bilgisayara bir kez indir ve sakla.
-      </p>
-      <Button type="button" icon={Download} size="sm" variant="outline" onClick={downloadHelper}>
-        Windows yardımcısını indir
-      </Button>
-      <p>Dosyanın bulunduğu klasörde adres çubuğuna <strong>powershell</strong> yazıp Enter’a bas. Açılan pencereye bu komutu yapıştır.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <input ref={ref} readOnly value={command} aria-label="PowerShell komutu" onFocus={e => e.target.select()}
-          className="min-w-0 basis-56 grow rounded-xl border border-rule bg-paper px-3 py-2 font-mono text-xs text-ink" />
-        <Button type="button" size="sm" icon={copied === "ok" ? Check : ClipboardCopy} onClick={() => copy(command, ref.current)}>
-          {copied === "ok" ? "Kopyalandı" : "Kopyala"}
-        </Button>
-      </div>
-      {copied === "fail" && <p role="status">Komutu seçip Ctrl+C ile kopyala.</p>}
+      {command ? (
+        <>
+          <p>Başlat menüsünden <strong>PowerShell</strong>’i aç. Komutu yapıştırıp Enter’a bas.</p>
+          <Button type="button" className="w-full" icon={copied === "ok" ? Check : ClipboardCopy} onClick={copyCommand}>
+            {copied === "ok" ? "Kopyalandı" : "PowerShell komutunu kopyala"}
+          </Button>
+          {copied === "fail" && <p role="status">Seçili komutu Ctrl+C ile kopyala.</p>}
+          <p className="text-xs leading-relaxed text-ink-3">
+            Python yoksa WinGet ile kurulur. Komut Playwright’ı hazırlar ve Edge’i açar. Edge açılmazsa Chromium indirir.
+          </p>
+          <details ref={details}>
+            <summary className="cursor-pointer text-xs font-medium text-ink-2">Komutu incele</summary>
+            <textarea ref={ref} readOnly value={command} rows={6} spellCheck={false} aria-label="PowerShell komutu"
+              onFocus={event => event.target.select()}
+              className="mt-2 block w-full break-all rounded-xl border border-rule bg-paper px-3 py-2 font-mono text-xs text-ink" />
+          </details>
+        </>
+      ) : <p>Tek komut için kendi panelinin HTTPS adresini aç.</p>}
       <ol className="list-decimal space-y-1.5 ps-5">
-        <li>Enter’a bas. İlk kurulum için onay istenirse <strong>e</strong> yaz. Panel adresinin sana ait olduğunu kontrol et.</li>
-        <li>Açılan UniTakip penceresinde Gmail kodunla giriş yap.</li>
+        <li>Açılan UniTakip penceresinde panel adresini kontrol et ve Gmail kodunla giriş yap.</li>
         <li>ÜBYS’de <strong>e-Devlet ile Giriş</strong>’i seç. Bilgilerini yalnızca <strong>giris.turkiye.gov.tr</strong> ekranına gir.</li>
-        <li>ÜBYS’ye dönünce PowerShell’de Enter’a bas. Oturumu kendi paneline aktarmak için <strong>e</strong> yazıp Enter’a bas.</li>
+        <li>ÜBYS’ye dönünce PowerShell’de Enter’a bas. Aktarım adresini kontrol et ve onaylamak için <strong>e</strong> yazıp Enter’a bas.</li>
       </ol>
+      <details className="border-t border-rule pt-3" open={!command || undefined}>
+        <summary className="cursor-pointer text-sm font-medium text-ink">WinGet yoksa elle kur</summary>
+        <p className="my-2">
+          <a className="font-medium underline underline-offset-4" href="https://www.python.org/downloads/windows/" target="_blank" rel="noreferrer">Python 3.12 veya üzerini</a> kur.
+          Yardımcıyı indir. Dosyanın bulunduğu klasörde adres çubuğuna <strong>powershell</strong> yazıp Enter’a bas.
+        </p>
+        <Button type="button" icon={Download} size="sm" variant="outline" onClick={downloadHelper}>Windows yardımcısını indir</Button>
+        <p className="mt-2">Şu komutu çalıştır ve kurulum sorularını onayla.</p>
+        <code className="block break-all rounded-xl bg-wash p-2 text-xs">{manualCommand}</code>
+      </details>
     </div>
   );
 }

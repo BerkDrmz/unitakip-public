@@ -18,7 +18,7 @@ def consent(message):
     return input(message + " [e/H] ").strip().lower() in ("e", "evet")
 
 
-def prepare():
+def prepare(automatic=False):
     """Bağımlılıkları bu kullanıcıya özel ayrı bir Python ortamına kur."""
     folder = Path(os.environ["LOCALAPPDATA"]) / "UniTakip" / "ubys-venv"
     python = folder / "Scripts" / "python.exe"
@@ -27,11 +27,12 @@ def prepare():
     if not python.exists() or subprocess.run(
         [str(python), "-I", "-c", "import playwright.sync_api"], stderr=subprocess.DEVNULL
     ).returncode:
-        if not consent("İlk kullanım için ayrı bir Python ortamı ve Playwright kurulsun mu?"):
+        if not automatic and not consent("İlk kullanım için ayrı bir Python ortamı ve Playwright kurulsun mu?"):
             raise SystemExit("Kurulum iptal edildi.")
+        print("UniTakip için Python ortamı ve Playwright hazırlanıyor...")
         subprocess.run([sys.executable, "-I", "-m", "venv", str(folder)], check=True)
-        subprocess.run([str(python), "-I", "-m", "pip", "install", "playwright==1.64.1"], check=True)
-    raise SystemExit(subprocess.run([str(python), "-I", str(Path(__file__).resolve())]).returncode)
+        subprocess.run([str(python), "-I", "-m", "pip", "--isolated", "install", "--only-binary=:all:", "playwright==1.64.1"], check=True)
+    raise SystemExit(subprocess.run([str(python), "-I", str(Path(__file__).resolve()), *sys.argv[1:]]).returncode)
 
 
 def connect(browser):
@@ -76,13 +77,17 @@ def connect(browser):
 
 
 def main():
+    global PANEL
+    automatic = PANEL == "__UNITAKIP_PANEL__" and len(sys.argv) == 3 and sys.argv[1] == "--setup"
+    if automatic:
+        PANEL = sys.argv[2]
     if not re.fullmatch(r"https://[a-zA-Z0-9.-]+", PANEL):
         raise SystemExit("Dosyayı kendi UniTakip panelindeki Windows seçeneğinden indir.")
     if sys.version_info < (3, 12):
         raise SystemExit("Python 3.12 veya daha yeni bir sürüm gerekiyor.")
-    prepare()
+    prepare(automatic)
     print("UniTakip paneli:", PANEL)
-    if not consent("Bu adres kendi panelin mi?"):
+    if not automatic and not consent("Bu adres kendi panelin mi?"):
         raise SystemExit("İptal edildi.")
     from playwright.sync_api import sync_playwright, Error
     with sync_playwright() as p:
@@ -90,7 +95,7 @@ def main():
             browser = p.chromium.launch(channel="msedge", headless=False)
         except Error:
             if not Path(p.chromium.executable_path).exists():
-                if not consent("Microsoft Edge açılamadı. Playwright Chromium kurulsun mu?"):
+                if not automatic and not consent("Microsoft Edge açılamadı. Playwright Chromium kurulsun mu?"):
                     raise SystemExit("Tarayıcı kurulmadı.")
                 subprocess.run([sys.executable, "-I", "-m", "playwright", "install", "chromium"], check=True)
             browser = p.chromium.launch(headless=False)
