@@ -1,7 +1,7 @@
 import { load } from 'cheerio/slim';
 import * as URI from 'uri-js';
 import { hash } from './hash.js';
-import { academicCategory, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, publishedGradeValue } from './academic.js';
+import { academicCategory, examMarks, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, gradeStatus, publishedGradeValue } from './academic.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements } from './web-announcements.js';
 
 export class MonitorError extends Error {
@@ -335,6 +335,9 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
     }
   }
   for (const course of resultCourses) {
+    const summaries = items.filter(item => item.scope === course.parent && item.course === course.name && item.fields?.['Sütun 1']);
+    // A failed detail request leaves the survey status unknown and the overview unconfirmed.
+    for (const item of summaries) surveyByGrade[item.id] = null;
     try {
       let detail = configuredDetails.get(course.url);
       if (!detail) {
@@ -349,7 +352,6 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
           } catch (error) { tabFailure(error, scope, errors); }
         }
       }
-      const summaries = items.filter(item => item.scope === course.parent && item.course === course.name && item.fields?.['Sütun 1']);
       const rows = ubysResultRows(detail.text, course, summaries);
       for (const item of summaries) surveyByGrade[item.id] = rows === null;
       if (rows === null) {
@@ -914,10 +916,21 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
   const platform = state.platforms[name] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null, error: null };
   // A confirmed survey wall establishes a baseline of what was visible, without merging an empty table.
   for (const scope of snapshot.surveyScopes || []) platform.scopes[scope] ||= now;
+  // An overview can change before the authoritative exam table. Only the detail may announce that mark.
+  const overviewIds = new Set(Object.keys(snapshot.surveyByGrade || {}));
+  for (const item of snapshot.items) if (item.summaryId) overviewIds.add(item.summaryId);
+  if (snapshot.errors.some(error => error.scope?.startsWith('exam-results/'))) {
+    for (const { item } of Object.values(platform.items)) if (item.summaryId) overviewIds.add(item.summaryId);
+  }
+  // Retire old overview retries as soon as this course has an authoritative detail source.
+  if (overviewIds.size) for (const [id, change] of Object.entries(state.pending)) {
+    if (change.platform === name && change.item?.kind === 'grade' && overviewIds.has(change.item.id)) delete state.pending[id];
+  }
   const previousSurveyGrades = new Set(platform.surveyGrades || []);
   if (snapshot.surveyByGrade) {
     const hidden = new Set(previousSurveyGrades);
     for (const [id, required] of Object.entries(snapshot.surveyByGrade)) {
+      if (required === null) continue;
       if (required) hidden.add(id); else hidden.delete(id);
     }
     platform.surveyGrades = [...hidden];
@@ -981,20 +994,32 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       const repeat = !old && (known.has(content) || Boolean(recent[content]));
       // Ara ekran metni diye kaydedilmiş sayfanın gerçek içeriğe dönmesi bir değişiklik değildir.
       const stale = repeat || Boolean(old?.gate);
-      if (!baseline && !stale) {
+      const previous = previousExamResult(state, name, item, old);
+      const change = { item, previous, type: old ? 'updated' : 'new' };
+      const notify = !baseline && !stale &&
+        !overviewIds.has(item.id) && !unpublishedGradeChange(change);
+      if (notify) {
         const id = `${name}/${++state.sequence}`;
-        state.pending[id] = { id, platform: name, type: old ? 'updated' : 'new', item, previous: old?.item || null, detectedAt: now, attempts: 0, nextAttempt: now };
+        state.pending[id] = { id, platform: name, ...change, detectedAt: now, attempts: 0, nextAttempt: now };
         changes++;
-        batch.push({ id, item, previous: old?.item || null, type: old ? 'updated' : 'new', jobs: [] });
+        batch.push({ id, ...change, jobs: [] });
       }
       platform.items[item.id] = { scope, fingerprint, item, content };
+      // Remember each announced mark independently, without changing the raw row in the panel.
+      if (item.kind === 'grade' && Object.hasOwn(item.fields || {}, 'Sınav Notu')) {
+        const before = examMarks(previous?.fields), current = examMarks(item.fields);
+        if ((before.score && !current.score) || (before.makeup && !current.makeup)) {
+          platform.items[item.id].lastPublishedFields = { ...previous.fields,
+            'Sınav Notu': current.score || before.score, Mazeret: current.makeup || before.makeup };
+        }
+      }
       if (!old && !baseline && !repeat) recent[content] = now;
       if ((!baseline && !stale) || options.downloadExisting) for (const file of item.files || []) {
         if (file.browserOnly) continue;
         const key = hash(`${name}/${file.url}/${file.version}`);
         if (!state.archive[key] && !state.fileJobs[key]) {
           state.fileJobs[key] = { key, platform: name, file, item, attempts: 0, nextAttempt: now, baseline: baseline || Boolean(stale) };
-          if (!baseline && !stale) batch.at(-1)?.jobs.push(key);
+          if (notify) batch.at(-1).jobs.push(key);
         }
       }
     }
@@ -1016,7 +1041,9 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     for (const [id, record] of Object.entries(platform.items)) if (record.scope === scope && !found.has(id) && !history?.has(id)) {
       // Kaybolan kayıt hemen silinmez: geri gelirse (site geçici olarak eksik döndüyse) yeniden bildirilmez.
       if (record.missingSince) { if (now - record.missingSince > MISSING_KEEP) delete platform.items[id]; continue; }
-      if (!baseline && options.notifyRemoved) {
+      const withdrawn = cancelMissingGrade(state, name, record);
+      if (!baseline && options.notifyRemoved && !withdrawn && !overviewIds.has(id) &&
+          !unpublishedGradeChange({ item: record.item, type: 'removed' })) {
         const changeId = `${name}/${++state.sequence}`;
         state.pending[changeId] = { id: changeId, platform: name, type: 'removed', item: record.item, previous: record.item, detectedAt: now, attempts: 0, nextAttempt: now };
       }
@@ -1053,6 +1080,60 @@ export function activityEntry(change, sentAt) {
     detectedAt: change.detectedAt, sentAt };
 }
 
+function sameMark(left, right) {
+  const normalize = value => {
+    if (/^\d+(?:[.,]\d+)?$/.test(value)) return Number(value.replace(',', '.'));
+    return /^(?:girmedi|gr)(?:\s*\(gr\))?$/i.test(value.replaceAll('İ', 'i')) ? 'GR' : value;
+  };
+  return normalize(left) === normalize(right);
+}
+
+// If the whole row disappears before delivery, compare its return with the last delivered score.
+function cancelMissingGrade(state, name, record) {
+  if (record.item.kind !== 'grade' || !Object.hasOwn(record.item.fields || {}, 'Sınav Notu')) return false;
+  let cancelled = false;
+  for (const [id, change] of Object.entries(state.pending)) {
+    if (change.platform !== name || change.item?.id !== record.item.id || !['new', 'updated'].includes(change.type)) continue;
+    if (!cancelled) record.lastPublishedFields = change.previous?.fields || {};
+    record.fingerprint = null;
+    delete state.pending[id];
+    cancelled = true;
+  }
+  return cancelled;
+}
+
+// A queued score may have changed or been withdrawn before SMTP recovered.
+// Compare against the last result the student could have received, not the stale retry.
+function previousExamResult(state, name, item, old) {
+  const previous = old?.item || null;
+  if (item.kind !== 'grade' || !Object.hasOwn(item.fields || {}, 'Sınav Notu')) return previous;
+  const current = examMarks(item.fields);
+  let prior = old?.lastPublishedFields ? { ...previous, fields: old.lastPublishedFields } : previous;
+  for (const [key, queued] of Object.entries(state.pending)) {
+    if (queued.platform !== name || queued.item?.id !== item.id || !['new', 'updated'].includes(queued.type)) continue;
+    const pending = examMarks(queued.item.fields);
+    if (sameMark(current.score, pending.score) && sameMark(current.makeup, pending.makeup)) continue;
+    prior = queued.previous || null;
+    delete state.pending[key];
+  }
+  return prior;
+}
+
+// Keep incomplete rows for the panel and the next comparison, never as generic "Yeni not" mail.
+function unpublishedGradeChange(change) {
+  const { item, type } = change;
+  if (item?.kind !== 'grade') return false;
+  if (type === 'removed') return gradeStatus(item.fields) !== 'published';
+  if (!['new', 'updated'].includes(type)) return false;
+  const fields = item.fields || {};
+  if (fields['Ders Adı'] && gradeStatus(fields) === 'record') return true;
+  if (Object.hasOwn(fields, 'Sınav Notu') || examType(fields['Sütun 1'])) {
+    if (!gradeCourseName(item).trim()) return gradeStatus(fields) !== 'published';
+    return !gradeResults(change).length;
+  }
+  return gradeStatus(fields) === 'pending';
+}
+
 // A class average or exam schedule can change while the student's score stays the same.
 function gradeResults({ item, previous, type }) {
   if (item?.kind !== 'grade' || !gradeCourseName(item).trim() || !['new', 'updated'].includes(type)) return [];
@@ -1062,12 +1143,11 @@ function gradeResults({ item, previous, type }) {
   const exam = gradeExamType(fields, title) || label || 'Not';
   const value = publishedGradeValue(item.fields);
   const before = publishedGradeValue(previous?.fields);
-  const results = value && before !== value ? [{ value, before, exam }] : [];
+  const results = value && !sameMark(before, value) ? [{ value, before, exam }] : [];
   // ÜBYS can publish a make-up mark in the parent exam's result row.
-  if (exam !== 'Mazeret' && Object.hasOwn(fields, 'Sınav Notu')) {
-    const score = (value) => /^\d+(?:[,.]\d+)?$/.test(text(value)) ? text(value) : '';
-    const makeup = score(fields.Mazeret), previousMakeup = score(previous?.fields?.Mazeret);
-    if (makeup && makeup !== previousMakeup) results.push({ value: makeup, before: previousMakeup, exam: 'Mazeret' });
+  if ((exam !== 'Mazeret' || !value) && Object.hasOwn(fields, 'Sınav Notu')) {
+    const makeup = examMarks(fields).makeup, previousMakeup = examMarks(previous?.fields).makeup;
+    if (makeup && !sameMark(makeup, previousMakeup)) results.push({ value: makeup, before: previousMakeup, exam: 'Mazeret' });
   }
   return results;
 }
@@ -1098,6 +1178,10 @@ function* mailBatches(changes) {
 }
 
 export async function flushQueue(state, io, now) {
+  // Revalidate retries created by earlier Worker versions before any SMTP call.
+  for (const [id, change] of Object.entries(state.pending)) {
+    if (unpublishedGradeChange(change)) delete state.pending[id];
+  }
   const paused = new Set((state.sites || []).filter(site => site.paused).map(site => site.id));
   const due = Object.values(state.pending).filter((change) => change.nextAttempt <= now &&
     (!paused.has(change.platform) || (change.platform === 'system' && change.noticeKey?.startsWith('status/'))) &&

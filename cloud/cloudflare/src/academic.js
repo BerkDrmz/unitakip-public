@@ -46,9 +46,34 @@ function scoreFields(fields) {
   );
 }
 
+function announcementDate(value) {
+  const parts = /^(\d{1,2})[./](\d{1,2})[./](\d{4})\b/.exec(String(value ?? "").trim());
+  if (!parts) return false;
+  const [, day, month, year] = parts.map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// ÜBYS can create an exam row before either the result or its publication date is visible.
+// Older tables without a date column still support numeric marks, including zero.
+export function examMarks(fields) {
+  const marks = { score: "", makeup: "" };
+  if (!Object.hasOwn(fields || {}, "Sınav Notu")) return marks;
+  const dated = announcementDate(fields["İlan Tarihi"]);
+  if (Object.hasOwn(fields, "İlan Tarihi") && !dated) return marks;
+  const numeric = value => /^\d+(?:[,.]\d+)?$/.test(value) && Number(value.replace(",", ".")) <= 100;
+  const score = String(fields["Sınav Notu"] ?? "").trim();
+  const makeup = String(fields.Mazeret ?? "").trim();
+  if (numeric(score) || (dated && /^(?:girmedi|gr)(?:\s*\(gr\))?$/.test(fold(score)))) marks.score = score;
+  if (numeric(makeup)) marks.makeup = makeup;
+  return marks;
+}
+
 export function gradeStatus(fields) {
-  if (Object.hasOwn(fields || {}, "Sınav Notu") && /^\d{1,2}[./]\d{1,2}[./]\d{4}\b/.test(fields?.["İlan Tarihi"] || "")) return "published";
-  if (/^(?:girmedi|gr)(?:\s*\(gr\))?$/.test(fold(fields?.["Sınav Notu"]).trim())) return "pending";
+  if (Object.hasOwn(fields || {}, "Sınav Notu")) {
+    const { score, makeup } = examMarks(fields);
+    return score || makeup ? "published" : "pending";
+  }
   if (fields?.["Ders Kodu"] && fields["Ders Adı"] && Object.hasOwn(fields, "Geçme Notu")) return "record";
   // The two-column ÜBYS overview also says "Girmedi" before an exam is announced.
   if (examType(fields?.["Sütun 1"])) {
@@ -58,7 +83,7 @@ export function gradeStatus(fields) {
   if (!scores.length) return "record";
   return scores.some(
     ([, value]) =>
-      !/^(?:\s*|[-–—]|yok|aciklanmadi|girilmedi|not girilmedi)$/i.test(
+      !/^(?:[-–—]*|yok|(?:henuz )?(?:not )?(?:aciklanmadi|girilmedi|ilan edilmedi|bekleniyor))$/i.test(
         fold(value).trim(),
       ),
   )
@@ -67,8 +92,9 @@ export function gradeStatus(fields) {
 }
 
 export function publishedGradeValue(fields) {
+  if (Object.hasOwn(fields || {}, "Sınav Notu")) return examMarks(fields).score;
   if (gradeStatus(fields) !== "published") return "";
-  const value = fields["Sınav Notu"] ?? fields.Not ?? fields["Sütun 2"] ?? scoreFields(fields)[0]?.[1];
+  const value = fields.Not ?? fields["Sütun 2"] ?? scoreFields(fields)[0]?.[1];
   const result = String(value ?? "").trim();
   return /^[-–—]$/.test(result) ? "" : result;
 }
