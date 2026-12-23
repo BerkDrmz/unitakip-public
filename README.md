@@ -1,23 +1,55 @@
 # UniTakip
 
-**Üniversite ders sitelerindeki ödevleri, sınavları, notları ve duyuruları tek panelden takip et.**
+**Ödevlerini, sınavlarını, notlarını ve ders dosyalarını telefondan veya bilgisayardan tek panelde takip et.**
 
-UniTakip; farklı okul sistemlerindeki yaklaşan teslimleri, açıklanan notları, yeni dosyaları ve duyuruları düzenli aralıklarla kontrol eder. Değişiklik olduğunda Gmail üzerinden haber verir. Panel telefonda ve bilgisayarda çalışır; Cloudflare üzerinde yayımlandığı için kendi bilgisayarın kapalıyken de takip devam eder.
+UniTakip, bağladığın okul sitelerini düzenli olarak kontrol eder. Yeni bir ödev eklendiğinde veya notun açıklandığında Gmail’den haber verir. Paneli kendi Cloudflare hesabına kurduğunda bilgisayarın kapalıyken de takip sürer.
 
-> [!IMPORTANT]
-> Bu depo bir SaaS hizmeti değil, kendi hesabına kurduğun kişisel bir takip sistemidir. Okul ve Gmail bilgilerin geliştiriciyle paylaşılmaz; oturumları ve anahtarları kendi bilgisayarında ve kendi Cloudflare hesabında yönetirsin.
+Bu depo, kendi derslerim için kullandığım UniTakip’in herkese açık sürümüdür. Kurulumda kendi Gmail hesabını bağlar, okul sitelerine kendi hesaplarınla giriş yaparsın. Oturumları ve anahtarları kendi bilgisayarında ve Cloudflare hesabında yönetirsin.
 
-[Ekran görüntüleri](#ekran-görüntüleri) · [İndirme](#indirme) · [Hızlı demo](#hızlı-demo) · [Cloudflare kurulumu](#cloudflare-kurulumu) · [Classroom](#classroom-kurulumu) · [e-Devlet terminal komutu](#e-devlet-terminal) · [Destek](#destek)
+[Ekran görüntüleri](#ekran-görüntüleri) · [Kaynaklar](#desteklenen-kaynaklar) · [İndirme](#indirme) · [Hızlı demo](#hızlı-demo) · [Cloudflare kurulumu](#cloudflare-kurulumu) · [Classroom](#classroom-kurulumu) · [e-Devlet terminal komutu](#e-devlet-terminal) · [Yeniden giriş](#yeniden-giris) · [Destek](#destek)
 
-## Özellikler
+## Panelde neler yapabilirsin?
 
-- Yaklaşan ödevleri ve sınavları teslim tarihine göre tek ekranda toplar.
-- Yeni açıklanan notları, eklenen dosyaları ve duyuruları algılar.
-- ÜBYS’de vize, mazeret, final ve bütünleme sonuçlarını ayırır. Sonuçlar Notlar ekranına gelir ve Gmail üzerinden bildirilir.
-- Gmail ile değişiklik ve yeniden giriş bildirimi gönderir.
-- Eklenen adresi otomatik test eder. Herkese açık sitelerde duyuru arşivini veya RSS/Atom akışını arar.
-- Bir sitenin oturumu kapanınca diğer etkin siteleri izlemeye devam eder.
-- Açık/koyu tema ve telefon uyumlu web paneli içerir.
+- **Bugün** ekranında yaklaşan teslimleri ve takvimi gör. **Teslimler** bölümünde ders veya ödev adına göre arama yap.
+- **Notlar** ekranında **Açıklanan** ve **Bekleyen** filtreleriyle sonuçları ayır. Sayaçlar aramana ve seçtiğin siteye göre güncellenir. Ayrıntılar için sınav satırına dokun.
+- **ÜBYS** ders kartlarında vize, mazeret, final ve bütünleme sonuçlarını takip et. Sınav ve mazeret puanları aynı yazı boyutunda görünür. ÜBYS paylaşıyorsa dersin AKTS’sini ve sınavın sınıf ortalamasını da görürsün. **Girmedi (GR)** yalnızca sonuç ilan edildiğinde gösterilir.
+- **Dosyalar → Ödev** ile ödev eklerini bul. İndirme simgesi olan dosyaları panelden indirebilirsin. Duyuruları okumak için **Siteler** ekranında ilgili site kartının **Duyurular** bölümünü aç.
+- **Siteler** ekranından yeni bir adres ekle veya bağlantıyı kontrol et. Telefonda bu ekrana **Ayarlar → Siteleri yönet** yoluyla ulaşabilirsin. Bildirim geçmişi için üstteki zil simgesine dokun.
+
+## Ekran görüntüleri
+
+Görüntüler örnek dersler, notlar ve dosyalarla hazırlandı. Büyütmek için görsele tıkla.
+
+[![Bugün ekranında yaklaşan ödevler ve takvim](docs/gorseller/bugun.png)](docs/gorseller/bugun.png)
+
+| Teslimler | Notlar |
+| --- | --- |
+| [![Teslim tarihleri ve kalan süreleriyle ödev listesi](docs/gorseller/teslimler.png)](docs/gorseller/teslimler.png) | [![Ders kartında sınav ve mazeret puanları, AKTS ve sınıf ortalaması](docs/gorseller/notlar.png)](docs/gorseller/notlar.png) |
+
+### Telefonda
+
+Dar ekranlarda uzun başlıklar alt satıra geçer. Çok sayıda kaynak varsa **Site** menüsünden birini seçerek listeyi daraltabilirsin. **Ayarlar → Görünüm** bölümünden açık veya koyu temayı seçebilirsin.
+
+| Teslimler | Notlar | Dosyalar | Ayarlar |
+| --- | --- | --- | --- |
+| [![Telefonda teslim tarihleri ve kalan süreleriyle ödev listesi](docs/gorseller/mobil-teslimler.png)](docs/gorseller/mobil-teslimler.png) | [![Telefonda ders kartında sınav ve mazeret puanları, AKTS ve sınıf ortalaması](docs/gorseller/mobil-notlar.png)](docs/gorseller/mobil-notlar.png) | [![Telefonda ödev filtresiyle listelenen ders dosyaları](docs/gorseller/mobil-dosyalar.png)](docs/gorseller/mobil-dosyalar.png) | [![Telefonda görünüm seçenekleri ve bildirim ayarları](docs/gorseller/mobil-ayarlar.png)](docs/gorseller/mobil-ayarlar.png) |
+
+<details>
+<summary>Masaüstünde dosyalar, siteler, bildirimler ve ayarlar</summary>
+
+| Dosyalar | Siteler |
+| --- | --- |
+| [![Ödev filtresiyle listelenen ders dosyaları](docs/gorseller/dosyalar.png)](docs/gorseller/dosyalar.png) | [![Bağlı siteler ve kontrol durumları](docs/gorseller/siteler.png)](docs/gorseller/siteler.png) |
+
+| Bildirimler | Ayarlar |
+| --- | --- |
+| [![Bildirim geçmişi ve gönderim durumu](docs/gorseller/bildirimler.png)](docs/gorseller/bildirimler.png) | [![Görünüm seçenekleri ve bildirim ayarları](docs/gorseller/ayarlar.png)](docs/gorseller/ayarlar.png) |
+
+</details>
+
+## Desteklenen kaynaklar
+
+UniTakip eklediğin adresi test eder. Herkese açık sitelerde duyuru arşivi veya RSS/Atom akışı arar. Bir sitenin oturumu kapanırsa Gmail’den yeniden giriş uyarısı gönderir ve diğer etkin siteleri izlemeye devam eder.
 
 | Kaynak | Takip edilenler | Giriş yenileme |
 | --- | --- | --- |
@@ -25,19 +57,7 @@ UniTakip; farklı okul sistemlerindeki yaklaşan teslimleri, açıklanan notlar�
 | **Öğreniyorum.net** | Ders etkinlikleri ve teslimler | Kullanıcı adı/şifre veya kayıtlı oturum |
 | **Bartın BTBS ve Fen Fakültesi** | Arşivdeki duyuruların başlığı, tarihi ve bağlantısı | Giriş gerekmez |
 | **Google Classroom** | Ödevler, duyurular ve Apps Script ile ders materyalleri | [Apps Script kurulumu](docs/google-classroom.md#otomatik-kurulum) · [Ortak Google bağlantısı pilotu](docs/google-classroom.md#ortak-google-bağlantısı) |
-| **ÜBYS** | Tanımlanan ders ve not sayfaları | ÜBYS kullanıcı adı ve şifresiyle panelden, e-Devlet için kurulum bilgisayarından veya Windows yardımcısıyla. [Yeniden giriş adımları](#yeniden-giris) |
-
-Bu sürüm, kendi derslerimi takip etmek için kullandığım UniTakip sisteminin herkese açık kopyasıdır. Kurulumda paneli kendi Cloudflare hesabında yayımlar, bildirimler için kendi Gmail hesabını bağlar ve izleyeceğin okul sitelerine kendi hesabınla giriş yaparsın.
-
-## Ekran görüntüleri
-
-Örnek verilerle çalışan panelin **Bugün** ekranı yaklaşan teslimleri ve yeniden giriş isteyen siteleri gösterir.
-
-![Bugün ekranında takip özeti ve yaklaşan teslimler](docs/gorseller/bugun.png)
-
-| Teslimler | Notlar |
-| --- | --- |
-| [![Teslim tarihlerine göre ödev listesi](docs/gorseller/teslimler.png)](docs/gorseller/teslimler.png) | [![Derslere göre sınav sonuçları](docs/gorseller/notlar.png)](docs/gorseller/notlar.png) |
+| **ÜBYS** | Tanımlanan dersler, sınav sonuçları ve erişilebilen ekler | ÜBYS kullanıcı adı ve şifresiyle panelden, e-Devlet için kurulum bilgisayarından veya Windows yardımcısıyla. [Yeniden giriş adımları](#yeniden-giris) |
 
 <a id="indirme"></a>
 
@@ -63,7 +83,7 @@ Paneli örnek ödev ve notlarla denemek için proje klasöründe çalıştır. D
 UNITAKIP_UI_DEMO=1 UNITAKIP_UI_DEMO_RICH=1 npm --prefix cloud/cloudflare/ui run dev
 ```
 
-[Demo panelini aç](http://127.0.0.1:5174), **Giriş kodu gönder** düğmesine bas ve `123456` kodunu gir. Kapatmak için terminalde **Ctrl+C** tuşlarına bas.
+[Demo panelini aç](http://127.0.0.1:5174), **Giriş kodu gönder** düğmesine bas ve `123456` kodunu gir. Bu kod yalnızca yerel demoda çalışır. Kapatmak için terminalde **Ctrl+C** tuşlarına bas.
 
 <a id="cloudflare-kurulumu"></a>
 
@@ -136,7 +156,7 @@ node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.w
 
 1. Kendi `workers.dev` adresini telefondan veya bilgisayardan aç. **Giriş kodu gönder** ile Gmail’e gelen kodu gir.
 2. **Siteler → Site ekle** bölümüne okul sitesinin HTTPS adresini yapıştır ve **Ekle**’ye bas. UniTakip bağlantıyı test eder. Kart, ödev, not ve duyuru gibi hangi verileri okuyabildiğini gösterir. Site giriş isterse [yeniden giriş adımlarını](#yeniden-giris) kullan. Classroom için [kurulum komutu](#classroom-kurulumu) siteyi de otomatik ekleyebilir.
-3. **Bugün → Şimdi kontrol et** ile ilk taramayı iste. **Siteler** bölümündeki kartta **Son başarılı kontrol** zamanını ve okunan içerikleri doğrula. İlk tarama bir başlangıç kaydı oluşturur. Bildirimler sonraki değişikliklerde gelir.
+3. **Bugün → Şimdi kontrol et** ile ilk taramayı iste. Telefonda üstteki yenileme simgesini kullan. **Siteler** bölümündeki kartta **Son başarılı kontrol** zamanını ve okunan içerikleri doğrula. İlk tarama bir başlangıç kaydı oluşturur. Bildirimler sonraki değişikliklerde gelir.
 
 `.env`, yerel `config/` dosyalarını ve `data/` klasörünü güvenli bir yerde yedekle.
 
