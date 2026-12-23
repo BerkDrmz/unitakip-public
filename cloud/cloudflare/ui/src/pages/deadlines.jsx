@@ -26,7 +26,7 @@ export function DeadlinesPage({ tasks, onOpen, now, initialQuery = "" }) {
     for (const task of tasks) {
       if (platform !== "all" && platform !== task.platform) continue;
       if (kind !== "all" && (kind === "assignment") !== (task.kind === "assignment")) continue;
-      const value = search([task.title, task.course, task.body, ...Object.values(task.fields || {})].join(" "));
+      const value = search([task.title, task.course, task.body, ...(task.links || []).map(link => link.title), ...(task.files || []).map(file => file.title), ...Object.values(task.fields || {})].join(" "));
       const hitCount = terms.filter(term => value.includes(term)).length;
       if (hitCount === terms.length) matches.push(task);
       else if (terms.length >= 2 && hitCount === terms.length - 1) close.push(task);

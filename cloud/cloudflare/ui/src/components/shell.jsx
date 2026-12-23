@@ -169,7 +169,7 @@ export function Shell({ route, navigate, data, active, working, onCheck, checkBu
       {/* Mobil alt sekme çubuğu: içerik altında pb-32 ile rezerve edilmiş alan, üstüne binmez */}
       <nav
         aria-label="Ana menü"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-rule bg-paper/90 px-2 pt-1 pb-safe backdrop-blur-xl lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-rule bg-paper/90 px-2 pt-1 pb-safe backdrop-blur-xl lg:hidden"
       >
         {MOBILE_ROUTES.map((r) => {
           const current = route === r.id;

@@ -1,4 +1,4 @@
-import { MonitorError, attachmentExtension, cleanURL, makeItem, publicSiteURL, text } from './core.js';
+import { MonitorError, announcementFileExtension, browserResourceURL, contentLinks, isPdfAttachment, makeItem, publicSiteURL, text } from './core.js';
 import { hash } from './hash.js';
 
 export const CLASSROOM_HOME = 'https://classroom.google.com/';
@@ -147,6 +147,8 @@ export function classroomItem(course, kind, scope, entry) {
   const body = String(entry.description || entry.text || '').slice(0, 12000);
   const date = String(entry.creationTime || '').slice(0, 10);
   const files = new Map();
+  const url = classroomLink(entry.alternateLink, course.alternateLink);
+  const links = new Map((contentLinks(body, url, true).links || []).map(link => [link.url, link]));
   for (const material of Array.isArray(entry.materials) ? entry.materials.slice(0, 20) : []) {
     const drive = material?.driveFile?.driveFile;
     const name = text(drive?.title || material?.link?.title).slice(0, 300);
@@ -154,21 +156,25 @@ export function classroomItem(course, kind, scope, entry) {
       const target = publicSiteURL(drive?.alternateLink || material?.link?.url);
       const googleFile = ['drive.google.com', 'docs.google.com'].includes(target.hostname);
       if (target.href.length > 2048 || (drive && !googleFile)) continue;
-      const fileType = attachmentExtension(name), pathType = attachmentExtension(target.pathname);
-      const extension = pathType === 'pdf' ? 'pdf' : fileType || pathType || (googleFile ? 'link' : '');
-      if (!extension) continue;
-      const url = cleanURL(target.href);
+      const extension = isPdfAttachment({ name, url: target.href }) ? 'pdf'
+        : announcementFileExtension(name) || announcementFileExtension(target.pathname) || (googleFile ? 'link' : '');
+      const url = browserResourceURL(target.href);
+      if (!url) continue;
+      if (!extension) {
+        links.set(url, { url, title: name || target.hostname });
+        continue;
+      }
+      links.delete(url);
       files.set(url, { url, name: name || (extension === 'pdf' ? 'PDF' : entry.title || 'Classroom eki'),
         extension, version: hash(url), browserOnly: true });
     } catch { /* unusable attachment URL */ }
   }
-  const url = classroomLink(entry.alternateLink, course.alternateLink);
   const title = entry.title || body.slice(0, 110) || (kind === 'material' ? 'Classroom materyali' : 'Classroom duyurusu');
   // Some instructors publish a worksheet as a material. Never infer a due date from its publication date.
   if (kind === 'material') {
     const task = /(?:^|[^\p{L}])(?:ödev(?:i|ler|leri)?|odev|homework|assignment|qu[iİı]z|kısa sınav)(?=$|[^\p{L}])/iu;
     if (task.test(title) || [...files.values()].some(file => task.test(file.name))) kind = 'assignment';
-    if (!files.size) files.set(url, { url, name: title, extension: 'link', version: hash(url), browserOnly: true });
+    if (!files.size && !links.size) files.set(url, { url, name: title, extension: 'link', version: hash(url), browserOnly: true });
   }
   return makeItem(scope, String(entry.id), kind, title, {
     course: course.name, body, url,
@@ -177,6 +183,7 @@ export function classroomItem(course, kind, scope, entry) {
       fields: { Konu: 'Classroom materyali' },
     } : {}),
     ...(files.size ? { files: [...files.values()] } : {}),
+    ...(links.size ? { links: [...links.values()] } : {}),
     ...(kind === 'assignment' ? { dueAt: classroomDue(entry) } : { fields: date ? { Tarih: date } : {} }),
   });
 }

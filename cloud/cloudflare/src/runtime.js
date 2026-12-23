@@ -1,7 +1,7 @@
 import { classroomSnapshot, isClassroomURL } from './classroom.js';
 import { brokerSnapshot } from './classroom-broker-client.js';
 import { PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
-import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, itemFingerprint, mergeSnapshot, queueNotice, flushQueue, digest, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL } from './core.js';
+import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, itemFingerprint, mergeSnapshot, queueNotice, flushQueue, digest, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL, cookieHeader, updateCookies, ubysFileControl, ubysFileDetails, isAnnouncementAttachment, isYandexAnnouncementFile, announcementFileExtension } from './core.js';
 import { courseCreditLookup } from './academic.js';
 import { SiteClient } from './http.js';
 import { moodleSnapshot, moodleCall } from './moodle.js';
@@ -102,10 +102,10 @@ function remember(state, name, client) {
   const record = state.platforms[name] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null };
   record.cookies = client.cookies; record.credentialRevision = client.revision;
 }
-async function snapshot(platform, client, now, previous) {
+async function snapshot(platform, client, now, previous, options) {
   const data = platform.type === 'classroom' ? await (platform.connection.broker ? brokerSnapshot : classroomSnapshot)(platform, client)
     : platform.type === 'moodle' ? await moodleSnapshot(platform, client, now)
-      : await webSnapshot(platform, client, null, previous?.formats, previous);
+      : await webSnapshot(platform, client, null, previous?.formats, previous, options);
   if (!data.complete.length) throw new MonitorError(data.errors[0]?.code || 'site', 'Hiçbir bölüm okunamadı.');
   return data;
 }
@@ -150,7 +150,7 @@ export async function baseline(config, store, options = {}) {
   for (const [name, platform] of Object.entries(active)) {
     const client = clientFor(platform, staged.platforms[name], deadline, { ...options, budget }), startedWith = budget.used;
     try {
-      const data = await snapshot(platform, client, now);
+      const data = await snapshot(platform, client, now, undefined, { readDetails: true });
       if (data.errors.length) throw new MonitorError('partial', 'Bu platformun başlangıcı eksik.');
       mergeSnapshot(staged, name, data, now, { downloadExisting: Boolean(platform.download_existing_files && platform.download_files) });
       successful++;
@@ -182,26 +182,105 @@ export async function baseline(config, store, options = {}) {
   return status(staged, store);
 }
 
+async function yandexPublicAttachment(url, fetcher, budget = null) {
+  if (!isYandexAnnouncementFile({ url, announcement: true })) throw new MonitorError('unsafe', 'Yandex Disk bağlantısı geçersiz.');
+  const options = { fetcher, budget, deadline: Date.now() + 55000 };
+  const api = new URL('https://cloud-api.yandex.net/v1/disk/public/resources');
+  api.searchParams.set('public_key', url);
+  api.searchParams.set('fields', 'type,name,size,mime_type,file');
+  const response = await new SiteClient({ base_url: api.origin }, options).request(api.href, { attempts: 1, timeoutMs: 12000 });
+  let data, target;
+  try {
+    data = JSON.parse(response.text);
+    target = new URL(data.file);
+  } catch { throw new MonitorError('site', 'Yandex Disk doğrudan dosya bilgisi vermedi.'); }
+  if (data.type !== 'file' || typeof data.name !== 'string' || !announcementFileExtension(data.name)) {
+    throw new MonitorError('site', 'Yandex Disk paylaşımı desteklenen bir dosya değil.');
+  }
+  if (!Number.isSafeInteger(data.size) || data.size <= 0 || data.size > 20 * 1024 * 1024) {
+    throw new MonitorError('size', 'Dosya 20 MB sınırını aşıyor.');
+  }
+  if (target.protocol !== 'https:' || target.port || target.username || target.password ||
+      !['downloader.disk.yandex.ru', 'downloader.dst.yandex.ru'].includes(target.hostname) || !target.pathname.startsWith('/disk/')) {
+    throw new MonitorError('unsafe', 'Yandex Disk dosya adresi doğrulanamadı.');
+  }
+  // Yandex's downloader may issue one signed redirect to its file storage.
+  // A fresh client never sends the school's session cookies to either host.
+  const download = async (url, init) => {
+    const response = await fetcher(url, init);
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    await response.body?.cancel().catch(() => {});
+    let storage;
+    try { storage = new URL(response.headers.get('location') || '', url); } catch { /* reject below */ }
+    if (!storage || storage.origin !== 'https://mds.storage.yandex.net' || storage.username || storage.password ||
+        !storage.pathname.startsWith('/rdisk/')) {
+      throw new MonitorError('unsafe', 'Yandex Disk depolama adresi doğrulanamadı.');
+    }
+    if (budget) {
+      if (budget.used >= budget.limit) throw new MonitorError('quota', 'Dosya sonraki kontrolde indirilecek.');
+      budget.used++;
+    }
+    const file = await fetcher(storage.href, init);
+    if (file.status >= 300 && file.status < 400) {
+      await file.body?.cancel().catch(() => {});
+      throw new MonitorError('unsafe', 'Yandex Disk beklenmeyen yönlendirme döndürdü.');
+    }
+    return file;
+  };
+  const file = await new SiteClient({ base_url: target.origin }, { ...options, fetcher: download })
+    .request(target.href, { binary: true, attempts: 1, timeoutMs: 16000 });
+  if (file.bytes.length !== data.size) throw new MonitorError('site', 'Yandex Disk dosyayı eksik gönderdi.');
+  return { bytes: file.bytes, name: data.name.slice(0, 180), type: file.headers.get('content-type') || String(data.mime_type || '') };
+}
+
+async function validateAnnouncementAttachment(bytes, type, name) {
+  const prefix = new TextDecoder().decode(bytes.subarray(0, 1024)).trimStart();
+  if (!prefix || /^<(?:!doctype|html|script|head|body)/i.test(prefix) || /text\/html|application\/json/i.test(type)) {
+    throw new MonitorError('site', 'Geçerli duyuru eki alınamadı.');
+  }
+  if (announcementFileExtension(name) !== 'pdf' && !/^application\/pdf\b/i.test(type)) return bytes;
+  const pdf = await pdfResponse(new Response(bytes, { headers: { 'Content-Type': type } }), name);
+  return new Uint8Array(await new Response(pdf.body).arrayBuffer());
+}
+
 async function files(state, sites, getClient, store, now, deadline, budget) {
   let count = 0;
   for (const job of Object.values(state.fileJobs)) {
     if (count >= 2 || Date.now() > deadline - 60000 || (budget && budget.used >= budget.limit)) break;
-    if (job.failed || job.nextAttempt > now) continue;
     const platform = sites[job.platform];
     if (!platform) continue;
+    const announcement = isAnnouncementAttachment(job.file), yandex = isYandexAnnouncementFile(job.file);
+    if (yandex && budget && budget.limit - budget.used < 3) continue;
+    // Retry jobs deferred before support for the provider's storage redirect was added.
+    if (yandex && job.yandexDownloadVersion !== 1) {
+      job.yandexDownloadVersion = 1;
+      job.nextAttempt = now;
+      job.attempts = 0;
+      delete job.failed;
+    }
+    if (job.failed || job.nextAttempt > now) continue;
+    if (!platform.download_files && !announcement) { delete state.fileJobs[job.key]; continue; }
     const record = state.platforms[job.platform];
-    if (record?.networkRetryAt || record?.error === 'auth' || record?.ubysAuthCheck || record?.readRetry?.kind === 'session') continue;
-    if (!platform.download_files) { delete state.fileJobs[job.key]; continue; }
+    if (!yandex && (record?.networkRetryAt || record?.error === 'auth' || record?.ubysAuthCheck || record?.readRetry?.kind === 'session')) continue;
+    const client = getClient(job.platform);
     count++;
     try {
       if (job.file.size > 20 * 1024 * 1024) throw new MonitorError('size', 'Dosya 20 MB sınırını aşıyor.');
-      const url = platform.type === 'moodle' ? withQuery(fetchableURL(job.file.url), { token: platform.token }) : job.file.url;
-      const response = await getClient(job.platform).request(url, { binary: true });
-      if (/text\/html|application\/json/i.test(response.headers.get('content-type') || '')) throw new MonitorError('file', 'Dosya yerine giriş sayfası geldi.');
-      const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', response.bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
+      let bytes, type, name = job.file.name;
+      if (yandex) {
+        ({ bytes, type, name } = await yandexPublicAttachment(job.file.url, client.fetcher, budget));
+      } else {
+        const url = platform.type === 'moodle' ? withQuery(fetchableURL(job.file.url), { token: platform.token }) : job.file.url;
+        const response = await client.request(url, { binary: true });
+        type = response.headers.get('content-type') || '';
+        bytes = response.bytes;
+        if (/text\/html|application\/json/i.test(type)) throw new MonitorError('file', 'Dosya yerine giriş sayfası geldi.');
+      }
+      if (announcement) bytes = await validateAnnouncementAttachment(bytes, type, name);
+      const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
       const existing = Object.values(state.archive).some((entry) => entry.sha === sha);
-      if (!existing) await store.archive(sha, response.bytes);
-      state.archive[job.key] = { sha, name: job.file.name, size: response.bytes.length };
+      if (!existing) await store.archive(sha, bytes);
+      state.archive[job.key] = { sha, name, size: bytes.length, ...(announcement ? { type } : {}) };
       delete state.fileJobs[job.key];
       if (!job.baseline && !Object.values(state.pending).some((change) => change.platform === job.platform && change.item.id === job.item.id)) {
         const id = `${job.platform}/${++state.sequence}`;
@@ -213,7 +292,7 @@ async function files(state, sites, getClient, store, now, deadline, budget) {
       job.attempts++; job.nextAttempt = now + 3600000;
       if (job.attempts >= 3 || ['size', 'storage'].includes(error.code)) {
         job.failed = true;
-        queueNotice(state, `file/${job.key}`, job.platform, 'Dosya arşivlenemedi', 'Dosya sınırı, depolama kotası veya indirme sorunu var. Bildirimdeki özgün site bağlantısını kullanabilirsin.', now);
+        if (!announcement) queueNotice(state, `file/${job.key}`, job.platform, 'Dosya arşivlenemedi', 'Dosya sınırı, depolama kotası veya indirme sorunu var. Bildirimdeki özgün site bağlantısını kullanabilirsin.', now);
       }
     }
   }
@@ -454,7 +533,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     try {
       if (read) {
         const previous = state.platforms[name];
-        const data = await snapshot(platform, client, now, previous);
+        const data = await snapshot(platform, client, now, previous, { readDetails: true });
         const retryAt = sectionRetryAt(previous, data, now);
         const structureRetry = data.errors.some(e => ['site', 'partial'].includes(e.code)) &&
           data.errors.every(e => ['site', 'partial', 'network'].includes(e.code)) &&
@@ -635,28 +714,227 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   return { ...status(state, store), manualPending, fastPending, retryAt };
 }
 
-/**
- * Paneldeki "indir": takip edilen bir Moodle dosyasını bulutun kendi anahtarıyla getirir; kullanıcının siteye
- * girmesi gerekmez. Yalnızca kayıtlı dosya kimliği kabul edilir; adres sitenin kendi alan adına sabittir ve
- * anahtar yanıtta ya da yönlendirmede asla dışarı çıkmaz.
- */
-export async function fileDownload(config, state, id, fetcher = (...args) => fetch(...args)) {
+async function fileResponse(fetcher, target, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 18000);
+  try { return await fetcher(target, { ...options, redirect: 'manual', signal: controller.signal }); }
+  catch { throw new MonitorError('network', 'Site dosya isteğine yanıt vermedi.'); }
+  finally { clearTimeout(timer); }
+}
+
+function cleanPdfBody(reader, chunks) {
+  const limit = 64 * 1024;
+  let tail = new Uint8Array();
+  return new ReadableStream({
+    async pull(controller) {
+      for (;;) {
+        const chunk = chunks.length ? chunks.shift() : (await reader.read()).value;
+        if (!chunk) break;
+        const excess = Math.max(0, tail.length + chunk.length - limit);
+        const fromTail = Math.min(tail.length, excess), fromChunk = excess - fromTail;
+        if (fromTail) controller.enqueue(tail.subarray(0, fromTail));
+        if (fromChunk) controller.enqueue(chunk.subarray(0, fromChunk));
+        const keptTail = tail.subarray(fromTail), keptChunk = chunk.subarray(fromChunk);
+        tail = new Uint8Array(keptTail.length + keptChunk.length);
+        tail.set(keptTail);
+        tail.set(keptChunk, keptTail.length);
+        if (excess) return;
+      }
+      // Map each byte to one character so the end-of-document offset also indexes the original bytes.
+      let end = '';
+      for (let offset = 0; offset < tail.length; offset += 8192) {
+        end += String.fromCharCode(...tail.subarray(offset, offset + 8192));
+      }
+      const marker = [...end.matchAll(/(?:^|[\r\n])startxref[\t \r\n]+\d+[\t \r\n]+%%EOF[\t ]*(?:\r\n|\n|\r)?/g)].at(-1);
+      const boundary = marker ? marker.index + marker[0].length : end.length;
+      const html = /^\s*<(?:!doctype\s+html\b|!--|html\b|head\b|body\b|script\b|br\b|div\b)/i.test(end.slice(boundary));
+      if (tail.length) controller.enqueue(html ? tail.subarray(0, boundary) : tail);
+      controller.close();
+    },
+    cancel: reason => reader.cancel(reason),
+  });
+}
+
+async function officeResponse(response, name) {
+  if (!response.body || /html|json/i.test(response.headers.get('content-type') || '')) {
+    await response.body?.cancel().catch(() => {});
+    throw new MonitorError('site', 'Kaynak site dosya yerine bir sayfa döndürdü.');
+  }
+  // Modern Office files use ZIP, legacy Office files use the compound binary format.
+  const expected = /x$/i.test(name) ? [80, 75, 3, 4] : [208, 207, 17, 224, 161, 177, 26, 225];
+  const reader = response.body.getReader(), chunks = [];
+  let offset = 0;
+  try {
+    while (offset < expected.length) {
+      const { done, value } = await reader.read();
+      if (done || !value.subarray(0, expected.length - offset).every((byte, i) => byte === expected[offset + i])) {
+        throw new MonitorError('site', 'Geçerli bir Office dosyası alınamadı.');
+      }
+      offset += value.length;
+      chunks.push(value);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  }
+  return { name, type: 'application/octet-stream', body: new ReadableStream({
+    async pull(controller) {
+      if (chunks.length) return controller.enqueue(chunks.shift());
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel: reason => reader.cancel(reason),
+  }) };
+}
+
+async function pdfResponse(response, name) {
+  const type = response.headers.get('content-type') || '';
+  if (!response.body || /html|json/i.test(type)) {
+    await response.body?.cancel().catch(() => {});
+    throw new MonitorError('site', 'Kaynak site dosya yerine bir sayfa döndürdü.');
+  }
+  const reader = response.body.getReader(), chunks = [], prefix = new Uint8Array(1024);
+  let size = 0;
+  try {
+    while (size < prefix.length) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      const part = value.subarray(0, prefix.length - size);
+      prefix.set(part, size);
+      size += part.length;
+      if (/^\s*%PDF-/.test(new TextDecoder().decode(prefix.subarray(0, size)))) break;
+    }
+    if (!/^\s*%PDF-/.test(new TextDecoder().decode(prefix.subarray(0, size)))) {
+      throw new MonitorError('site', 'Kaynak site geçerli bir PDF döndürmedi.');
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  }
+  return {
+    body: cleanPdfBody(reader, chunks),
+    type: 'application/pdf', name: `${name.replace(/\.pdf$/i, '').slice(0, 176)}.pdf`,
+  };
+}
+
+/** ÜBYS: dosya düğmesini yetkili öğrencinin açık ders sayfasında doğrula. */
+async function downloadUbysFile(platform, record, item, fetcher) {
+  const origin = new URL(platform.base_url).origin;
+  const url = safeURL(item.url, origin);
+  const client = clientFor(platform, record, Date.now() + 55000, { fetcher, minIntervalMs: 1000, budget: { used: 0, limit: 8 } });
+  if (!client.cookies.length) throw new MonitorError('auth', 'ÜBYS oturumu gerekli.');
+  const get = target => client.recoverPage(async () => {
+    const page = await client.request(target);
+    assertLoggedIn(page.text, platform);
+    return page.text;
+  });
+  const details = ubysFileDetails(await get(url), item);
+  const tab = withQuery(`${origin}/AIS/Student/Class/GetClassDetailPartial`, {
+    ClassId: details.classId, ClassDetailPartial: 2, ...(details.userId ? { UserId: details.userId } : {}),
+  });
+  const control = ubysFileControl(await get(tab), details.archiveId);
+  const post = async (path, body, headers = {}) => {
+    const target = origin + path;
+    const response = await fileResponse(fetcher, target, {
+      method: 'POST', body,
+      headers: { Origin: origin, Referer: url, Cookie: cookieHeader(client.cookies, target),
+        'User-Agent': platform.user_agent || 'UniTakip/0.1 (personal read-only monitor)', ...headers },
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      const code = [401, 403].includes(response.status) ? 'auth' : response.status === 404 ? 'not_found' : 'site';
+      throw new MonitorError(code, 'ÜBYS dosya isteğini tamamlayamadı.');
+    }
+    return response;
+  };
+
+  const form = new FormData();
+  form.set('file', control.file);
+  const response = await post('/AIS/Common/File/DownloadClassContentFile', form);
+  const file = item.material.extension === 'pdf' ? await pdfResponse(response, details.name) : await officeResponse(response, details.name);
+  try {
+    // ÜBYS records this action only when the normal download control has its log handler.
+    if (control.logId) {
+      const log = await post('/AIS/Student/Class/SaveClassSyllabusContentDownloadLog', JSON.stringify({ classContentFileId: control.logId }),
+        { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' });
+      await log.body?.cancel().catch(() => {});
+    }
+  } catch (error) {
+    await file.body.cancel().catch(() => {});
+    throw error;
+  }
+  return file;
+}
+
+async function downloadLinkedFile(platform, record, source, fetcher) {
+  const moodle = platform.type === 'moodle';
+  const base = publicSiteURL(platform.base_url);
+  let target = new URL(fetchableURL(source.url), base);
+  if (target.origin !== base.origin || target.username || target.password) throw new MonitorError('unsafe', 'Dosya adresi siteye ait değil.');
+  if (moodle) target.searchParams.set('token', platform.token);
+  let cookies = moodle ? [] : clientFor(platform, record).cookies;
+  for (let redirects = 0; redirects <= 4; redirects++) {
+    const request = () => fileResponse(fetcher, target.href, {
+      headers: {
+        'User-Agent': platform.user_agent || 'UniTakip/0.1 (personal read-only monitor)',
+        Accept: source.pdf ? 'application/pdf, application/octet-stream, */*' : '*/*',
+        ...(cookies.length ? { Cookie: cookieHeader(cookies, target.href) } : {}),
+      },
+    });
+    const response = await request().catch(async (error) => {
+      if (error.code !== 'network') throw error;
+      await new Promise(resolve => setTimeout(resolve, 400));
+      return request();
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get('location');
+      await response.body?.cancel().catch(() => {});
+      let next;
+      try { if (location) next = new URL(location, target); } catch { /* report site error below */ }
+      if (!next || next.origin !== base.origin || next.username || next.password || redirects === 4) break;
+      if (/(?:^|\/)(?:login|signin|sso)(?:[./]|$)/i.test(next.pathname)) throw new MonitorError('auth', 'Kaynak site yeniden giriş istiyor.');
+      cookies = updateCookies(cookies, { 'set-cookie': response.headers.getSetCookie() }, target.href, Date.now());
+      target = next;
+      continue;
+    }
+    const type = response.headers.get('content-type') || '';
+    if (response.status !== 200 || /text\/html|application\/json/i.test(type)) {
+      await response.body?.cancel().catch(() => {});
+      const code = [401, 403].includes(response.status) || moodle && /json/i.test(type) ? 'auth' : response.status === 404 || response.status === 410 ? 'not_found' : 'site';
+      throw new MonitorError(code, 'Kaynak siteden dosya alınamadı.');
+    }
+    if (source.pdf) return pdfResponse(response, source.name);
+    return { body: response.body, type, length: response.headers.get('content-length'), name: source.name };
+  }
+  throw new MonitorError('site', 'Dosya yönlendirmesi tamamlanamadı.');
+}
+
+export async function fileDownload(config, state, id, fetcher = (...args) => fetch(...args), store = null) {
   ensureSites(state, config);
   const source = fileSource(state, String(id || '').slice(0, 600));
   if (!source) throw new MonitorError('not_found', 'Dosya bulunamadı.');
+  if (source.archived && store) {
+    let bytes;
+    try { bytes = await store.read(`file/${source.archived.sha}`); } catch { /* Fall back to the source if the archive is unavailable. */ }
+    if (bytes) return { body: bytes, length: String(bytes.length), name: source.archived.name || source.name,
+      type: source.pdf ? 'application/pdf' : source.archived.type || 'application/octet-stream' };
+  }
+  if (source.yandex) {
+    const { bytes, name, type } = await yandexPublicAttachment(source.url, fetcher);
+    const body = await validateAnnouncementAttachment(bytes, type, name);
+    return { body, type, name, length: String(body.length) };
+  }
   const site = state.sites.find((entry) => entry.id === source.site);
   const platform = effectiveSites({ ...state, sites: [{ ...site, paused: false }] }, config).active[source.site];
-  if (!platform || platform.type !== 'moodle' || !platform.token) throw new MonitorError('auth', 'Bu dosya için bulut bağlantısı yok.');
-  const target = withQuery(safeURL(fetchableURL(source.url), platform.base_url), { token: platform.token });
-  let response;
-  try { response = await fetcher(target, { redirect: 'manual', headers: { 'User-Agent': platform.user_agent || 'UniTakip/0.1 (personal read-only monitor)', Accept: '*/*' } }); }
-  catch { throw new MonitorError('network', 'Siteye ulaşılamadı.'); }
-  const type = response.headers.get('content-type') || '';
-  if (response.status !== 200 || /text\/html|application\/json/i.test(type)) {
-    await response.body?.cancel().catch(() => {});
-    throw new MonitorError([401, 403].includes(response.status) || /json/i.test(type) ? 'auth' : response.status === 404 ? 'not_found' : 'site', 'Dosya alınamadı.');
+  if (source.ubysFile && platform?.type === 'webpages') {
+    return downloadUbysFile(platform, state.platforms[source.site], source.ubysFile, fetcher);
   }
-  return { body: response.body, type, length: response.headers.get('content-length'), name: source.name };
+  if (!(platform?.type === 'webpages' && (source.pdf || source.attachment) || platform?.type === 'moodle' && platform.token)) {
+    throw new MonitorError('auth', 'Bu dosya için bulut bağlantısı yok.');
+  }
+  return downloadLinkedFile(platform, state.platforms[source.site], source, fetcher);
 }
 
 const TEST_KINDS = { announcement: 'announcements', forum_post: 'announcements', file: 'files', material: 'files', assignment: 'assignments', quiz: 'exams', event: 'exams', grade: 'grades', page: 'pageChanges', table_row: 'pageChanges', module: 'files', section: 'pageChanges', course: 'pageChanges' };

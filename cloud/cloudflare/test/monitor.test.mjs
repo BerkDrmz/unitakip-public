@@ -424,6 +424,7 @@ test('external Moodle URL resources remain modules, not downloadable files', asy
   assert.equal(result.errors.length, 0);
   assert.ok(result.items.some((i) => i.kind === 'module' && i.title === 'External link'));
   assert.ok(!result.items.some((i) => i.kind === 'file'));
+  assert.equal(result.items.find(i => i.kind === 'module').links[0].url, 'https://forms.gle/example');
 });
 
 test('baseline isolates expired platform, then recovery is silent and later failure preserves records', async t => {

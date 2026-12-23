@@ -1,4 +1,4 @@
-import { Bell, CalendarClock, FolderOpen, Globe, GraduationCap, Settings2, Sun } from "lucide-react";
+import { Bell, Megaphone, CalendarClock, FolderOpen, Globe, GraduationCap, Settings2, Sun } from "lucide-react";
 
 /*
   Site kaydı panel verisinden (data.sites) beslenir; site sayısı ve adları kuruluma göre değişir.
@@ -45,13 +45,14 @@ export const platformOptions = () => [["all", "Tümü"], ...siteList().map((site
 export const ROUTES = [
   { id: "bugun", label: "Bugün", icon: Sun, title: "Bugün" },
   { id: "teslimler", label: "Teslimler", icon: CalendarClock, title: "Ödevler ve sınavlar" },
+  { id: "duyurular", label: "Duyurular", icon: Megaphone, title: "Duyurular" },
   { id: "notlar", label: "Notlar", icon: GraduationCap, title: "Notlar" },
   { id: "dosyalar", label: "Dosyalar", icon: FolderOpen, title: "Ders dosyaları" },
   { id: "siteler", label: "Siteler", icon: Globe, title: "Takip edilen siteler" },
   { id: "bildirimler", label: "Bildirimler", icon: Bell, title: "Bildirimler" },
   { id: "ayarlar", label: "Ayarlar", icon: Settings2, title: "Ayarlar" },
 ];
-// Mobil alt çubukta 5 sekme; bildirimler üst çubuktaki zilden, siteler Ayarlar ve Bugün sayfasından açılır
+// Mobil alt çubukta 6 sekme; bildirimler üst çubuktaki zilden, siteler Ayarlar ve Bugün sayfasından açılır
 export const MOBILE_ROUTES = ROUTES.filter((r) => !["bildirimler", "siteler"].includes(r.id));
 
 export const FEATURE_KEYS = ["announcements", "files", "assignments", "exams", "grades"];

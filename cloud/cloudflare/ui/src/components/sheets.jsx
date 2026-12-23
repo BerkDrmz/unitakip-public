@@ -1,3 +1,5 @@
+import { LinkedText } from "./linked-text.jsx";
+import { AnnouncementLinks, singleResource } from "./announcement-links.jsx";
 import { useState } from "react";
 import { ArrowUpRight, CalendarClock, Mail } from "lucide-react";
 import { Button, Chip, PlatformDot, Sheet, buttonVariants } from "./ui/primitives.jsx";
@@ -10,14 +12,18 @@ import { cn } from "../lib/utils.js";
 export function TaskSheet({ task, onClose, now = Date.now() }) {
   const u = urgency(task.dueAt, now);
   const isGrade = task.kind === "grade";
+  const resource = singleResource(task);
+  const hasResources = Boolean(task.files?.length || task.links?.length);
+  const primary = resource?.download || resource?.url || (!hasResources && task.url);
   const fields = Object.entries(task.fields || {}).filter(([, v]) => clean(v).trim());
   const feedback = isGrade && fields.find(([key, value]) =>
     /^geri\s*bildirim$/i.test(key) && !/^[-–—]+$/.test(clean(value).trim()),
   );
-  const gridFields = fields.filter(field => field !== feedback);
+  const attachmentNames = task.files?.map(file => file.title).join(", ");
+  const gridFields = fields.filter(field => field !== feedback && !(field[0] === "Ekler" && field[1] === attachmentNames));
   return (
     <Sheet
-      title={<span className="wrap-anywhere">{clean(task.title)}</span>}
+      title={<span className="wrap-anywhere"><LinkedText text={clean(task.title)} files={task.files} /></span>}
       onClose={onClose}
       eyebrow={
         <div className="flex flex-wrap items-center gap-2">
@@ -34,9 +40,9 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
           <Button variant="ghost" onClick={onClose}>
             Kapat
           </Button>
-          {task.url && (
-            <a href={task.url} target="_blank" rel="noreferrer" className={buttonVariants()}>
-              Platformda aç <ArrowUpRight className="size-4" />
+          {primary && (
+            <a href={primary} {...(!resource?.download && { target: "_blank", rel: "noreferrer" })} className={buttonVariants()}>
+              {resource?.matchedByName ? "Arşivden indir" : resource?.download ? "Eki indir" : resource ? "Bağlantıyı aç" : "Platformda aç"} <ArrowUpRight className="size-4" />
             </a>
           )}
         </>
@@ -57,6 +63,19 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
           </div>
         </div>
       )}
+      {hasResources && (
+        <section className="mb-5">
+          <h3 className="text-xs font-medium text-ink-2">
+            {resource?.matchedByName ? "Bu dersin arşivinde aynı adlı dosya" : "Ekler ve bağlantılar"}
+          </h3>
+          <AnnouncementLinks files={task.files} links={task.links} />
+          {task.url && task.url !== resource?.url && (
+            <a href={task.url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-1.5 px-2 text-xs text-ink-2 hover:underline">
+              {platformLabel(task.platform)} sitesinde aç <ArrowUpRight className="size-3.5" />
+            </a>
+          )}
+        </section>
+      )}
       {gridFields.length > 0 && (
         <dl className={cn("mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule", !isGrade && "sm:grid-cols-3")}>
           {gridFields.slice(0, 18).map(([k, v]) => {
@@ -67,7 +86,7 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
               <div key={k} className={cn("min-w-0 bg-card px-4 py-3", isGrade && "last:odd:col-span-2")}>
                 <dt className={cn("text-xs text-ink-3", isGrade ? "wrap-anywhere" : "truncate")}>{clean(label)}</dt>
                 <dd className={cn("mt-0.5 font-display text-[0.9375rem] font-semibold tabular", isGrade ? "wrap-anywhere" : "break-words")} title={value}>
-                  {value}
+                  <LinkedText text={value} files={task.files} />
                 </dd>
               </div>
             );
@@ -77,13 +96,13 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
       {feedback && (
         <div className="mb-5 rounded-2xl bg-wash/60 px-4 py-3">
           <h3 className="text-xs font-medium text-ink-2">Geri bildirim</h3>
-          <p className="mt-1 text-sm leading-relaxed wrap-anywhere whitespace-pre-line">{clean(feedback[1])}</p>
+          <p className="mt-1 text-sm leading-relaxed wrap-anywhere whitespace-pre-line"><LinkedText text={clean(feedback[1])} /></p>
         </div>
       )}
       {task.body ? (
-        <p className="max-h-72 overflow-y-auto text-[0.9375rem] leading-relaxed wrap-anywhere whitespace-pre-line text-ink-2">{clean(task.body)}</p>
+        <p className="max-h-72 overflow-y-auto text-[0.9375rem] leading-relaxed wrap-anywhere whitespace-pre-line text-ink-2"><LinkedText text={clean(task.body)} files={task.files} /></p>
       ) : (
-        !fields.length && <p className="text-sm text-ink-3">Ek açıklama yok. Ayrıntılar kaynak platformda.</p>
+        !fields.length && !hasResources && <p className="text-sm text-ink-3">Ek açıklama yok. Ayrıntılar kaynak platformda.</p>
       )}
       <p className="mt-5 text-xs leading-relaxed text-ink-3">
         {isGrade ? "Notlar kaynak platformda son okunan kaydı gösterir." : "Teslim ve katılım durumunu kaynak platformdan doğrula."}

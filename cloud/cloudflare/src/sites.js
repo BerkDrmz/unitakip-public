@@ -36,9 +36,9 @@ export const PRESETS = {
       'https://ogreniyorum.net/mooc/index.php?do=derskayitol',
       { id: 'odevler', url: 'https://ogreniyorum.net/mooc/index.php?do=odevler', kind: 'assignment', content_selector: '.content' },
       { id: 'bildirimler', url: 'https://ogreniyorum.net/mooc/index.php?do=bildirimler&durum=all', kind: 'announcement', content_selector: '.content',
-        track_text: false, track_links: false, ignore_columns: ['Durum', 'Islem'], key_columns: [0, 1, 2] },
+        track_text: false, ignore_columns: ['Durum', 'Islem'], key_columns: [0, 1, 2] },
       { id: 'platform-duyurusu', url: 'https://ogreniyorum.net/mooc/index.php?do=anasayfa', kind: 'announcement', title: 'Öğreniyorum.net duyurusu',
-        content_selector: '.announcement-card', track_tables: false, track_links: false },
+        content_selector: '.announcement-card', track_tables: false },
       { id: 'sinav-takvimi', url: 'https://ogreniyorum.net/mooc/index.php?do=kacgunkaldi', kind: 'event' },
     ],
     logged_out_markers: ['name="sifre"'],
@@ -256,6 +256,16 @@ export function effectiveSites(state, config) {
         if (credentials.cookies.some((cookie) => String(cookie.domain || '').replace(/^\./, '') !== host)) throw new MonitorError('config', 'İlgisiz site çerezi engellendi.');
       }
       const pages = site.type === 'webpages' ? pageList('webpages', site.base_url, site.pages, MAX_SITE_PAGES) : [];
+      // Older built-in Öğreniyorum views disabled all links to exclude read/action buttons.
+      // Only upgrade the original selectors with their action column still excluded.
+      if (site.preset === 'bartin-ogreniyorum' && site.features?.files !== false) {
+        for (const page of pages) {
+          const preset = PRESETS[site.preset].pages.find(p => p.id === page.id && p.url === page.url);
+          if (preset?.kind !== 'announcement' || page.kind !== preset.kind || preset.content_selector !== page.content_selector) continue;
+          if (preset.ignore_columns?.some(column => !page.ignore_columns?.includes(column))) continue;
+          if (page.track_links === false) page.track_links = true;
+        }
+      }
       if (site.type === 'webpages' && !pages.length) throw new MonitorError('config', 'İzlenecek sayfa yok; yerel keşifle sayfa belirlenmeli.');
       active[site.id] = {
         ...Object.fromEntries(DEFINITION_KEYS.filter((key) => site[key] !== undefined).map((key) => [key, site[key]])),

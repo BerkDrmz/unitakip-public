@@ -1,3 +1,4 @@
+import { AnnouncementLinks, AnnouncementTitle } from "../components/announcement-links.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -258,6 +259,7 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
   const classroom = site.type === "classroom";
   const problem = Boolean(code) || wantedMissing.length > 0;
   const [showAdapt, setShowAdapt] = useState(false);
+  const announcements = (site.announcements || []).filter(item => !item.assignment);
   const adaptable = !classroom && (problem || showAdapt);
 
   return (
@@ -373,14 +375,18 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
         </div>
       )}
 
-      {site.announcements?.length > 0 && (
+      {announcements.length > 0 && (
         <details className="mt-4 rounded-2xl border border-rule px-4 py-3">
-          <summary className="cursor-pointer text-sm font-semibold">Duyurular ({site.announcements.length})</summary>
+          <summary className="cursor-pointer text-sm font-semibold">Duyurular ({announcements.length})</summary>
           <ul className="mt-2 divide-y divide-rule/60">
-            {site.announcements.map(({ id, title, date, url }) => (
-              <li key={id} className="flex items-baseline justify-between gap-4 py-2 text-sm">
-                {url ? <a className="min-w-0 break-words underline-offset-4 hover:underline" target="_blank" rel="noreferrer" href={url}>{clean(title)}</a> : <span>{clean(title)}</span>}
-                {date && <span className="shrink-0 text-xs text-ink-3">{date}</span>}
+            {announcements.map(({ id, title, date, url, course, files = [], links = [] }) => (
+              <li key={id} className="py-2 text-sm">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 break-words"><AnnouncementTitle title={title} url={url} files={files} links={links} /></span>
+                  {date && <span className="shrink-0 text-xs text-ink-3">{date}</span>}
+                </div>
+                {course && <p className="mt-0.5 text-xs wrap-anywhere text-ink-3">{clean(course)}</p>}
+                <AnnouncementLinks url={url} files={files} links={links} />
               </li>
             ))}
           </ul>

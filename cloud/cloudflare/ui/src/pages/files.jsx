@@ -41,12 +41,11 @@ function CourseGroup({ course, items, now }) {
         {visible.map((m) => {
           const fresh = m.publishedAt && now - m.publishedAt < 7 * 86400000;
           return (
-            <motion.li layout="position" key={m.id}>
+            <motion.li layout="position" key={m.id} className="flex items-center gap-2">
               <a
-                // Doğrudan inen dosyalar (Moodle) bulut üzerinden gelir; diğerleri kaynak sitede açılır.
                 href={m.download || m.url}
-                {...(m.download ? { download: clean(m.title) } : { target: "_blank", rel: "noreferrer" })}
-                className="group flex items-center gap-2.5 rounded-2xl px-1 py-3 transition-colors hover:bg-wash/70 sm:gap-4 sm:px-3"
+                {...(!m.download && { target: "_blank", rel: "noreferrer" })}
+                className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl px-1 py-3 transition-colors hover:bg-wash/70 sm:gap-4 sm:px-3"
               >
                 <FileTile ext={m.extension} />
                 <span className="min-w-0 flex-1">
@@ -57,8 +56,7 @@ function CourseGroup({ course, items, now }) {
                     {platformLabel(m.platform)}
                     {fileSize(m.size) && <span>· {fileSize(m.size)}</span>}
                     {m.assignmentTitle ? <Chip tone="calm">Ödev</Chip> : fresh && <Chip tone="accent">Yeni</Chip>}
-                    {m.opensSource && <span className="hidden sm:inline">· platformda açılır</span>}
-                    {m.download && <span className="hidden sm:inline">· doğrudan iner</span>}
+                    {!m.download && m.extension === "pdf" && <span className="hidden sm:inline">· kaynakta açılır</span>}
                   </span>
                 </span>
                 {m.download ? (
@@ -70,6 +68,13 @@ function CourseGroup({ course, items, now }) {
                   />
                 )}
               </a>
+              {m.download && m.sourceUrl && (m.opensSource || m.extension === "pdf") && (
+                <a href={m.sourceUrl} target="_blank" rel="noreferrer"
+                  aria-label={`${clean(m.title)} · ${platformLabel(m.platform)} sitesinde aç`} title="Kaynakta aç"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl text-ink-3 hover:bg-wash hover:text-ink">
+                  <ArrowUpRight className="size-4" aria-hidden />
+                </a>
+              )}
             </motion.li>
           );
         })}

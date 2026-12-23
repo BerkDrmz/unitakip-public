@@ -1,3 +1,4 @@
+import { AnnouncementsPage } from "./pages/announcements.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Check, CloudOff, Info, X } from "lucide-react";
@@ -231,6 +232,7 @@ function Dashboard({ data, refresh, onLogout }) {
               navigate={navigate}
             />
           )}
+          {route === "duyurular" && <AnnouncementsPage sites={data.sites || []} />}
           {route === "teslimler" && <DeadlinesPage key={routeParam} initialQuery={routeParam} tasks={tasks} onOpen={setTask} now={now} />}
           {route === "notlar" && <GradesPage {...common} />}
           {route === "dosyalar" && <FilesPage {...common} />}

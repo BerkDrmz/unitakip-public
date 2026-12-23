@@ -1,4 +1,4 @@
-import { MonitorError, cleanURL, htmlText, makeItem, safeURL } from './core.js';
+import { MonitorError, cleanURL, htmlText, makeItem, publicSiteURL, browserResourceURL, contentLinks } from './core.js';
 import { hash } from './hash.js';
 
 export const READ_ONLY = new Set([
@@ -106,10 +106,38 @@ function snapshotReader(client, available) {
 }
 
 const timestamp = (seconds) => seconds ? Number(seconds) * 1000 : null;
-const fileList = (files, root) => (files || []).filter((file) => file.fileurl && file.filename && (!file.type || file.type === 'file')).map((file) => ({
-  url: cleanURL(safeURL(file.fileurl, root)), name: file.filename, size: Number(file.filesize || 0),
-  version: hash([file.filename, file.filesize || 0, file.timemodified || 0]),
-}));
+function fileList(files, root) {
+  const origin = new URL(root).origin;
+  const result = [];
+  for (const file of files || []) {
+    if (!file?.fileurl || !file.filename || (file.type && file.type !== 'file')) continue;
+    try {
+      const target = publicSiteURL(new URL(file.fileurl, root));
+      const browserOnly = target.origin !== origin;
+      const url = browserResourceURL(target.href);
+      if (!url) continue;
+      result.push({
+        url, name: file.filename, size: Number(file.filesize || 0),
+        version: hash([file.filename, file.filesize || 0, file.timemodified || 0]),
+        ...(browserOnly ? { browserOnly: true } : {}),
+      });
+    } catch { /* invalid or unsupported file URL */ }
+  }
+  return result;
+}
+
+function moduleLinks(module, root) {
+  const links = new Map();
+  for (const file of Array.isArray(module.contents) ? module.contents : []) {
+    if (file?.type !== 'url') continue;
+    const url = browserResourceURL(file.fileurl, root);
+    if (url) links.set(url, { url, title: module.name || file.filename });
+  }
+  for (const link of contentLinks(module.description, module.url || root).links || []) {
+    if (!links.has(link.url)) links.set(link.url, link);
+  }
+  return links.size ? { links: [...links.values()].slice(0, 20) } : {};
+}
 
 export async function moodleSnapshot(platform, client, now) {
   const items = [], complete = [], errors = [];
@@ -163,6 +191,7 @@ export async function moodleSnapshot(platform, client, now) {
       for (const module of content.modules || []) {
         if (module.uservisible === false || module.visible === 0) continue;
         if (module.modname !== 'assign' && module.modname !== 'quiz') add(`module/${module.id}`, 'module', module.name, {
+          ...(features.files !== false ? moduleLinks(module, platform.base_url) : {}),
           course: course.fullname, body: htmlText(module.description), url: cleanURL(module.url || `${platform.base_url}/course/view.php?id=${course.id}`),
         });
         if (features.files !== false) for (const file of fileList(module.contents, platform.base_url)) add(`file/${module.id}/${hash(file.url)}`, 'file', file.name, {
@@ -177,7 +206,7 @@ export async function moodleSnapshot(platform, client, now) {
     for (const course of data.courses) {
       if (!Array.isArray(course.assignments)) throw new MonitorError('site', 'Ödev listesi eksik; eski kapsam korundu.');
       for (const assignment of course.assignments) add(assignment.id, 'assignment', assignment.name, {
-        course: names[course.id], body: htmlText(assignment.intro), dueAt: timestamp(assignment.duedate),
+        course: names[course.id], body: htmlText(assignment.intro), ...contentLinks(assignment.intro, `${platform.base_url}/mod/assign/view.php?id=${assignment.cmid}`), dueAt: timestamp(assignment.duedate),
         url: `${platform.base_url}/mod/assign/view.php?id=${assignment.cmid}`, files: fileList(assignment.introattachments, platform.base_url),
       });
     }
@@ -185,12 +214,12 @@ export async function moodleSnapshot(platform, client, now) {
   if (ids.length && features.quizzes !== false && can('mod_quiz_get_quizzes_by_courses')) await section('quizzes', async (add) => {
     const data = await read('mod_quiz_get_quizzes_by_courses', { courseids: ids });
     if (!Array.isArray(data.quizzes)) throw new MonitorError('site', 'Quiz bölümü beklenen yapıda değil.');
-    for (const quiz of data.quizzes) add(quiz.id, 'quiz', quiz.name, { course: names[quiz.course], body: htmlText(quiz.intro), dueAt: timestamp(quiz.timeclose), url: `${platform.base_url}/mod/quiz/view.php?id=${quiz.coursemodule}` });
+    for (const quiz of data.quizzes) add(quiz.id, 'quiz', quiz.name, { course: names[quiz.course], body: htmlText(quiz.intro), ...contentLinks(quiz.intro, `${platform.base_url}/mod/quiz/view.php?id=${quiz.coursemodule}`), dueAt: timestamp(quiz.timeclose), url: `${platform.base_url}/mod/quiz/view.php?id=${quiz.coursemodule}` });
   });
   if (ids.length && features.calendar !== false && can('core_calendar_get_calendar_events')) await section('calendar', async (add) => {
     const data = await read('core_calendar_get_calendar_events', calendarArgs);
     if (!Array.isArray(data.events)) throw new MonitorError('site', 'Takvim bölümü beklenen yapıda değil.');
-    for (const event of data.events) add(event.id, 'event', event.name, { course: names[event.courseid] || '', body: htmlText(event.description), dueAt: timestamp(event.timestart), url: event.url ? cleanURL(event.url) : `${platform.base_url}/calendar/view.php` });
+    for (const event of data.events) add(event.id, 'event', event.name, { course: names[event.courseid] || '', body: htmlText(event.description), ...contentLinks(event.description, platform.base_url), dueAt: timestamp(event.timestart), url: event.url ? cleanURL(event.url) : `${platform.base_url}/calendar/view.php` });
   });
   if (features.grades !== false && can('gradereport_user_get_grade_items')) for (const id of ids) await section(`grades/${id}`, async (add) => {
     const data = await read('gradereport_user_get_grade_items', { courseid: id, userid: info.userid });
@@ -213,7 +242,7 @@ export async function moodleSnapshot(platform, client, now) {
       const data = await read('mod_forum_get_forum_discussions', { forumid: forum.id, perpage: platform.discussions_per_forum || 15, page: 0 });
       if (!Array.isArray(data.discussions)) throw new MonitorError('site', 'Duyuru listesi beklenen yapıda değil.');
       for (const post of data.discussions) add(post.discussion || post.id, forum.type === 'news' ? 'announcement' : 'forum_post', post.subject || post.name, {
-        course: names[forum.course], body: htmlText(post.message), url: `${platform.base_url}/mod/forum/discuss.php?d=${post.discussion || post.id}`, files: fileList(post.attachments, platform.base_url),
+        course: names[forum.course], body: htmlText(post.message), ...contentLinks(post.message, `${platform.base_url}/mod/forum/discuss.php?d=${post.discussion || post.id}`), url: `${platform.base_url}/mod/forum/discuss.php?d=${post.discussion || post.id}`, files: fileList(post.attachments, platform.base_url),
       });
     });
     } catch (error) { if (['auth', 'deadline', 'quota'].includes(error.code)) throw error; errors.push({scope: 'forums', code: error.code || 'site'}); }

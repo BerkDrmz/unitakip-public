@@ -1,7 +1,8 @@
 import { isClassroomURL } from './classroom.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
 import { reportStatus } from './health.js';
-import { cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink, withoutClassRank, withoutClassRankDetail } from "./core.js";
+import { plainTextLinks } from "./text-links.js";
+import { bulletinItem, bulletinSite, browserResourceURL, sharedDocument, ubysDownloadable, isPdfAttachment, isAnnouncementAttachment, isYandexAnnouncementFile, isAssignmentAnnouncement, announcementFileExtension, cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink, withoutClassRank, withoutClassRankDetail } from "./core.js";
 import { courseCreditLookup, gradeCourseName, gradeStatus, isExam } from "./academic.js";
 import { hash } from "./hash.js";
 import {
@@ -24,7 +25,7 @@ const safeLink = (value, root) => {
   try {
     const u = new URL(value);
     return u.protocol === "https:" &&
-      u.hostname === new URL(root).hostname &&
+      u.origin === new URL(root).origin &&
       !u.username &&
       !u.password
       ? cleanURL(u.href)
@@ -34,7 +35,38 @@ const safeLink = (value, root) => {
   }
 };
 const short = (value, max = 300) => String(value || "").slice(0, max);
-const fileId = (site, item, index) => short(`${site}/${item.id}/file/${index}`, 550);
+const fileId = (site, item, index) => short(`${site}/${item.id}/file/${
+  item.files[index]?.announcement ? hash(item.files[index].url) : index}`, 550);
+const materialDownloadId = (site, item) => short(`${site}/${item.id}/${item.material?.extension || "pdf"}`, 550);
+function isUbysFile(site, item) {
+  if (item.kind !== "material" || !item.material?.opensSource || !ubysDownloadable(item.material.extension)) return false;
+  try {
+    const siteURL = new URL(site.base_url), url = new URL(item.url);
+    return site.type === "webpages" && url.origin === siteURL.origin &&
+      url.pathname === "/AIS/Student/Class/ClassDetail" && Boolean(url.searchParams.get("classId"));
+  } catch { return false; }
+}
+
+function materialFile(site, item) {
+  if (isUbysFile(site, item)) return { ubysFile: item };
+  const material = item.material;
+  if (site.type !== "webpages" || item.kind !== "material" || material?.extension !== "pdf" || material.opensSource) return null;
+  try {
+    const url = new URL(material.url);
+    if (url.origin === "https://ogreniyorum.net" && url.pathname === "/mooc/index.php" &&
+        url.searchParams.get("do") === "icerikpdf" && Boolean(url.searchParams.get("konu")) && safeLink(url.href, site.base_url)) {
+      return { url: url.href, name: item.title, pdf: true };
+    }
+  } catch { /* not a supported material URL */ }
+  return null;
+}
+
+const canDownloadFile = (site, file) => !file.browserOnly &&
+  (site.type === "webpages" && isYandexAnnouncementFile(file) ||
+    Boolean(safeLink(fetchableURL(file.url), site.base_url)) &&
+      (site.type === "moodle" || site.type === "webpages" && (isPdfAttachment(file) || isAnnouncementAttachment(file))));
+const fileLink = (site, file) => file.browserOnly || isYandexAnnouncementFile(file)
+  ? resourceLink(file.url) : safeLink(fetchableURL(file.url), site.base_url);
 /** Moodle servis adresi (anahtar ister) yerine tarayıcı oturumuyla açılan adres. */
 const browserFileLink = (url) => fetchableURL(url).replace("/webservice/pluginfile.php", "/pluginfile.php");
 /** Paneldeki dosya kimliğinden takip edilen dosyanın kaynağı. Yalnızca kayıtlı dosyalar; serbest adres kabul edilmez. */
@@ -43,26 +75,51 @@ export function fileSource(state, id) {
     if (!String(id).startsWith(`${site.id}/`)) continue;
     for (const entry of Object.values(state.platforms[site.id]?.items || {})) {
       if (entry.missingSince) continue;
+      if (entry.item.kind === "material" && materialDownloadId(site.id, entry.item) === id) {
+        const source = materialFile(site, entry.item);
+        if (source) return { site: site.id, ...source };
+      }
       for (const [index, file] of (entry.item.files || []).entries())
-        if (!file.browserOnly && fileId(site.id, entry.item, index) === id) return { site: site.id, url: file.url, name: String(file.name || entry.item.title || "dosya") };
+        if (fileId(site.id, entry.item, index) === id && canDownloadFile(site, file)) {
+          const attachment = isAnnouncementAttachment(file), yandex = isYandexAnnouncementFile(file);
+          const archived = attachment && state.archive[hash(`${site.id}/${file.url}/${file.version}`)];
+          return { site: site.id, url: file.url, name: String(file.name || entry.item.title || "dosya"), pdf: isPdfAttachment(file),
+            ...(attachment ? { attachment: true } : {}), ...(yandex ? { yandex: true } : {}), ...(archived ? { archived } : {}) };
+        }
     }
   }
   return null;
 }
-const resourceLink = (value) => {
-  try {
-    const u = new URL(value);
-    return u.protocol === "https:" &&
-      !u.username &&
-      !u.password &&
-      u.hostname.includes(".") &&
-      !/^(?:localhost|127\.|0\.|10\.|192\.168\.)/.test(u.hostname)
-      ? cleanURL(u.href)
-      : "";
-  } catch {
-    return "";
+const resourceLink = (value) => browserResourceURL(value);
+
+function panelResources(site, state, item, detail) {
+  const files = new Map(), links = new Map();
+  for (const source of [item, detail].filter(Boolean)) {
+    for (const [index, file] of (source.files || []).entries()) {
+      const sourceURL = fileLink(site, file);
+      if (!sourceURL) continue;
+      const url = site.type === "moodle" && !file.browserOnly ? browserFileLink(sourceURL) : sourceURL;
+      if (files.has(url)) continue;
+      const download = canDownloadFile(site, file) ? `/api/file?id=${encodeURIComponent(fileId(site.id, source, index))}` : null;
+      const archived = download && state.archive[hash(`${site.id}/${file.url}/${file.version}`)];
+      const type = sharedDocument(new URL(url));
+      files.set(url, { title: short(archived?.name || file.name || item.title), url, download, archived: Boolean(archived),
+        ...(type ? { type } : {}),
+        ...(isPdfAttachment(file) || announcementFileExtension(archived?.name) === "pdf" ? { pdf: true } : {}) });
+    }
+    // Older snapshots may have kept just the text. Rebuild links without changing notification history.
+    const visibleLinks = source.links?.length || source.files?.length ? source.links || [] :
+      [...plainTextLinks([source.title, source.body].join("\n").slice(0, 30000))].slice(0, 20).map(({ href }) => ({ url: href }));
+    for (const link of visibleLinks) {
+      const url = resourceLink(link.url);
+      if (!url || url === item.url) continue;
+      const target = new URL(url), type = sharedDocument(target);
+      links.set(url, { url, title: short(link.title || target.hostname), ...(type ? { type } : {}) });
+    }
   }
-};
+  return { files: [...files.values()], links: [...links.values()].filter(link => !files.has(link.url)) };
+}
+
 /**
  * Duyurularda tarih yalnızca metinde geçer (ör. "1. quiz'ini 30/10/2026 tarihinde", "teslim zamanı 6/11/2026 günü
  * saat 14:00"). Panel için metindeki ilk tarih okunur; saat aynı cümlede verilmişse o, verilmemişse gün sonu
@@ -85,6 +142,21 @@ export function textDue(item) {
 const CHECK_INTERVALS = [10, 30, 60, 120];
 export const intervalMinutes = (state) =>
   CHECK_INTERVALS.includes(state.intervalMinutes) ? state.intervalMinutes : 60;
+// ÜBYS may list only a filename on a task while the teacher has shared the same name in a course notice.
+// Offer the archived copy separately, only for an unambiguous match in this course and site.
+function matchArchivedAssignmentFiles(site, tasks, materials) {
+  const normalize = value => value.trim().normalize("NFC").toLocaleLowerCase("tr");
+  for (const task of tasks) {
+    if (task.platform !== site.id || task.kind !== "assignment" || !task.fields.Ekler || !task.course ||
+        task.files?.length || task.links?.length || task.fields.Ekler.length >= 2000) continue;
+    const matches = materials.filter(file => file.platform === site.id && file.assignmentTitle &&
+      normalize(file.course) === normalize(task.course) && normalize(file.title) === normalize(task.fields.Ekler));
+    if (matches.length !== 1 || !matches[0].archived || !matches[0].download) continue;
+    const { title, url, download, extension } = matches[0];
+    task.files = [{ title, url, download, archived: true, matchedByName: true, pdf: extension === "pdf" }];
+  }
+}
+
 /** Explicit projection: never serialize state/config objects containing cookies, tokens or SMTP secrets. */
 export function dashboard(
   config,
@@ -103,10 +175,15 @@ export function dashboard(
   for (const site of state.sites) {
     const id = site.id,
       pcfg = { display_name: site.name, base_url: site.base_url };
+    const bulletin = bulletinSite(site);
     const record = state.platforms[id],
       // Kaybolmuş (missingSince) kayıtlar yalnızca yeniden bildirimi önlemek için tutulur; panelde gösterilmez.
-      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => withoutClassRank(entry.item));
+      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => withoutClassRank(bulletin ? bulletinItem(entry.item) : entry.item));
     const classroom = isClassroomURL(site.base_url);
+    const assignmentAnnouncements = new Set(!bulletin && site.preset === "bartin-ubys"
+      ? items.filter(isAssignmentAnnouncement).map(item => item.id) : []);
+    const detailResources = new Map(items.filter(item => item.announcementId).map(item => [item.announcementId, item]));
+    const noticeResources = new Map();
     const surveyGrades = new Set(record?.surveyGrades || []);
     const courseCredits = courseCreditLookup(items);
     const detailedGrades = new Set(items.filter(item => item.kind === "grade" && item.summaryId).map(item => item.summaryId));
@@ -129,6 +206,7 @@ export function dashboard(
             ? safeLink(item.url, pcfg.base_url)
             : resourceLink(item.material.url),
           sourceUrl: safeLink(item.url, pcfg.base_url),
+          ...(materialFile(site, item) ? { download: `/api/file?id=${encodeURIComponent(materialDownloadId(id, item))}` } : {}),
           size: Number(item.material.size) || null,
           opensSource: Boolean(item.material.opensSource),
           extension: short(item.material.extension, 12),
@@ -137,6 +215,29 @@ export function dashboard(
             ? item.material.publishedAt
             : null,
         });
+      }
+      const detail = detailResources.get(item.id);
+      const textResources = ["assignment", "quiz", "exam", "event", "announcement", "forum_post"].includes(item.kind) &&
+        site.features?.files !== false && !site.pages?.some(page => page.id === item.scope && page.track_links === false);
+      const resources = !item.announcementId && (textResources || item.links?.length || detail || (item.files?.length && item.kind !== "file"))
+        ? panelResources(site, state, item, detail) : null;
+      if (item.kind === "announcement" && resources) noticeResources.set(item.id, resources);
+      const forAssignment = !bulletin && (item.kind === "assignment" || assignmentAnnouncements.has(item.announcementId || item.id) ||
+        (item.kind === "announcement" && (isAssignmentAnnouncement(item) || /(?:^|[^\p{L}])(?:ödev|odev|proje|homework|assignment|project)\p{L}*/iu.test(item.title))));
+      for (const link of resources?.links || []) {
+        const target = new URL(link.url);
+        const extension = announcementFileExtension(target.pathname);
+        // Keep ordinary navigation and submission pages out of the file list.
+        if (!link.type && !extension && !["material", "module"].includes(item.kind) && !(forAssignment && target.origin !== new URL(site.base_url).origin)) continue;
+        const name = link.title === target.hostname || link.title === link.url ? item.title : link.title;
+        materials.push({
+          id: short(`${id}/link/${hash(link.url)}`, 550), platform: id, course: short(item.course),
+          title: short(link.type ? `${link.type} · ${name}` : name),
+          url: link.url, sourceUrl: link.url, extension: extension || "link", download: null, archived: false,
+          ...(item.publishedAt ? { publishedAt: item.publishedAt } : {}),
+          ...(forAssignment ? { assignmentTitle: short(item.title) } : {}),
+        });
+        counts.files++;
       }
       const common = {
         id: short(`${id}/${item.id}`, 500),
@@ -147,8 +248,9 @@ export function dashboard(
         body: short(item.body, 2500),
         ...(({ dueAt, fromText }) => ({ dueAt, dueFromText: fromText }))(textDue(item)),
         url: safeLink(item.url, pcfg.base_url),
+        ...(resources && (resources.files.length || resources.links.length) ? resources : {}),
       };
-      if (isExam(item)) exams.push(common);
+      if (!bulletin && isExam(item)) exams.push(common);
       if (item.kind === "grade" && !detailedGrades.has(item.id)) {
         const fields = Object.fromEntries(
           Object.entries(item.fields || {})
@@ -165,28 +267,27 @@ export function dashboard(
       }
       if (item.kind === "file" || item.files?.length) {
         for (const [index, file] of (item.files || []).entries()) {
-          const url = classroom && file.browserOnly ? resourceLink(file.url) : safeLink(file.url, pcfg.base_url);
+          const url = fileLink(site, file);
           if (!url) continue;
           if (classroom) counts.files++;
           const archived =
             state.archive[hash(`${id}/${file.url}/${file.version}`)];
           const moodle = site.type === "moodle";
+          const browserURL = moodle && !file.browserOnly ? browserFileLink(url) : url;
           materials.push({
             id: fileId(id, item, index),
             platform: id,
             title: short(classroom && item.kind === "material" && item.title !== file.name
-              ? item.title + " · " + file.name : file.name || item.title),
+              ? item.title + " · " + file.name : archived?.name || file.name || item.title),
             ...(classroom && item.publishedAt ? { publishedAt: item.publishedAt } : {}),
-            ...(classroom && (item.kind === "assignment" || (item.kind === "announcement" &&
-              /(?:^|[^\p{L}])(?:ödev\p{L}*|odev\p{L}*|assignments?|homework)(?=$|[^\p{L}])/iu.test(item.body))) ? { assignmentTitle: short(item.title) } : {}),
             course: short(item.course),
-            url: moodle ? browserFileLink(url) : url,
-            // Moodle dosyaları bulutun kendi anahtarıyla panelden iner; siteye giriş gerekmez.
-            download: moodle ? `/api/file?id=${encodeURIComponent(fileId(id, item, index))}` : null,
-            sourceUrl: common.url,
+            url: browserURL,
+            download: canDownloadFile(site, file) ? `/api/file?id=${encodeURIComponent(fileId(id, item, index))}` : null,
+            sourceUrl: browserURL,
             size: Number(file.size || archived?.size) || null,
             archived: Boolean(archived),
-            extension: (classroom && file.extension) || String(file.name || "")
+            ...(forAssignment ? { assignmentTitle: short(item.title) } : {}),
+            extension: isPdfAttachment(file) ? "pdf" : file.extension || announcementFileExtension(archived?.name) || String(file.name || "")
               .split(".")
               .pop()
               .toLowerCase()
@@ -211,6 +312,7 @@ export function dashboard(
         fields,
       });
     }
+    if (site.preset === "bartin-ubys") matchArchivedAssignmentFiles(site, tasks, materials);
     const classroomBridge = classroom ? state.classroomBridges?.[id] : null;
     const login = classroom
       ? (classroomBridge?.receivedAt || classroomConnection(state, site, config)) && record?.error !== 'auth' ? 'ok' : 'missing'
@@ -247,12 +349,15 @@ export function dashboard(
     const test = state.siteTests?.[id];
     const archives = new Set((site.pages || []).filter((page) => isBartinAnnouncementArchive(page.url)).map((page) => page.id));
     const detected = new Set(Object.entries(record?.formats || {}).filter(([, format]) => format.startsWith(PUBLIC_ANNOUNCEMENTS_FORMAT)).map(([scope]) => scope));
-    const announcements = items.filter((item) => item.kind === 'announcement' && (classroom || archives.has(item.scope) || detected.has(item.scope)))
-      .map((item) => ({
-        id: short(item.id), title: short(item.title), date: short(item.fields?.Tarih, 35),
-        url: item.url && (archives.has(item.scope) ? bartinAnnouncementLink(item.url, site.base_url) : safeLink(item.url, site.base_url)),
-      }))
-      .sort((a, b) => announcementDateKey(b.date).localeCompare(announcementDateKey(a.date)))
+    const announcements = items.filter(item => item.kind === 'announcement' && !item.announcementId)
+      .map((item) => {
+        return { id: short(item.id, 550), title: short(item.title), date: short(item.fields?.Tarih, 35), course: short(item.course),
+          ...(isExam(item) ? { category: "exam" } : {}),
+          ...(assignmentAnnouncements.has(item.id) ? { assignment: true } : {}),
+          url: item.url && (archives.has(item.scope) ? bartinAnnouncementLink(item.url, site.base_url) : safeLink(item.url, site.base_url)),
+          ...(noticeResources.get(item.id) || { files: [], links: [] }) };
+      })
+      .sort((a, b) => announcementDateKey(b.date.split(" ")[0]).localeCompare(announcementDateKey(a.date.split(" ")[0])))
       .slice(0, 100);
     sites.push({
       id,
@@ -399,9 +504,14 @@ export function dashboard(
               ? item.id
               : `${item.platform}/${item.url}`,
             previous = found.get(key);
-          if (!previous || (item.assignmentTitle && !previous.assignmentTitle)) found.set(key, item);
-          else if (!previous.course && item.course)
-            found.set(key, { ...previous, course: item.course });
+          if (!previous) found.set(key, item);
+          else {
+            // One URL may be both a course file and an assignment resource. Keep the working download and both labels.
+            const preferred = item.download && !previous.download || item.archived && !previous.archived ? item : previous;
+            const assignmentTitle = previous.assignmentTitle || item.assignmentTitle;
+            found.set(key, { ...preferred, course: preferred.course || previous.course || item.course,
+              ...(assignmentTitle ? { assignmentTitle } : {}) });
+          }
           return found;
         }, new Map())
         .values(),

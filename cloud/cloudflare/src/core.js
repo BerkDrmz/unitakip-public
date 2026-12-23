@@ -1,5 +1,6 @@
 import { load } from 'cheerio/slim';
 import * as URI from 'uri-js';
+import { SECRET_QUERY, decodedPath, plainTextLinks, publicResourceHost, resourceFragment, safeResourceTarget } from './text-links.js';
 import { hash } from './hash.js';
 import { academicCategory, examMarks, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, gradeStatus, publishedGradeValue } from './academic.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements } from './web-announcements.js';
@@ -9,26 +10,33 @@ export class MonitorError extends Error {
 }
 
 const VOLATILE = /(?:\d+\s*(?:saniye|sn|dakika|dk|saat|gün|hafta)\s*önce|son\s+(?:görülme|giriş|erişim|oturum|ziyaret|güncelleme)|last\s+(?:login|seen|access|updated)|\d+\s*(?:kişi|kullanıcı|ziyaretçi|user)s?\s*(?:çevrimiçi|online)|çevrimiçi\s+kullanıcılar|online\s+users|sunucu\s+saati|ziyaretçi\s+sayısı|copyright|©|^\d{1,2}:\d{2}(?::\d{2})?$|^\d{1,2}[./]\d{1,2}[./]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$)/i;
-const SECRET_QUERY = /^(?:token|wstoken|privatetoken|sesskey|password|sifre|code|access_token|refresh_token|id_token|client_secret|logintoken|__RequestVerificationToken)$/i;
-const BLOCKED_FILE = /(?:^|[^a-zçğıöşü])(?:logout|signout|cikis|çıkış|delete|sil|remove|kaldir|kaldır|action)(?:$|[^a-zçğıöşü])/i;
 const FILE_EXT = /\.(?:pdf|pptx?|docx?|xlsx?|odt|odp|ods|txt|rtf|zip|rar|7z|png|jpe?g)(?:[?#]|$)/i;
+const PDF_NAME = /\.pdf$/i;
+const FILE_QUERY = /^(?:file|filename|filepath|path|attachment|document|url)$/i;
+const ASSIGNMENT_LINK = /(?:^|[^\p{L}])(?:ödev\p{L}*|odev\p{L}*|assignments?|homework)(?=$|[^\p{L}])/iu;
 
-/** Panel ve yerel yapılandırma girdisi için ortak adres doğrulaması (SSRF ve gizli bilgi koruması). */
-export function publicSiteURL(value) {
-  let url;
-  try { url = new URL(String(value || '').trim()); } catch { throw new MonitorError('config', 'Adres geçerli bir URL değil.'); }
-  const host = url.hostname.toLowerCase().replace(/\.$/, '');
-  if (url.protocol !== 'https:') throw new MonitorError('config', 'Yalnızca https:// adresleri desteklenir.');
-  if (url.username || url.password || url.port) throw new MonitorError('config', 'Adreste kullanıcı adı, şifre veya port olamaz.');
-  if (!host.includes('.') || /^\d+(?:\.\d+){3}$/.test(host) || host.includes(':') || /(?:^|\.)(?:localhost|local|internal|lan|home|test|example|invalid)$/.test(host)) {
-    throw new MonitorError('config', 'Yalnızca internetteki herkese açık alan adları eklenebilir.');
-  }
-  return url;
+export const isAssignmentAnnouncement = item => item.kind === 'announcement' &&
+  Boolean(item.files?.length) && ASSIGNMENT_LINK.test(`${item.title || ''} ${item.body || ''}`);
+
+const YANDEX_SHARE_HOSTS = new Set(['disk.yandex.com.tr', 'disk.yandex.com', 'disk.yandex.ru']);
+
+export function isYandexAnnouncementFile(file) {
+  if (file.announcement !== true) return false;
+  try {
+    const url = new URL(file.url);
+    return url.protocol === 'https:' && YANDEX_SHARE_HOSTS.has(url.hostname) && !url.port &&
+      !url.username && !url.password && !url.search && !url.hash && /^\/[di]\/[A-Za-z0-9_-]{1,160}$/.test(url.pathname);
+  } catch { return false; }
 }
 
-export function attachmentExtension(name) {
+export const isAnnouncementAttachment = file => file.announcement === true &&
+  (FILE_EXT.test(`.${file.extension || ''}`) || isYandexAnnouncementFile(file));
+
+export function announcementFileExtension(name) {
   return String(name || '').match(FILE_EXT)?.[0].split(/[?#]/)[0].slice(1).toLowerCase() || '';
 }
+
+export const attachmentExtension = announcementFileExtension;
 
 export const text = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 export const htmlText = (value) => text(load(String(value ?? '')).root().text());
@@ -42,6 +50,30 @@ export function safeURL(value, root) {
     throw new MonitorError('unsafe', 'İzin verilen site dışına yönlendirme engellendi.');
   }
   return resolved;
+}
+
+/** Shared validation for configured sites and external links that only open in the browser. */
+export function publicSiteURL(value) {
+  let url;
+  try { url = new URL(String(value || '').trim()); } catch { throw new MonitorError('config', 'Adres geçerli bir URL değil.'); }
+  if (url.protocol !== 'https:') throw new MonitorError('config', 'Yalnızca https:// adresleri desteklenir.');
+  if (url.username || url.password || url.port) throw new MonitorError('config', 'Adreste kullanıcı adı, şifre veya port olamaz.');
+  if (!publicResourceHost(url)) {
+    throw new MonitorError('config', 'Yalnızca internetteki herkese açık alan adları eklenebilir.');
+  }
+  return url;
+}
+
+export function pdfURL(url) {
+  try {
+    const target = new URL(url);
+    return PDF_NAME.test(decodedPath(target)) ||
+      [...target.searchParams].some(([key, value]) => FILE_QUERY.test(key) && PDF_NAME.test(value));
+  } catch { return false; }
+}
+
+export function isPdfAttachment(file) {
+  return file.extension === 'pdf' || PDF_NAME.test(String(file.name || '')) || pdfURL(fetchableURL(file.url));
 }
 
 export function cleanURL(url) {
@@ -128,6 +160,37 @@ const BARTIN_ARCHIVE_FORMAT = 'bartin-announcements-v1';
 const BARTIN_ARCHIVE_PATH = '/duyuru-arsiv.html';
 const BARTIN_ARCHIVE_HOSTS = new Set(['btbs.bartin.edu.tr', 'fen.bartin.edu.tr']);
 
+// These public sources publish bulletins, never personal work or deadlines.
+export function bulletinSite(site) {
+  if (!site?.base_url || !URL.canParse(site.base_url)) return false;
+  return BARTIN_ARCHIVE_HOSTS.has(new URL(site.base_url).hostname);
+}
+
+export function bulletinItem(item) {
+  if (!['assignment', 'quiz', 'exam', 'event', 'announcement'].includes(item.kind)) return item;
+  if (item.kind === 'announcement' && !item.dueAt && !item.endAt) return item;
+  const { dueAt, endAt, allDay, ...content } = item;
+  return { ...content, kind: 'announcement' };
+}
+
+// Correct legacy items and queued mail without creating a fresh change for each old record.
+export function repairBulletins(state, site) {
+  if (!bulletinSite(site)) return;
+  for (const record of Object.values(state.platforms[site.id]?.items || {})) {
+    const item = bulletinItem(record.item);
+    if (item === record.item) continue;
+    delete state.assignmentStatus?.[(site.id + '/' + item.id).slice(0, 500)];
+    record.item = item;
+    record.fingerprint = itemFingerprint(item);
+    record.content = contentKey(item);
+  }
+  for (const change of Object.values(state.pending)) {
+    if (change.platform !== site.id || !change.item) continue;
+    change.item = bulletinItem(change.item);
+    if (change.previous) change.previous = bulletinItem(change.previous);
+  }
+}
+
 export function defaultWebPage(url) {
   const source = new URL(url);
   if (BARTIN_ARCHIVE_HOSTS.has(source.hostname) && source.pathname === '/' && !source.search) {
@@ -198,6 +261,7 @@ function parseBartinAnnouncements(html, url, page) {
     const key = new URL(source).origin === new URL(url).origin ? source : `${source}|${date}`;
     entries.set(key, makeItem(page.id, `announcement/${hash(key)}`, 'announcement', title, {
       url: source, fields: date ? { Tarih: date } : {}, body: date ? `Yayın tarihi: ${date}` : '',
+      ...(page.track_links !== false ? announcementResources($, row, url) : {}),
     }));
   }
   if (!entries.size) {
@@ -256,29 +320,45 @@ async function discoverAnnouncements(response, client, platform, canFollow, page
     try {
       const archive = await readWebPage(platform, client, local.next);
       const discovered = readPublicAnnouncements(archive.text, archive.url);
-      if (discovered.entries !== null) return { entries: discovered.entries, source: archive.url, followed: true };
+      if (discovered.entries !== null) return { entries: discovered.entries, source: archive.url, filePage: archive, followed: true };
     } catch (error) {
       if (['quota', 'deadline'].includes(error.code)) throw error;
     }
   }
   // A failed auxiliary request must not replace a previously tracked archive with the homepage.
   const lostSource = previousFormat?.startsWith(pageFormat) && previousFormat !== pageFormat + hash(cleanURL(response.url));
-  return { entries: lostSource ? null : local.entries, source: response.url, followed: Boolean(local.next && canFollow) };
+  return { entries: lostSource ? null : local.entries, source: response.url, filePage: response, followed: Boolean(local.next && canFollow) };
 }
 
-function publicAnnouncementItems(entries, page) {
+function publicAnnouncementItems(entries, page, source) {
+  const $ = load(source.text);
+  const rows = new Map();
+  $('a[href]').each((_, element) => {
+    try {
+      const href = cleanURL(new URL($(element).attr('href'), source.url).href);
+      if (!rows.has(href)) rows.set(href, $(element));
+    } catch { /* malformed link */ }
+  });
   const unique = new Map();
   for (const { title, url, date } of entries) {
     const link = cleanURL(url);
     unique.set(link, makeItem(page.id, `announcement/${hash(link)}`, 'announcement', title, {
       url: link, fields: date ? { Tarih: date } : {}, body: date ? `Yayın tarihi: ${date}` : '',
+      ...(page.track_links !== false && rows.has(link) ? announcementResources($, rows.get(link).closest('li,tr,article,.announcement-item,.notice-item,.duyuru').add(rows.get(link)), source.url) : {}),
     }));
   }
   return [...unique.values()];
 }
 
+/** A partially readable scope may update known records, but cannot prove any removal. */
+export function recordScope(snapshot, scope, items, incomplete = false) {
+  snapshot.items.push(...items);
+  if (incomplete) snapshot.errors.push({ scope, code: 'partial', ...(items.length ? { readable: true } : {}) });
+  else snapshot.complete.push(scope);
+}
+
 /** Read configured pages and their supported same-site sections. */
-export async function webSnapshot(platform, client, pageFilter = null, previousFormats = {}, previous = {}) {
+export async function webSnapshot(platform, client, pageFilter = null, previousFormats = {}, previous = {}, { readDetails = false } = {}) {
   const items = [], complete = [], errors = [], formats = {};
   const learningCourses = new Map();
   let canDiscoverArchive = true;
@@ -303,7 +383,7 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
         const result = await discoverAnnouncements(response, client, platform, canDiscoverArchive, pageFormat, previousFormat);
         if (result.followed) canDiscoverArchive = false;
         if (result.entries !== null) {
-          discovered = publicAnnouncementItems(result.entries, page);
+          discovered = publicAnnouncementItems(result.entries, page, result.filePage);
           formats[page.id] = pageFormat + hash(cleanURL(result.source));
         } else if (previousFormat?.startsWith(pageFormat)) {
           throw new MonitorError('site', 'Daha önce okunan duyuru listesi bu kontrolde bulunamadı.');
@@ -312,15 +392,16 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
           formats[page.id] = 'public-page-v1';
         }
       }
-      items.push(...(discovered ?? (isBartinArchive ? parseBartinAnnouncements(response.text, response.url, page)
+      let incomplete = false;
+      const entries = discovered ?? (isBartinArchive ? parseBartinAnnouncements(response.text, response.url, page)
         : isUbysCourse ? parseUbysCourse(response.text, response.url, page)
         : isOgrenCountdown ? parseOgrenCountdown(response.text, response.url, page)
-          : isOgrenAssignments ? parseOgrenAssignments(response.text, response.url, page) : parsePage(response.text, response.url, page, previous))));
+          : isOgrenAssignments ? parseOgrenAssignments(response.text, response.url, page) : parsePage(response.text, response.url, page, previous, () => { incomplete = true; }));
       if (source.origin === 'https://ubys.bartin.edu.tr' && source.pathname === '/AIS/Student/Class/Index' && page.kind === 'grade') {
         resultCourses.push(...ubysResultCourses(response.text, response.url, page));
       }
       if (isUbysCourse) configuredDetails.set(new URL(page.url).href, response);
-      complete.push(page.id);
+      recordScope({ items, complete, errors }, page.id, entries, incomplete);
       if (isOgrenAssignments) formats[page.id] = 'ogren-assignments-v1';
       if (isBartinArchive) formats[page.id] = BARTIN_ARCHIVE_FORMAT;
       if (isUbysCourse) await ubysCourseTabs(platform, client, response, page, { items, complete, errors });
@@ -365,7 +446,40 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       errors.push({ scope: course.scope, code: error.code || 'site' });
     }
   }
-  return { items, complete, errors, ...(resultCourses.length ? { surveyByGrade, surveyScopes } : {}), ...(Object.keys(formats).length ? { formats } : {}) };
+  // Only follow recognised detail routes in the monitored origin. Keep the existing two-request cap.
+  const detailRetries = Object.fromEntries(Object.entries(previous.detailRetries || {}).filter(([, at]) => at > Date.now()));
+  if (!pageFilter && platform.features?.files !== false && platform.features?.announcements !== false) {
+    const sources = new Set(platform.pages.filter(page => page.track_links !== false &&
+      (formats[page.id] === BARTIN_ARCHIVE_FORMAT || formats[page.id]?.startsWith(PUBLIC_ANNOUNCEMENTS_FORMAT))).map(page => page.id));
+    const announcements = [...new Map([...Object.values(previous.items || {}).filter(record => !record.missingSince).map(record => record.item), ...items]
+      .filter(item => item.kind === 'announcement' && !item.announcementId).map(item => [item.id, item])).values()];
+    const base = platform.base_url || platform.pages[0]?.url;
+    let detailRequests = 0;
+    for (const item of announcements.sort((a, b) => announcementDateKey(b.fields?.Tarih).localeCompare(announcementDateKey(a.fields?.Tarih)))) {
+      if (detailRequests >= 2 || client.budget && client.budget.limit - client.budget.used < 6 ||
+          client.clock && client.clock() > client.deadline - 35000) break;
+      if (!base) break;
+      if (!(readDetails && sources.has(item.scope)) && !ASSIGNMENT_LINK.test(item.title)) continue;
+      const target = safeResourceTarget(item.url, base);
+      if (!target || target.origin !== new URL(base).origin || target.search ||
+          !/\/(?:duyuru(?:lar)?|announcements?|notices?|ilanlar|duyuru[-_]detay)\/[^/]+/i.test(target.pathname)) continue;
+      const scope = `announcement-files/${hash(item.id)}`;
+      if (detailRetries[scope] || previous.scopes?.[scope] && Date.now() - previous.scopes[scope] < 86400000) continue;
+      detailRequests++;
+      try {
+        const detail = await readWebPage(platform, client, target.href, { attempts: 1, timeoutMs: 6500 });
+        const resources = announcementDetail(detail, target);
+        const entries = resources.files?.length || resources.links?.length
+          ? [makeItem(scope, 'attachments', 'announcement', item.title, { ...resources, url: item.url, announcementId: item.id, course: item.course })]
+          : [];
+        recordScope({ items, complete, errors }, scope, entries);
+      } catch {
+        // Never erase a working attachment on a timeout, or let two broken pages starve older notices.
+        detailRetries[scope] = Date.now() + 3600000;
+      }
+    }
+  }
+  return { items, complete, errors, ...(previous.detailRetries || Object.keys(detailRetries).length ? { detailRetries } : {}), ...(resultCourses.length ? { surveyByGrade, surveyScopes } : {}), ...(Object.keys(formats).length ? { formats } : {}) };
 }
 
 // Only follow course-detail links in the configured term table. The detail page also contains older years.
@@ -537,6 +651,53 @@ function localDate(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function ubysMaterialId(content, entry) {
+  return `material/${content.Id}/${entry.Id}`;
+}
+
+/** Revalidate the tracked file in the current student view before sending a download request. */
+export const ubysDownloadable = extension => /^(?:pdf|docx?|xlsx?|pptx?)$/i.test(extension);
+export function ubysFileDetails(html, item, now = Date.now()) {
+  const model = ubysEmbedded(html, '_jsm');
+  const classId = ubysEmbedded(html, 'EncryptedClassId');
+  if (typeof classId !== 'string' || !classId || !Array.isArray(model?.StudentClassInfo?.ClassContents)) {
+    throw new MonitorError('site', 'ÜBYS ders bilgisi okunamadı.');
+  }
+  for (const content of model.StudentClassInfo.ClassContents) {
+    if (content.IsDeleted || content.IsDownloadableStudents === false || localDate(content.PublishedOn) > now) continue;
+    for (const entry of Array.isArray(content.Files) ? content.Files : []) {
+      const file = entry?.File;
+      if (!entry || entry.IsDeleted || !file || !ubysDownloadable(item.material?.extension) ||
+          announcementFileExtension(file.Name) !== item.material.extension) continue;
+      if (`${item.scope}/${ubysMaterialId(content, entry)}` !== item.id) continue;
+      const archiveId = file.EncryptedFileArchiveId;
+      if (typeof archiveId !== 'string' || !archiveId || archiveId.length > 1024) break;
+      return { archiveId, classId, userId: model.UserId, name: file.Name };
+    }
+  }
+  throw new MonitorError('not_found', 'Dosya artık ÜBYS dersinde indirilebilir görünmüyor.');
+}
+
+export function ubysFileControl(html, archiveId) {
+  const $ = load(html);
+  for (const element of $('[data-file][onclick]').toArray()) {
+    const link = $(element), file = link.attr('data-file') || '', action = link.attr('onclick') || '';
+    if (!/\bdownloadClassContentFile\s*\(\s*this\s*(?:,|\))/.test(action) || file.length > 2048 ||
+        link.closest('[hidden], [disabled], [aria-disabled="true"], .disabled').length) continue;
+    let value = file;
+    if (file.startsWith('{')) {
+      try { value = JSON.parse(file)?.id; } catch { continue; }
+    }
+    if (value !== archiveId) continue;
+    // The download helper takes only the element. A callback reference alone is not a log call.
+    const logsDownload = /\bsaveClassContentDownloadLog\s*\(\s*this\s*\)/.test(action);
+    const logId = logsDownload ? link.attr('data-class-content-file-id') : undefined;
+    if (logsDownload && (!logId || logId.length > 1024)) continue;
+    return { file, logId };
+  }
+  throw new MonitorError('not_found', 'Dosya için ÜBYS indirme bağlantısı bulunamadı.');
+}
+
 export function parseUbysCourse(html, url, page, now = Date.now()) {
   const model = ubysEmbedded(html, '_jsm');
   if (model === undefined) throw new MonitorError('site', 'ÜBYS ders modeli bulunamadı; eski kayıtlar korundu.');
@@ -553,34 +714,24 @@ export function parseUbysCourse(html, url, page, now = Date.now()) {
       const file = entry.File;
       if (!file.Name || !file.EncryptedFileArchiveId) continue;
       const version = text(file.ModifiedOn || file.CreatedOn || `${file.MajorVersionNo || 0}.${file.MinorVersionNo || 0}`);
-      items.push(makeItem(page.id, `material/${content.Id}/${entry.Id}`, 'material', file.Name, {
+      items.push(makeItem(page.id, ubysMaterialId(content, entry), 'material', file.Name, {
         course, url: source, body: htmlText(content.Explanation || ''),
         fields: { 'Dosya adı': file.Name, 'Sürüm': version },
         material: { url: source, size: Number(file.FileLength) || null, extension: String(file.FileExtension || file.Name.split('.').pop()).replace(/^\./,'').toLowerCase(), opensSource: true, publishedAt },
       }));
     }
     // Teachers can publish a presentation as a link rather than a downloadable attachment.
-    const $ = load(String(content.Explanation || ''));
-    $('a[href]').each((index, element) => {
-      let link;
-      try { const parsed = new URL($(element).attr('href')); if (parsed.protocol !== 'https:' || parsed.username || parsed.password || !parsed.hostname.includes('.') || /^(?:localhost|127\.|0\.|10\.|192\.168\.)/.test(parsed.hostname)) return; link = cleanURL(parsed.href); } catch { return; }
-      items.push(makeItem(page.id, `link/${content.Id}/${hash(link)}`, 'material', content.Name || text($(element).text()) || 'Ders bağlantısı', {
+    for (const { url: link, title } of contentLinks(content.Explanation, source).links || []) {
+      items.push(makeItem(page.id, `link/${content.Id}/${hash(link)}`, 'material', content.Name || title || 'Ders bağlantısı', {
         course, url: source, body: htmlText(content.Explanation || ''),
         material: { url: link, extension: 'link', opensSource: false, publishedAt },
       }));
-    });
+    }
   }
   return items;
 }
 
 const istanbulTime = (ms) => ms ? new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).format(ms) : '';
-function recordScope(snapshot, scope, items, incomplete) {
-  snapshot.items.push(...items);
-  if (incomplete) snapshot.errors.push({ scope, code: 'partial', ...(items.length ? { readable: true } : {}) });
-  else snapshot.complete.push(scope);
-}
-
-// Bozuk tek satır, aynı sekmedeki diğer kayıtların kaldırıldığı anlamına gelmez.
 async function readUbysSection(out, scope, read) {
   let incomplete = false;
   const rows = await read(() => { incomplete = true; });
@@ -613,11 +764,11 @@ export async function ubysCourseTabs(platform, client, response, page, out, now 
     const result = await readWebPage(platform, client, url);
     return result.text;
   };
-  await section(`assignments/${page.id}`, features.assignments !== false, mark => parseUbysHomeworks(info, source, page, course, now, mark));
+  await section(`assignments/${page.id}`, features.assignments !== false, mark => parseUbysHomeworks(info, source, { ...page, track_links: features.files !== false }, course, now, mark));
   await section(`announcements/${page.id}`, features.announcements !== false, async mark => {
     const badge = /id="duyurusayisigosterenSpan"[^>]*>\s*(\d+)\s*</.exec(html);
     if (badge && Number(badge[1]) === 0) return [];
-    return parseUbysAnnouncements(await tab(11), source, page, course, mark);
+    return parseUbysAnnouncements(await tab(11), source, { ...page, track_links: features.files !== false }, course, mark);
   });
   await section(`exams/${page.id}`, features.quizzes !== false && features.exams !== false, async mark => parseUbysExams(await tab(7), source, page, course, mark));
 }
@@ -636,12 +787,13 @@ export function parseUbysHomeworks(info, url, page, course = '', now = Date.now(
     items.push(makeItem(`assignments/${page.id}`, `homework/${homework.Id ?? hash(homework.Name)}`, 'assignment', homework.Name, {
       course, url, dueAt: localDate(homework.LastDeliveryDate), body: htmlText(homework.Description || '').slice(0, 5000),
       fields: attachments.length ? { Ekler: attachments.join(', ') } : {},
+      ...(page.track_links !== false ? contentLinks(homework.Description, url) : {}),
     }));
   }
   return items;
 }
 
-/** "Duyurular" sekmesindeki tablo: tarih, başlık, içerik ve ek adları. Ekler indirilmez. */
+/** ÜBYS duyurusunun başlığı, görünür metni ve ekleri aynı kayıtta tutulur. */
 export function parseUbysAnnouncements(html, url, page, course = '', markIncomplete = () => {}) {
   const $ = load(html), table = $('#announcementTable');
   if (!table.length) throw new MonitorError('site', 'ÜBYS duyuru tablosu bulunamadı; eski kayıtlar korundu.');
@@ -659,6 +811,7 @@ export function parseUbysAnnouncements(html, url, page, course = '', markIncompl
     items.push(makeItem(`announcements/${page.id}`, `announcement/${hash(`${date}|${title}`)}`, 'announcement', title || 'Ders duyurusu', {
       course, url, body: text(cells.eq(3).text()).slice(0, 5000),
       fields: { Tarih: date, ...(attachments.length ? { Ekler: attachments.join(', ') } : {}) },
+      ...(page.track_links !== false ? announcementResources($, cells.slice(2), url, true) : {}),
     }));
   });
   return items;
@@ -705,7 +858,140 @@ export function parseOgrenCountdown(html, url, page) {
 }
 
 const EMPTY_TABLE = /^(?:kay[ıi]t|veri|sonu[çc]|g[öo]sterilecek kay[ıi]t)\s*(?:bulunamad[ıi]|bulunmamaktad[ıi]r|yok)\.?$|^no (?:records|data)(?: found)?\.?$/i;
-export function parsePage(html, url, page, previous = null) {
+
+// External resources are navigation targets only. Never turn a shared link into a credentialed request.
+export function browserResourceURL(value, base) {
+  const target = safeResourceTarget(value, base);
+  if (!target || target.href.length > 2048) return '';
+  try {
+    publicSiteURL(target);
+    // Preserve sheet tabs, cell ranges and PDF page numbers, but never OAuth fragments.
+    return cleanURL(target.href) + resourceFragment(target);
+  } catch { return ''; }
+}
+
+export function sharedDocument(target) {
+  const { hostname, pathname } = target;
+  if (/(^|\.)sharepoint\.com$/.test(hostname) || hostname === '1drv.ms') {
+    const type = /^\/:?([xwp]):?\//i.exec(pathname)?.[1]?.toLowerCase();
+    return ({ x: 'Excel', w: 'Word', p: 'PowerPoint' })[type] || 'Microsoft 365';
+  }
+  if (hostname === 'docs.google.com') {
+    return ({ spreadsheets: 'Google E-Tablolar', document: 'Google Dokümanlar', presentation: 'Google Slaytlar', forms: 'Google Formlar' })[pathname.split('/')[1]] || 'Google Dokümanlar';
+  }
+  if (hostname === 'drive.google.com') return 'Google Drive';
+  if (hostname === 'forms.gle') return 'Google Formlar';
+  if (/\.(?:xlsx?|xlsm)$/i.test(pathname)) return 'Excel';
+  if (/\.docx?$/i.test(pathname)) return 'Word';
+  if (/\.pptx?$/i.test(pathname)) return 'PowerPoint';
+  return '';
+}
+
+function attachmentName(link, target) {
+  const names = [link.attr('download'), decodedPath(target).split('/').pop(),
+    ...[...target.searchParams].filter(([key]) => FILE_QUERY.test(key)).map(([, value]) => value.split('/').pop()),
+    text(link.text())];
+  return names.find(name => FILE_EXT.test(name || ''));
+}
+
+function announcementDetail(detail, target) {
+  if (new URL(detail.url).origin !== target.origin || new URL(detail.url).pathname !== target.pathname)
+    throw new MonitorError('site', 'Duyuru başka bir sayfaya yönlendirildi.');
+  const $ = load(detail.text);
+  const body = $('.duyuru-detay, .announcement-content, .notice-content, .entry-content, .content-area > .col-lg-10, .content-area > .col-lg-12');
+  const content = (body.length ? body : $('article').length ? $('article') : $('main, [role="main"]')).first();
+  if (!content.length) throw new MonitorError('site', 'Duyuru içeriği bulunamadı.');
+  content.find(ARCHIVE_SIDEBAR + ', .pagination, .share, .social-share, .related, form').remove();
+  return announcementResources($, content, detail.url, true);
+}
+
+function announcementResources($, content, base, includeLinks = false) {
+  const files = new Map(), links = new Map(), origin = new URL(base).origin, self = cleanURL(base);
+  const selector = 'a[href], object[data], embed[src], iframe[src]';
+  const add = (target, link) => {
+    if (!target || target.href.length > 2048 || files.size >= 20) return;
+    if (/^(?:www\.)?(?:wa\.me|facebook\.com|twitter\.com|linkedin\.com|sosyal\.teknofest\.app)$/i.test(target.hostname) &&
+        /(?:^\/$|shar|intent)/i.test(target.pathname)) return;
+    const browserOnly = target.origin !== origin;
+    const url = browserResourceURL(target.href);
+    if (!url || url === self) return;
+    const label = text(link?.text() || link?.attr('title') || link?.attr('aria-label') || '');
+    const named = { url, announcement: true, version: hash(url) };
+    if (isYandexAnnouncementFile(named)) {
+      files.set(url, { ...named, name: 'Yandex Disk ödev dosyası' });
+      return;
+    }
+    const name = link ? attachmentName(link, target) : decodedPath(target).split('/').pop();
+    const extension = announcementFileExtension(name) ||
+      (pdfURL(target) || /^application\/pdf(?:\s*;|$)/i.test(link?.attr('type') || '') ? 'pdf' : '');
+    const indicatedFile = FILE_EXT.test(decodedPath(target)) || link?.attr('download') !== undefined ||
+      [...target.searchParams].some(([key, value]) => FILE_QUERY.test(key) && FILE_EXT.test(value)) ||
+      /(?:^|\/)(?:download[^/]*|attachments?)(?:\/|$)/i.test(target.pathname);
+    if (extension && (indicatedFile || !ASSIGNMENT_LINK.test(decodedPath(target)))) {
+      const fileName = announcementFileExtension(name) ? name.split(/[?#]/)[0] : `Duyuru eki.${extension}`;
+      files.set(url, { ...named, name: fileName.slice(0, 180), extension, ...(browserOnly ? { browserOnly: true } : {}) });
+    } else if (links.size < 20 && ((includeLinks && (!link || link.is('a'))) || sharedDocument(target) || ASSIGNMENT_LINK.test(`${label} ${decodedPath(target)}`))) {
+      links.set(url, { url, title: label.slice(0, 180) || target.hostname });
+    }
+  };
+  for (const el of content.find(selector).add(content.filter(selector)).toArray()) {
+    const link = $(el);
+    if (link.closest('[hidden], [aria-hidden="true"], .disabled, script, style, noscript').length) continue;
+    add(safeResourceTarget(link.attr('href') || link.attr('data') || link.attr('src'), base), link);
+  }
+  // ÜBYS may render links as plain text. Ignore markup and hidden content when extracting them.
+  const visible = content.not('[hidden],[aria-hidden="true"],.disabled').clone();
+  visible.find('a,script,style,noscript,[hidden],[aria-hidden="true"],.disabled').remove();
+  visible.find('br,p,div,li,td,th').prepend(' ').append(' ');
+  visible.filter('td,th').append(' ');
+  for (const link of plainTextLinks(visible.text().slice(0, 30000))) add(new URL(link.href));
+  return { ...(files.size ? { files: [...files.values()] } : {}), ...(links.size ? { links: [...links.values()] } : {}) };
+}
+
+function browserLinks(resources) {
+  const links = new Map((resources.links || []).map(link => [link.url, link]));
+  for (const file of resources.files || []) links.set(file.url, { url: file.url, title: file.name });
+  return links.size ? { links: [...links.values()] } : {};
+}
+
+// Descriptions can contain markup or plain URLs, including links without a file extension.
+export function contentLinks(value, base, plain = false) {
+  if (!value || !/(?:\.[a-z]{2,}|href\s*=|src\s*=|data\s*=)/i.test(value)) return {};
+  const $ = load(plain ? '' : String(value));
+  if (plain) $.root().text(String(value));
+  return browserLinks(announcementResources($, $.root(), base, true));
+}
+
+function pageFiles($, selected, url, page) {
+  const items = [], origin = new URL(url).origin;
+  const selector = 'a[href], object[data], embed[src], iframe[src]';
+  selected.find(selector).add(selected.filter(selector)).each((_, element) => {
+    const link = $(element);
+    if (link.closest('[hidden], [aria-hidden="true"], .disabled').length) return;
+    const target = safeResourceTarget(link.attr('href') || link.attr('data') || link.attr('src'), url);
+    if (!target) return;
+    const path = decodedPath(target);
+    const label = text(link.text()), providedName = link.attr('download') || '';
+    const pdf = pdfURL(target) || PDF_NAME.test(providedName) || PDF_NAME.test(label) ||
+      /^application\/pdf(?:\s*;|$)/i.test(link.attr('type') || '');
+    const browserOnly = target.origin !== origin;
+    const shared = sharedDocument(target);
+    if (!pdf && !shared && (element.name !== 'a' || !FILE_EXT.test(path))) return;
+    const name = label || providedName || text(link.attr('title')) || path.split('/').pop() || 'PDF';
+    const clean = browserResourceURL(target.href);
+    if (!clean) return;
+    const file = { url: clean, name, version: hash(clean) };
+    if (shared && !pdf && browserOnly) file.extension = announcementFileExtension(path) || 'link';
+    if (pdf && !isPdfAttachment(file)) file.extension = 'pdf';
+    if (browserOnly) file.browserOnly = true;
+    items.push(makeItem(page.id, `file/${hash(clean)}`, 'file', name, { course: page.course_name || '', url: clean, files: [file] }));
+  });
+  return items;
+}
+
+const cellSpans = (cell) => ['colspan', 'rowspan'].some(name => cell.attr(name) !== undefined && cell.attr(name) !== '1');
+
+export function parsePage(html, url, page, previous = null, markIncomplete = () => {}) {
   const $ = load(html);
   let selected = page.content_selector ? $(page.content_selector).first() : $('body').length ? $('body') : $.root();
   const recovering = !selected.length;
@@ -719,6 +1005,7 @@ export function parsePage(html, url, page, previous = null) {
   selected.find('script,style,noscript,nav,header,footer,aside,.sidebar,.navbar,input,button,select,textarea').remove();
   for (const selector of page.ignore_selectors || []) selected.find(selector).remove();
   const items = [], tables = selected.find('table').add(selected.filter('table'));
+  const linkRows = page.track_links !== false && ['assignment', 'quiz', 'announcement'].includes(page.kind);
   const ownCells = (row) => $(row).children('th,td').map((_, cell) => {
     const copy = $(cell).clone(); copy.find('table').remove(); return text(copy.text());
   }).get();
@@ -731,8 +1018,30 @@ export function parsePage(html, url, page, previous = null) {
     const headerCells = firstIsHeader ? ownCells(rows[0]) : [];
     const keep = (cells) => ignored.size && firstIsHeader ? cells.filter((_, i) => !ignored.has(String(headerCells[i] || '').toLocaleLowerCase('tr'))) : cells;
     // Boş tablonun "Kayıt bulunamadı" satırı içerik değildir: ödev gibi görünür ve tablo dolup boşaldıkça yeniden bildirilirdi.
-    const values = rows.slice(firstIsHeader ? 1 : 0).map((row) => keep(ownCells(row))).filter((cells) => cells.some(Boolean))
-      .filter((cells) => { const filled = cells.filter(Boolean); return !(filled.length === 1 && EMPTY_TABLE.test(filled[0])); });
+    // Validate simple tables by their original width, before discarding configured columns.
+    const regular = firstIsHeader && headerCells.length > 1 &&
+      !$(rows[0]).children('th').toArray().some(cell => cellSpans($(cell))) &&
+      !rows.some(row => $(row).children('[rowspan]').toArray().some(cell => cellSpans($(cell))));
+    const values = [], rowResources = new Map();
+    for (const row of rows.slice(firstIsHeader ? 1 : 0)) {
+      if (regular && (!$(row).children('td').length || $(row).children('td[colspan]').find('table').length)) continue;
+      const sourceCells = ownCells(row), filled = sourceCells.filter(Boolean);
+      if (!filled.length || filled.length === 1 && EMPTY_TABLE.test(filled[0])) continue;
+      if (regular && (sourceCells.length !== headerCells.length ||
+          $(row).children('td').toArray().some(cell => cellSpans($(cell))))) {
+        markIncomplete();
+        continue;
+      }
+      const cells = keep(sourceCells);
+      if (!cells.some(Boolean)) continue;
+      values.push(cells);
+      if (linkRows && !$(row).closest('[hidden],[aria-hidden="true"],.disabled').length) {
+        const content = $(keep($(row).children('td,th').toArray())).clone();
+        content.find('table,form').remove();
+        const resources = announcementResources($, content, url, true);
+        rowResources.set(cells, page.kind === 'announcement' ? resources : browserLinks(resources));
+      }
+    }
     if (!values.length) return;
     const width = Math.max(...values.map((cells) => cells.length));
     const headers = firstIsHeader ? keep(headerCells) : Array.from({ length: width }, (_, i) => `Sütun ${i + 1}`);
@@ -760,28 +1069,30 @@ export function parsePage(html, url, page, previous = null) {
       cells.forEach((value, i) => { fields[`${headers[i] || `Sütun ${i + 1}`}${headers.indexOf(headers[i]) < i ? ` (${i + 1})` : ''}`] = value; });
       const id = `${tableKey}/${hash(keyCounts.get(key) > 1 ? cells : key)}`;
       items.push(makeItem(page.id, id, page.kind === 'page' ? 'table_row' : page.kind || 'table_row', `${course ? `${course} — ` : ''}${cells.find(Boolean)}`, {
-        course, url: cleanURL(url), fields, body: Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join('\n'),
+        course, url: cleanURL(url), fields, ...rowResources.get(cells), body: Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join('\n'),
       }));
     }
   });
-  if (page.track_links !== false) selected.find('a[href]').each((_, anchor) => {
-    const href = $(anchor).attr('href');
-    if (!FILE_EXT.test(href)) return;
-    let fileURL;
-    try { fileURL = safeURL(URI.resolve(url, href), url); } catch { return; }
-    if (BLOCKED_FILE.test(URI.parse(fileURL).path || '')) return;
-    const name = text($(anchor).text()) || (URI.parse(fileURL).path || '').split('/').pop();
-    const clean = cleanURL(fileURL);
-    items.push(makeItem(page.id, `file/${hash(clean)}`, 'file', name, {
-      course: page.course_name || '', url: clean, files: [{ url: clean, name, version: hash(clean) }],
-    }));
-  });
+  // Table links belong to their own row. Keep only content outside tables for the page summary.
+  const remaining = linkRows && items.length ? selected.not('table').clone() : selected;
+  if (remaining !== selected) remaining.find('table').remove();
+  const resources = page.kind === 'announcement' && linkRows ? announcementResources($, remaining, url, page.track_text !== false || page.track_tables !== false) : null;
+  if (page.track_links !== false && !resources) items.push(...pageFiles($, selected, url, page));
   if (page.track_text !== false && !recovering) {
     selected.find('table').remove();
     selected.find('p,div,li,h1,h2,h3,h4,br,tr').prepend('\n');
     const ignores = (page.ignore_patterns || []).map((pattern) => new RegExp(pattern, 'i'));
     const body = selected.text().split(/\r?\n/).map(text).filter((line) => line && !VOLATILE.test(line) && !ignores.some((rule) => rule.test(line))).join('\n').slice(0, 30000);
-    if (body) items.push(makeItem(page.id, 'text', page.kind || 'page', page.title || page.course_name || text($('title').text()) || page.id, { body, url: cleanURL(url), course: page.course_name || '' }));
+    if (body && !(linkRows && items.length && selected.is('table'))) items.push(makeItem(page.id, 'text', page.kind || 'page', page.title || page.course_name || text($('title').text()) || page.id, {
+      body, url: cleanURL(url), course: page.course_name || '',
+      ...(linkRows && !resources ? browserLinks(announcementResources($, remaining, url, true)) : {}),
+    }));
+  }
+  if (resources?.files?.length || resources?.links?.length) {
+    const summary = items.find(item => item.id === page.id + '/text');
+    if (summary) Object.assign(summary, resources);
+    else items.push(makeItem(page.id, 'announcement-resources', 'announcement', page.title || page.course_name ||
+      text($('title').text()) || 'Duyuru ekleri', { url: cleanURL(url), ...resources }));
   }
   if (previous?.items && page.kind !== 'grade' && (recovering || tables.length === 1)) {
     const matched = restoreTableIdentity(page, url, items, previous, recovering);
@@ -864,6 +1175,7 @@ export const REPEAT_WINDOW = 7 * 86400000;
  * İçeriğin bağlantı ve kimlikten bağımsız özeti. Site kimlik/bağlantı üretimini değiştirse ya da her
  * yüklemede yeniden şifrelese bile aynı ders, aynı başlık ve aynı içerik aynı özeti verir.
  */
+const tracksDescriptionLinks = item => ['assignment', 'quiz', 'event', 'announcement', 'material', 'module', 'forum_post'].includes(item.kind);
 const contentKey = (item) => hash([item.scope, item.kind, item.title, item.course || '', item.body || '', item.fields || {},
   item.dueAt || null, item.material?.extension || '', item.material?.size || null, (item.files || []).map((file) => [file.name, file.size || 0])]);
 
@@ -932,6 +1244,12 @@ function preserveBartinHistory(platform, scope, incoming, now) {
 
 export function mergeSnapshot(state, name, snapshot, now, options = {}) {
   const platform = state.platforms[name] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null, error: null };
+  const site = state.sites?.find(site => site.id === name);
+  if (bulletinSite(site)) {
+    repairBulletins(state, site);
+    snapshot = { ...snapshot, items: snapshot.items.map(bulletinItem) };
+  }
+  if (snapshot.detailRetries) platform.detailRetries = snapshot.detailRetries;
   // A confirmed survey wall establishes a baseline of what was visible, without merging an empty table.
   for (const scope of snapshot.surveyScopes || []) platform.scopes[scope] ||= now;
   // An overview can change before the authoritative exam table. Only the detail may announce that mark.
@@ -999,6 +1317,13 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       if (!confirmRemovals && isPageText(item)) continue;
       const fingerprint = itemFingerprint(item);
       const old = platform.items[item.id];
+      for (const file of item.kind === 'announcement' ? item.files || [] : []) {
+        if (file.browserOnly || !isAnnouncementAttachment(file)) continue;
+        const key = hash(`${name}/${file.url}/${file.version}`);
+        if (!state.archive[key] && !state.fileJobs[key]) {
+          state.fileJobs[key] = { key, platform: name, file, item, attempts: 0, nextAttempt: now, baseline: true };
+        }
+      }
       found.add(item.id);
       const base = contentKey(item), n = (seenContent.get(base) || 0) + 1;
       seenContent.set(base, n);
@@ -1006,6 +1331,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       if (old?.fingerprint === fingerprint) {
         delete old.missingSince;
         old.content = content;
+        if (tracksDescriptionLinks(item)) old.readLinks = true;
         old.item = withoutClassRank(old.item);
         continue;
       }
@@ -1015,10 +1341,18 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       const repeat = !old && (known.has(content) || Boolean(recent[content]));
       // Ara ekran metni diye kaydedilmiş sayfanın gerçek içeriğe dönmesi bir değişiklik değildir.
       const stale = repeat || Boolean(old?.gate);
+      const discoveredOldFiles = item.kind === 'announcement' && !scope.startsWith('classroom/') && old && !old.item.files?.length && !old.item.links?.length && (item.files?.length || item.links?.length) &&
+        itemFingerprint({ ...item, files: undefined, links: undefined }) === old.fingerprint;
+      // The first scan after the parser upgrade can recover hrefs lost from an unchanged description.
+      const recoveredLinks = old && !old.readLinks && !old.item.links?.length && item.links?.length &&
+        (itemFingerprint({ ...item, links: undefined }) === old.fingerprint ||
+          (scope.startsWith('classroom/') && !item.files?.length && old.item.files?.length === 1 &&
+           old.item.files[0].url === old.item.url && old.item.files[0].extension === 'link' &&
+           itemFingerprint({ ...item, links: undefined, files: old.item.files }) === old.fingerprint));
       const previous = previousExamResult(state, name, item, old);
       const change = { item, previous, type: old ? 'updated' : 'new' };
       const unchangedResult = name === 'ubys' && trackedScore(name, item) && sameResult(item.fields, previous?.fields);
-      const notify = !baseline && !stale && !unchangedResult &&
+      const notify = !baseline && !stale && !unchangedResult && !recoveredLinks && !discoveredOldFiles &&
         !overviewIds.has(item.id) && !unpublishedGradeChange(change);
       if (notify) {
         const id = `${name}/${++state.sequence}`;
@@ -1026,7 +1360,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
         changes++;
         batch.push({ id, ...change, jobs: [] });
       }
-      platform.items[item.id] = { scope, fingerprint, item, content };
+      platform.items[item.id] = { scope, fingerprint, item, content, ...(tracksDescriptionLinks(item) ? { readLinks: true } : {}) };
       // Remember each announced mark independently, without changing the raw row in the panel.
       if (item.kind === 'grade' && Object.hasOwn(item.fields || {}, 'Sınav Notu')) {
         const before = examMarks(previous?.fields), current = examMarks(item.fields);
@@ -1275,6 +1609,15 @@ export function fieldDiff(previous, item) {
   return changes.length ? changes.join('\n') : item.body || '';
 }
 
+const PANEL_ROUTES = { grade: 'notlar', assignment: 'teslimler', quiz: 'teslimler', exam: 'teslimler', event: 'teslimler', material: 'dosyalar', file: 'dosyalar' };
+export function panelLink(panelURL, item) {
+  if (typeof panelURL !== 'string' || !/^https:\/\/[^/]+$/.test(panelURL)) return '';
+  if (item?.kind === 'announcement' && (item.links?.length || item.files?.length)) {
+    return `${panelURL}/#/${isAssignmentAnnouncement(item) ? 'dosyalar' : 'duyurular'}`;
+  }
+  return `${panelURL}/#/${PANEL_ROUTES[item?.kind] || 'bugun'}`;
+}
+
 export function digest(name, changes, formatDate, courseCredits = gradeCredits, { panelURL = '' } = {}) {
   const results = changes.map(gradeResults);
   if (results.length && results.every(batch => batch.length)) {
@@ -1302,7 +1645,8 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits, 
   const labels = { new: 'Yeni', updated: 'Güncellendi', removed: 'Kaldırıldı', notice: 'Uyarı', file_ready: 'Dosya hazır' };
   const lines = changes.map((change) => {
     const item = change.item;
-    return `${labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
+    const panel = (item.links?.length || item.files?.length) ? panelLink(panelURL, item) : '';
+    return `${labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${panel ? `\nUniTakip'te gör: ${panel}` : ''}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
   });
   const classroom = changes.every(change => change.item?.scope?.startsWith('classroom/'));
   if (classroom) {
@@ -1311,8 +1655,7 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits, 
     const kind = { assignment: 'ödev', material: 'dosya', announcement: 'duyuru' }[focus.item.kind] || 'içerik';
     const lead = `${focus.type === 'new' ? 'Yeni ' + kind : labels[focus.type]}: ${text(focus.item.title).slice(0, 110)}`;
     const subject = `[UniTakip] ${lead}${changes.length > 1 ? ' +' + (changes.length - 1) : ''} · ${name}`;
-    const panel = /^https:\/\/[^/]+$/.test(panelURL)
-      ? panelURL + '/#/' + ({ assignment: 'teslimler', material: 'dosyalar', announcement: 'bugun' }[focus.item.kind] || 'bugun') : '';
+    const panel = panelLink(panelURL, focus.item);
     const body = [lead, ...lines, ...(panel ? [`UniTakip'te gör: ${panel}`] : [])].join('\n\n').slice(0, 90000);
     const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><p>${escapeHTML(name)}</p><h2>${escapeHTML(lead)}</h2>` +
       lines.map((line, index) => {

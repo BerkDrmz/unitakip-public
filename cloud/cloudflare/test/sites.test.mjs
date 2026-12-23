@@ -603,3 +603,212 @@ test('an address alone selects a known preset or an announcement archive, and ge
   assert.equal(capabilities(generic).pageChanges.level, 'full');
   assert.throws(() => saveSite(state, { base_url: 'http://fen.bartin.edu.tr' }), /https/);
 });
+
+test('tracked ÜBYS PDFs use the visible class download action and return only a PDF', async () => {
+  const { fileDownload } = await import('../src/runtime.js');
+  const { parseUbysCourse } = await import('../src/core.js');
+  const base = 'https://ubys.bartin.edu.tr';
+  const url = base + '/AIS/Student/Class/ClassDetail?classId=class-demo';
+  const config = { ...mail, platforms: { ubys: { ...bartin.ubys } } };
+  const state = emptyState();
+  const file = { Name: 'Ders notu.pdf', FileExtension: '.pdf', EncryptedFileArchiveId: 'private-demo-archive' };
+  const model = { UserId: 17, StudentClassInfo: { CourseName: 'Ağlar', ClassContents: [
+    { Id: 1, IsDownloadableStudents: true, Files: [{ Id: 3, File: file }] },
+  ] } };
+  const embed = (name, value) => `<script>${name} = JSON.parse(Base64.decode("${Buffer.from(JSON.stringify(value)).toString('base64')}"));</script>`;
+  const detail = () => embed('_jsm', model) + embed('EncryptedClassId', 'class-demo');
+  const material = parseUbysCourse(detail(), url, { id: 'p' })[0];
+  state.platforms.ubys = { items: { [material.id]: { item: material } } };
+
+  const display = dashboard(config, state).materials[0];
+  assert.equal(display.sourceUrl, url);
+  assert.doesNotMatch(JSON.stringify(display), /private-demo-archive/);
+  const id = new URL(display.download, base).searchParams.get('id');
+  const posts = [];
+  let valid = true, listed = true, callback = true;
+  const fetcher = async (target, options) => {
+    const address = new URL(target);
+    assert.equal(address.origin, base);
+    assert.equal(options.redirect, 'manual');
+    assert.match(options.headers.Cookie, /ASP.NET_SessionId=ubys-secret/);
+    if (options.method === 'GET' && address.pathname.endsWith('/ClassDetail')) return new Response(detail());
+    if (options.method === 'GET' && address.pathname.endsWith('/GetClassDetailPartial')) {
+      assert.equal(address.searchParams.get('ClassDetailPartial'), '2');
+      assert.equal(address.searchParams.get('UserId'), '17');
+      const action = callback ? 'downloadClassContentFile(this, saveClassContentDownloadLog)' : 'downloadClassContentFile(this);saveClassContentDownloadLog(this)';
+      return new Response(listed ? `<a onclick="${action}" data-class-content-file-id="log-demo" data-file='{"id":"private-demo-archive","name":"Ders notu.pdf"}'>İndir</a>` : '<main>Dosya yok</main>');
+    }
+    posts.push(address.pathname);
+    if (address.pathname.endsWith('/DownloadClassContentFile')) {
+      assert.equal(options.headers.Origin, base);
+      assert.equal(JSON.parse(options.body.get('file')).id, 'private-demo-archive');
+      return new Response(valid ? '%PDF-1.7' : 'server error', { headers: { 'Content-Type': 'application/octet-stream' } });
+    }
+    assert.ok(address.pathname.endsWith('/SaveClassSyllabusContentDownloadLog'));
+    assert.deepEqual(JSON.parse(options.body), { classContentFileId: 'log-demo' });
+    return new Response(null, { status: 204 });
+  };
+  const result = await fileDownload(config, state, id, fetcher);
+  assert.equal(result.name, file.Name);
+  assert.equal(result.type, 'application/pdf');
+  assert.equal(await new Response(result.body).text(), '%PDF-1.7');
+  assert.deepEqual(posts, ['/AIS/Common/File/DownloadClassContentFile']);
+  callback = false;
+  assert.equal(await new Response((await fileDownload(config, state, id, fetcher)).body).text(), '%PDF-1.7');
+  assert.deepEqual(posts.slice(1), [
+    '/AIS/Common/File/DownloadClassContentFile',
+    '/AIS/Student/Class/SaveClassSyllabusContentDownloadLog',
+  ]);
+  valid = false;
+  await assert.rejects(fileDownload(config, state, id, fetcher), { code: 'site' });
+  assert.equal(posts.length, 4);
+  listed = false;
+  await assert.rejects(fileDownload(config, state, id, fetcher), { code: 'not_found' });
+  model.StudentClassInfo.ClassContents[0].IsDownloadableStudents = false;
+  await assert.rejects(fileDownload(config, state, id, fetcher), { code: 'not_found' });
+  await assert.rejects(fileDownload(config, state, 'https://elsewhere.test/', fetcher), { code: 'not_found' });
+  assert.equal(posts.length, 4);
+});
+
+test('Öğreniyorum uses its current site session and Classroom attachments open through the document owner', async () => {
+  const { fileDownload } = await import('../src/runtime.js');
+  const { makeItem } = await import('../src/core.js');
+  const { classroomItem } = await import('../src/classroom.js');
+  const config = { ...mail, platforms: { ogreniyorum: bartin.ogreniyorum } };
+  const state = emptyState();
+  const link = 'https://ogreniyorum.net/mooc/index.php?do=icerikpdf&konu=opaque-id';
+  const ogren = makeItem('learning', 'pdf/1', 'material', 'Konu özeti', {
+    url: bartin.ogreniyorum.base_url, material: { url: link, extension: 'pdf', opensSource: false },
+  });
+  state.platforms.ogreniyorum = { items: { [ogren.id]: { item: ogren } } };
+  const classroom = saveSite(state, { base_url: 'https://classroom.google.com/' });
+  const item = classroomItem({ name: 'Ders' }, 'assignment', 'scope', {
+    id: '1', title: 'Ödev', materials: [
+      { driveFile: { driveFile: { title: 'Konu.pdf', alternateLink: 'https://drive.google.com/file/d/demo/view' } } },
+      { link: { title: 'Yönetim.pdf', url: 'https://169.254.169.254/latest/' } },
+    ],
+  });
+  state.platforms[classroom.id] = { items: { [item.id]: { item } } };
+  const materials = dashboard(config, state).materials;
+  assert.equal(materials.length, 2);
+  assert.equal(materials.find(file => file.title === 'Konu.pdf').download, null);
+  const material = materials.find(file => file.title === 'Konu özeti');
+  const id = new URL(material.download, link).searchParams.get('id');
+  const document = `%PDF-1.7\n${'x'.repeat(80000)}\nstartxref\n0\n%%EOF\n`;
+  const file = await fileDownload(config, state, id, async (url, options) => {
+    assert.equal(url, link);
+    assert.equal(options.headers.Cookie, 'PHPSESSID=cookie-secret');
+    const parts = [document.slice(0, -3), document.slice(-3) + '<!DOC', 'TYPE html><div>' + 'x'.repeat(6050)];
+    return new Response(new ReadableStream({
+      pull(controller) {
+        const next = parts.shift();
+        if (next) controller.enqueue(new TextEncoder().encode(next));
+        else controller.close();
+      },
+    }), { headers: { 'Content-Type': 'application/pdf' } });
+  });
+  assert.equal(file.name, 'Konu özeti.pdf');
+  assert.equal(await new Response(file.body).text(), document);
+});
+
+test('ÜBYS announcement files are archived, listed beside the notice, and downloadable after source login expires', async () => {
+  const { fileDownload } = await import('../src/runtime.js');
+  const { emptyState, mergeSnapshot, parseUbysAnnouncements } = await import('../src/core.js');
+  const base = 'https://ubys.bartin.edu.tr';
+  const url = base + '/AIS/Student/Class/ClassDetail?classId=example';
+  const page = { id: 'ders', url, kind: 'announcement' };
+  const tab = `<table id="announcementTable"><tbody><tr><td>1</td><td>10.12.2026</td><td>1. Ödev</td>
+    <td>Yönerge için <a href="/files/odev.pdf">buraya</a>, <a href="/homework/42">Ödev teslimi</a>
+    ve <a href="https://docs.school.edu/files/ornek.zip">örnek</a>.
+    <a href="/Account/Logout?file=odev.pdf">yoksay</a>
+    <a hidden href="/files/gizli.pdf">gizli</a></td>
+    <td><a href="/files/odev.docx">Yönerge</a><a href="/files/odev.pdf">Tekrar</a></td></tr></tbody></table>`;
+  const [notice] = parseUbysAnnouncements(tab, url, page, 'Örnek Ders');
+  assert.deepEqual(notice.files.map(file => file.name), ['odev.pdf', 'ornek.zip', 'odev.docx']);
+  assert.deepEqual(notice.links.map(link => link.title), ['Ödev teslimi']);
+  const config = { ...mail, platforms: { ubys: { ...bartin.ubys, pages: [page], download_files: false } } };
+  const state = emptyState(); ensureSites(state, config); state.armed = true;
+  const { files, links, ...previous } = notice;
+  const now = Date.now();
+  mergeSnapshot(state, 'ubys', { items: [previous], complete: [notice.scope], errors: [] }, now - 1000);
+  mergeSnapshot(state, 'ubys', { items: [notice], complete: [notice.scope], errors: [] }, now);
+  assert.equal(Object.values(state.fileJobs).length, 2);
+  assert.deepEqual(state.pending, {}, 'discovering the attachments of an older notice does not send it again');
+  state.intervalMinutes = 60; state.nextFullAt = Date.now() + 600000;
+  state.lastDailySummary = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(Date.now());
+  const data = new Map();
+  const store = { ...memoryStore(state), archive: async (sha, bytes) => data.set(sha, bytes),
+    read: async name => data.get(name.split('/').at(-1)) };
+  const pdf = '%PDF-1.7\n1 0 obj\nendobj\nstartxref\n0\n%%EOF\n';
+  const requested = [];
+  const fetcher = async (target, request) => {
+    const u = new URL(target);
+    requested.push(u.pathname);
+    assert.equal(u.origin, base);
+    if (u.pathname === '/files/odev.pdf') return new Response(pdf + '<html>Portal layout</html>', { headers: { 'Content-Type': 'application/pdf' } });
+    if (u.pathname === '/files/odev.docx') return new Response(new Uint8Array([80,75,3,4]), { headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' } });
+    return Response.json(0);
+  };
+  await tick(config, store, () => { throw new Error('No mail expected'); }, { ...fast, fetcher });
+  const current = await store.load();
+  const projected = dashboard(config, current);
+  const [view] = projected.sites[0].announcements;
+  assert.equal(view.course, 'Örnek Ders');
+  assert.equal(view.assignment, true);
+  const assignmentFiles = projected.materials.filter(file => file.assignmentTitle === notice.title);
+  assert.equal(assignmentFiles.length, 3);
+  assert.ok(assignmentFiles.some(file => file.title === 'odev.pdf' && file.archived && file.download));
+  assert.deepEqual(view.files.map(file => [file.title, file.archived, Boolean(file.download)]),
+    [['odev.pdf', true, true], ['ornek.zip', false, false], ['odev.docx', true, true]]);
+  assert.equal(view.links[0].url, base + '/homework/42');
+  assert.ok(requested.includes('/files/odev.docx'));
+  const id = new URLSearchParams(view.files[0].download.split('?')[1]).get('id');
+  const cached = await fileDownload(config, current, id, async () => { assert.fail('archived file should not request the source'); }, store);
+  assert.equal(await new Response(cached.body).text(), pdf);
+  assert.deepEqual(current.pending, {});
+});
+
+test('plain-text ÜBYS Yandex links download through the public file API and never receive school cookies', async () => {
+  const { fileDownload } = await import('../src/runtime.js');
+  const { mergeSnapshot, parseUbysAnnouncements } = await import('../src/core.js');
+  const base = 'https://ubys.bartin.edu.tr';
+  const share = 'https://disk.yandex.com.tr/i/Example_share';
+  const page = { id: 'ders', url: base + '/AIS/Student/Class/ClassDetail?classId=example', kind: 'announcement' };
+  const markup = `<table id="announcementTable"><tbody><tr><td>1</td><td>11.12.2026</td><td>Ödev</td>
+    <td><p>Dosyayı bu adresten açın: (${share}).</p><span hidden>https://disk.yandex.com.tr/i/Hidden_share</span>
+    <a href="${share}">Aynı dosya</a><div>https://disk.yandex.com.tr/i/Other_share</div></td><td></td></tr></tbody></table>`;
+  const [item] = parseUbysAnnouncements(markup, page.url, page);
+  assert.deepEqual(item.files.map(file => file.url), [share, 'https://disk.yandex.com.tr/i/Other_share']);
+  const config = { ...mail, platforms: { ubys: { ...bartin.ubys, pages: [page] } } }, state = emptyState();
+  ensureSites(state, config);
+  mergeSnapshot(state, 'ubys', { items: [item], errors: [], complete: [item.scope] }, Date.now());
+  const file = dashboard(config, state).sites[0].announcements[0].files[0];
+  assert.ok(file.download);
+  const id = new URL(file.download, base).searchParams.get('id');
+  const pdf = '%PDF-1.7\nbody\nstartxref\n0\n%%EOF\n', routes = [];
+  const fetcher = async (target, request) => {
+    const u = new URL(target);
+    routes.push(u.origin);
+    assert.ok(!request.headers.Cookie);
+    assert.ok(!request.headers.Authorization);
+    if (u.hostname === 'cloud-api.yandex.net') {
+      assert.equal(u.pathname, '/v1/disk/public/resources');
+      assert.equal(u.searchParams.get('public_key'), share);
+      return Response.json({ type: 'file', name: 'Ödev.pdf', size: pdf.length, file: 'https://downloader.disk.yandex.ru/disk/signed?token=test' });
+    }
+    if (u.hostname === 'downloader.disk.yandex.ru') {
+      assert.equal(u.search, '?token=test');
+      return new Response(null, { status: 302, headers: { Location: 'https://mds.storage.yandex.net/rdisk/signed?token=storage' } });
+    }
+    assert.equal(u.search, '?token=storage');
+    return new Response(pdf, { headers: { 'Content-Type': 'application/pdf' } });
+  };
+  const fetched = await fileDownload(config, state, id, fetcher);
+  assert.equal(fetched.name, 'Ödev.pdf');
+  assert.equal(await new Response(fetched.body).text(), pdf);
+  assert.deepEqual(routes, ['https://cloud-api.yandex.net', 'https://downloader.disk.yandex.ru', 'https://mds.storage.yandex.net']);
+  await assert.rejects(fileDownload(config, state, id, async target => {
+    assert.equal(new URL(target).hostname, 'cloud-api.yandex.net');
+    return Response.json({ type: 'file', name: 'Ödev.pdf', size: pdf.length, file: 'https://downloader.disk.yandex.ru.evil.example/disk/signed' });
+  }), { code: 'unsafe' });
+});

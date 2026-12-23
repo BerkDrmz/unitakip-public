@@ -93,3 +93,47 @@ test('generic content remains detectable when no public announcement listing can
   assert.deepEqual(r.items.map((item) => item.kind), ['page']);
   assert.equal(r.formats, undefined);
 });
+
+test('ordinary faculty notices keep their source, PDF and application link with bounded silent backfill', async () => {
+  const state = emptyState(), config = { platforms: {} };
+  const base = 'https://fen.bartin.edu.tr/';
+  const site = saveSite(state, { base_url: base + 'duyuru-arsiv.html' });
+  const platform = effectiveSites(state, config).active[site.id];
+  const archive = platform.pages[0].url;
+  const page = '<main>' + [3,2,1].map(i => '<article><time>0'+i+'/12/2026</time><a href="/duyurular/'+i+'.html">Burs '+i+'</a></article>').join('') + '</main>';
+  const hits = [];
+  const mock = { request: async url => {
+    hits.push(url);
+    if (url === archive) return { url, text: page };
+    if (url.endsWith('3.html')) throw Error('offline');
+    return { url, text: `<main><div class="content-area"><div class="col-lg-12">
+      <a href="https://wa.me/?text=example">Paylaş</a>
+      <nav><a href="/menu.pdf">Menü</a></nav>
+      <a href="/forms/apply">Başvuru formu</a>
+      <object data="/files/rehber.pdf"></object><a href="/files/rehber.pdf">Rehber</a>
+      <iframe src="https://cdn.bartin.edu.tr/fen/liste.PDF"></iframe>
+      <a href="https://private.local/x.pdf">Gizli</a>
+      <a href="javascript:alert(1)">Yasak</a></div></div></main>` };
+  }};
+  const now = Date.now();
+  mergeSnapshot(state,site.id,await webSnapshot(platform,mock),now);
+  hits.length = 0;
+  async function scan() {
+    const previous = state.platforms[site.id];
+    const next = await webSnapshot(platform,mock,null,previous.formats,previous,{readDetails:true});
+    mergeSnapshot(state,site.id,next,now);
+  }
+  await scan();
+  assert.deepEqual(hits,[archive,base+'duyurular/3.html',base+'duyurular/2.html']);
+  const view = dashboard(config,state);
+  assert.equal(view.sites[0].announcements.length,3);
+  const notice = view.sites[0].announcements.find(a => a.title === 'Burs 2');
+  assert.equal(notice.url,base+'duyurular/2.html');
+  assert.deepEqual(notice.links,[{title:'Başvuru formu', url:base+'forms/apply'}]);
+  assert.deepEqual(notice.files.map(f=>[f.title,f.pdf,Boolean(f.download)]),[['rehber.pdf',true,true],['liste.PDF',true,false]]);
+  assert.deepEqual(view.tasks,[]);
+  hits.length=0;
+  await scan();
+  assert.deepEqual(hits,[archive,base+'duyurular/1.html']);
+  assert.deepEqual(state.pending,{});
+});

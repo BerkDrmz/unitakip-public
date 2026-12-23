@@ -1,3 +1,4 @@
+import { NextDeadline } from "../components/next-deadline.jsx";
 import { useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { AlertTriangle, ArrowRight, PauseCircle, RefreshCw } from "lucide-react";
@@ -73,7 +74,7 @@ export function TodayPage({ data, tasks, active, working, checkBusy, onCheck, on
 
   return (
     <div className="space-y-12 lg:space-y-14">
-      <header className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
+      <header className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-end 2xl:grid-cols-[minmax(0,1fr)_24rem]">
         <div>
           <div className="flex items-center gap-2">
             <span className="chip-ink">01</span>
@@ -90,12 +91,15 @@ export function TodayPage({ data, tasks, active, working, checkBusy, onCheck, on
             </span>
             {active && data.nextFullAt && !working && <span>· Sonraki {time(data.nextFullAt)}</span>}
           </p>
+          <Magnetic className="mt-6 hidden w-fit lg:inline-flex">
+            <Button className="w-fit" icon={RefreshCw} busy={working || checkBusy} disabled={!active} onClick={onCheck}>
+              {working ? "Kontrol ediliyor" : "Şimdi kontrol et"}
+            </Button>
+          </Magnetic>
         </div>
-        <Magnetic className="hidden w-fit lg:inline-flex">
-          <Button size="lg" className="w-fit" icon={RefreshCw} busy={working || checkBusy} disabled={!active} onClick={onCheck}>
-            {working ? "Kontrol ediliyor" : "Şimdi kontrol et"}
-          </Button>
-        </Magnetic>
+        <Reveal delay={0.35} y={22} className="sm:max-w-md xl:max-w-none">
+          <NextDeadline task={upcoming[0]} onOpen={onOpen} />
+        </Reveal>
       </header>
 
       {(!active || issues.length > 0) && (

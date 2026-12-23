@@ -1,3 +1,4 @@
+import { LinkedText } from "./linked-text.jsx";
 import { useMemo } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -263,7 +264,7 @@ export function ActivityFeed({ activity, compact = false }) {
           <ActivityIcon entry={e} />
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-3">
-              <p className="min-w-0 text-sm leading-snug font-medium wrap-anywhere">{clean(e.title)}</p>
+              <p className="min-w-0 text-sm leading-snug font-medium wrap-anywhere"><LinkedText text={clean(e.title)} /></p>
               <time className="shrink-0 text-xs text-ink-3 tabular" dateTime={e.sentAt ? new Date(e.sentAt).toISOString() : undefined}>
                 {compact ? relative(e.sentAt) : time(e.sentAt)}
               </time>
@@ -277,7 +278,7 @@ export function ActivityFeed({ activity, compact = false }) {
             </p>
             {e.detail && !compact && (
               <p className="mt-2 rounded-2xl border-l-2 border-rule-strong bg-wash/60 px-3 py-2 text-[0.8125rem] leading-relaxed whitespace-pre-line wrap-anywhere text-ink-2 tabular">
-                {clean(e.detail)}
+                <LinkedText text={clean(e.detail)} />
               </p>
             )}
           </div>

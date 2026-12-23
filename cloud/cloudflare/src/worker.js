@@ -441,11 +441,11 @@ export class Monitor {
       } catch { return json({ error: 'storage' }, 503); }
     }
     if (path === '/panel/file') {
-      // Takip edilen bir Moodle dosyasını panel oturumuyla indirir. İçerik her zaman ek olarak verilir; panel alan adında çalıştırılamaz.
+      // Takip edilen bir dosyayı panel oturumuyla indirir. İçerik her zaman ek olarak verilir; panel alan adında çalıştırılamaz.
       if (request.method !== 'GET') return json({ error: 'method' }, 405);
       try {
         const config = this.configuration(), store = new Store(this.ctx.storage, this.env.STATE_KEY);
-        const file = await fileDownload(config, await store.load(), new URL(request.url).searchParams.get('id'));
+        const file = await fileDownload(config, await store.load(), new URL(request.url).searchParams.get('id'), undefined, store);
         const safeType = /^(?:application\/(?:pdf|zip|msword|octet-stream|vnd\.[\w.+-]+)|text\/plain|image\/(?:png|jpeg|gif))\b/i.test(file.type) ? file.type : 'application/octet-stream';
         const name = file.name.replace(/[\r\n"\\/]/g, '_').slice(0, 180) || 'dosya';
         return new Response(file.body, { headers: {
