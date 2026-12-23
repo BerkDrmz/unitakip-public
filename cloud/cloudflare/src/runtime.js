@@ -397,13 +397,17 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   const round = { startedAt: resumed?.startedAt || now, done: [...(resumed?.done || [])] };
   const budget = { used: 0, limit: SUBREQUEST_BUDGET };
   let mails = 0, deferred = false;
-  const flush = (urgentOnly = false) => flushQueue(state, { save: (value) => store.save(value), urgentOnly,
+  const flush = (urgentOnly = false, filter) => flushQueue(state, { save: (value) => store.save(value), urgentOnly, filter,
     quota: () => Date.now() < deadline - 35000 && mails < 6 ? 1 : 0,
     send: async (name, group) => { mails++; await sendGroup(connect, config, state, store, name, group); recordUsage(state, now, { run: false, mails: 1 }); } }, now);
   const { active, problems } = siteSetup(config, state, now);
   for (const [name, code] of Object.entries(problems)) recordProblem(state, name, code, now);
   if (Object.keys(problems).length) { await store.save(state); await flush(true); }
   const clients = {}, entries = Object.entries(active), contacted = new Set(); let completedLoop = true, reads = 0;
+  // Sadece tarama sırasını değiştir. Panel sırası ve sitelerin kayıtları aynı kalır.
+  const gradeFirst = active.ubys?.type === 'webpages' && new URL(active.ubys.base_url).origin === UBYS_ORIGIN &&
+    active.ubys.features?.grades !== false && active.ubys.pages.some(page => page.kind === 'grade');
+  if (gradeFirst) entries.sort(([a], [b]) => Number(b === 'ubys') - Number(a === 'ubys'));
   // Bir dosya işi, sitenin o turda oturum yoklamasına ihtiyacı olmasa da çalışabilir.
   const getClient = name => clients[name] ||= clientFor(active[name], state.platforms[name], deadline,
     { ...options, budget, minIntervalMs: manual ? 1000 : 1500 });
@@ -412,13 +416,22 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   const progress = (current) => options.onProgress?.({ startedAt: now, full, completed: checked.size, total: entries.length, current });
   const postpone = () => { completedLoop = false; deferred = true; };
   // Oturumu boşta kalınca düşen siteler çerezle bağlananlardır; Moodle anahtarı boşta kalmakla düşmez.
-  const needsPing = (name) => active[name].type === 'webpages' && active[name].cookies?.length && !contacted.has(name);
+  const needsPing = (name) => {
+    if (active[name].type !== 'webpages' || !active[name].cookies?.length || contacted.has(name)) return false;
+    // Birkaç saniye sonra gelen devam alarmında bu turda başarıyla okunan oturumu tekrar yoklama.
+    const record = state.platforms[name];
+    const fresh = scheduled === 'alarm' && resumed && checked.has(name) && record?.lastSuccess >= round.startedAt &&
+      record.lastSuccess <= now && now - record.lastSuccess < 120000 && !record.error && !record.healthIncident &&
+      !record.partial?.length && !record.readRetry && !record.networkRetryAt && !record.ubysAuthCheck;
+    return !fresh;
+  };
   const reserve = (except) => PING_COST * entries.filter(([name]) => name !== except && needsPing(name)).length;
   /** Bir sitenin bu kontroldeki tek ziyareti: tam okuma (read) ya da tek istekli oturum yoklaması. 'defer': pay yetmedi. */
   const visit = async (name, platform, read) => {
     const startedWith = budget.used;
     const previousCookies = JSON.stringify(state.platforms[name]?.cookies || platform.cookies || []);
     const hadError = Boolean(state.platforms[name]?.error || state.platforms[name]?.healthIncident);
+    let checkedGrades = false;
     const client = getClient(name);
     progress(name);
     const trusted = structuredClone(client.cookies);
@@ -433,6 +446,9 @@ export async function tick(config, store, connect, { force = false, scheduled = 
           validationRetry(previous, 'structure', client.revision, now, data.errors);
         mergeSnapshot(state, name, data, now, { notifyRemoved: platform.notify_removed, downloadExisting: false });
         const record = state.platforms[name];
+        checkedGrades = gradeFirst && name === 'ubys';
+        if (checkedGrades && !data.errors.length && platform.pages.filter(page => page.kind === 'grade').every(page =>
+          data.complete.includes(page.id))) record.lastGradeCheckAt = now;
         delete record.readRetry;
         delete record.networkRetryAt;
         delete record.networkAwaitingFull;
@@ -523,6 +539,9 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     // Kesinti başına bir kez: site düzelmeden aynı uyarı her gün yinelenmez.
     if (last && now - last >= 86400000) queueNotice(state, `stale/${name}/${last}`, name, '24 saattir başarılı kontrol yok', siteName(state, name), now, { once: true });
     if (read || hadError || JSON.stringify(client.cookies) !== previousCookies) await store.save(state);
+    // Kalıcı kayıttan sonra, diğer siteler ve dosya işleri başlamadan normal gönderim payını kullan.
+    if (checkedGrades) await flush(false, change => change.platform === name && change.item.kind === 'grade' &&
+      ['new', 'updated'].includes(change.type));
     checked.add(name); progress(null);
     return 'ok';
   };
@@ -531,7 +550,8 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     for (const [name, platform] of entries) {
       if (round.done.includes(name)) continue; // bu turda zaten okundu
       if (Date.now() > deadline - 30000 || budget.used >= SUBREQUEST_BUDGET) { postpone(); break; }
-      const cost = state.platforms[name]?.readCost || 0, spare = reserve(name);
+      // İlk taramada henüz ölçüm yoksa sayfa sayısı, sığmayacak okumaya başlamayı önler.
+      const cost = state.platforms[name]?.readCost || platform.pages?.length || 0, spare = reserve(name);
       if (reads === 0) {
         // Kontrolün ilk okuması: ihtiyacı biliniyor ve sığıyorsa öteki sitelerin yoklamasına pay bırakır.
         budget.limit = cost && cost <= SUBREQUEST_BUDGET - spare ? SUBREQUEST_BUDGET - spare : SUBREQUEST_BUDGET;

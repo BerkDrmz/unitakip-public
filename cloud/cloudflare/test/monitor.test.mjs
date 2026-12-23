@@ -652,3 +652,69 @@ test('only a permanent rejection of the mail content triggers a retry without at
     assert.ok(attempts[0].writes.some(line => line.includes('Content-Disposition: attachment')));
   }
 });
+
+function splitGradeScan() {
+  const base = 'https://ubys.bartin.edu.tr';
+  const grade = { id: 'grades', kind: 'grade', url: base + '/results', content_selector: '#grades', track_text: false };
+  const table = score => `<table id="grades"><tr><th>Sınav</th><th>Not</th></tr><tr><td>Vize</td><td>${score}</td></tr></table>`;
+  const pages = (base, count) => Array.from({ length: count }, (_, i) => ({ id: 'p' + i, url: base + '/p' + i }));
+  const site = id => ({ type: 'webpages', base_url: `https://${id}.uni.edu.tr/`, pages: pages(`https://${id}.uni.edu.tr`, 20) });
+  const config = { ...mailConfig, platforms: { a: site('a'), b: site('b'),
+    ubys: { type: 'webpages', base_url: base + '/', pages: [grade, ...pages(base, 5)],
+      cookies: [{ name: 'session', value: 'original', domain: 'ubys.bartin.edu.tr', path: '/', expires: -1 }] } } };
+  const state = emptyState(), now = Date.now();
+  Object.assign(state, { armed: true, intervalMinutes: 10, nextFullAt: now - 1, lastStatusReportAt: now,
+    lastDailySummary: new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(now) });
+  mergeSnapshot(state, 'ubys', snap(parsePage(table(''), grade.url, grade), [grade.id]), now - 600000);
+  for (const id of ['a', 'b']) mergeSnapshot(state, id, snap([], []), now - 600000);
+  const events = [], store = { load: async () => structuredClone(state), save: async next => {
+    for (const key of Object.keys(state)) delete state[key];
+    Object.assign(state, structuredClone(next));
+  } };
+  const run = (scheduled, reject = false) => tick(config, store, (...args) => {
+    events.push('mail');
+    return smtpMock({ rejectMail: reject }).connect(...args);
+  }, { scheduled, pause: async () => {}, fetcher: async url => {
+    events.push(url);
+    if (url === grade.url) return new Response(table('82'));
+    if (url.endsWith('/GetMyNewMessagesCount')) return Response.json(0);
+    return new Response(`<main><p>İçerik ${new URL(url).pathname}</p></main>`);
+  } });
+  return { state, events, run, grade };
+}
+
+test('ÜBYS sends a confirmed mark before other sites and a quick continuation reads only outstanding pages', async () => {
+  const { state, events, run, grade } = splitGradeScan();
+  const first = await run('cron');
+  assert.equal(events[0], grade.url);
+  assert.ok(events.includes('mail') && events.indexOf('mail') < events.findIndex(url => url.includes('a.uni.edu.tr')));
+  assert.equal(first.fastPending, true);
+  assert.equal(first.pending, 0);
+  assert.equal(state.platforms.ubys.lastGradeCheckAt, state.lastTick);
+  assert.equal(state.activity.at(-1).category, 'grade');
+  assert.deepEqual(state.fullRound.done, ['ubys', 'a']);
+  assert.equal(first.usage.requests, 26);
+  const last = await run('alarm');
+  assert.equal(last.usage.requests, 46);
+  assert.equal(last.usage.peak, 26);
+  assert.equal(last.usage.mails, 1);
+  assert.equal(last.fastPending, false);
+  assert.equal(state.fullRound, undefined);
+  assert.equal(events.filter(url => url === grade.url).length, 1);
+  assert.equal(events.filter(url => url === 'mail').length, 1);
+  assert.equal(Object.keys(state.platforms.b.items).length, 20);
+});
+
+test('a delayed continuation still checks the session and preserves the grade retry after SMTP rejection', async () => {
+  const { state, events, run } = splitGradeScan();
+  await run('cron', true);
+  const queued = Object.values(state.pending).find(change => change.item.kind === 'grade');
+  assert.equal(queued?.attempts, 1);
+  state.fullRound.startedAt -= 5 * 60000;
+  state.platforms.ubys.lastSuccess -= 5 * 60000;
+  state.platforms.ubys.lastConnectivityAt -= 5 * 60000;
+  await run('alarm');
+  assert.ok(events.some(url => url.endsWith('/GetMyNewMessagesCount')));
+  assert.equal(state.pending[queued.id].attempts, 1);
+  assert.equal(events.filter(url => url === 'mail').length, 1);
+});
