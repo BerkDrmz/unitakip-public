@@ -64,6 +64,22 @@ export function groupGrades(records) {
   return rows;
 }
 
+// ÜBYS puts "Girmedi" in overview rows even before an exam takes place.
+export function examDisplayValue(value, status) {
+  const text = String(value ?? "").trim();
+  if (!text || /^[-–—]+$/.test(text)) return "—";
+  if (/^(?:girmedi|gr)(?:\s*\(gr\))?$/.test(normalized(text).replaceAll("ı", "i"))) {
+    return status === "published" ? "Girmedi (GR)" : "—";
+  }
+  return text;
+}
+
+export function gradeCounts(records) {
+  const published = records.filter(r => r.status === "published").length;
+  const pending = records.filter(r => r.status === "pending").length;
+  return { all: published + pending, published, pending };
+}
+
 /** Ders başına kart görünümü: her kayıt korunur, yalnızca görüntüleme amaçlı gruplanır. */
 export function groupByCourse(records) {
   const courses = new Map();
@@ -71,7 +87,8 @@ export function groupByCourse(records) {
     const course = String(record.course || "").trim() || "Ders bilgisi olmayan kayıtlar";
     const key = JSON.stringify([record.platform, normalized(course)]);
     if (!courses.has(key)) courses.set(key, { id: key, course, platform: record.platform, entries: [] });
-    const label = examLabel(record);
+    const courseInfo = record.status === "record" && record.fields?.["Ders Kodu"] && record.fields["Ders Adı"];
+    const label = courseInfo ? "Ders bilgileri" : examLabel(record);
     const title = String(record.title || "").startsWith(`${record.course} — `)
       ? record.title.slice(record.course.length + 3)
       : record.title;

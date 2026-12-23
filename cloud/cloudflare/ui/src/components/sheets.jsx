@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight, CalendarClock, Mail } from "lucide-react";
 import { Button, Chip, PlatformDot, Sheet, buttonVariants } from "./ui/primitives.jsx";
+import { examDisplayValue } from "../grade-groups.js";
 import { kindLabel } from "./agenda.jsx";
 import { clean, longDay, time, urgency } from "../lib/format.js";
 import { platformLabel, siteList } from "../lib/meta.js";
@@ -10,9 +11,13 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
   const u = urgency(task.dueAt, now);
   const isGrade = task.kind === "grade";
   const fields = Object.entries(task.fields || {}).filter(([, v]) => clean(v).trim());
+  const feedback = isGrade && fields.find(([key, value]) =>
+    /^geri\s*bildirim$/i.test(key) && !/^[-–—]+$/.test(clean(value).trim()),
+  );
+  const gridFields = fields.filter(field => field !== feedback);
   return (
     <Sheet
-      title={clean(task.title)}
+      title={isGrade ? <span className="wrap-anywhere">{clean(task.title)}</span> : clean(task.title)}
       onClose={onClose}
       eyebrow={
         <div className="flex flex-wrap items-center gap-2">
@@ -37,7 +42,10 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
         </>
       }
     >
-      {task.course && <p className="-mt-1 mb-5 text-[0.9375rem] text-ink-2">{clean(task.course)}</p>}
+      {task.course && <p className="-mt-1 mb-5 text-[0.9375rem] wrap-anywhere text-ink-2">{clean(task.course)}</p>}
+      {task.ubysExam && task.status !== "published" && (
+        <p className="mb-4 text-sm text-ink-2">{task.surveyRequired ? "İlan bilgisi kapalı" : "İlan bekleniyor"}</p>
+      )}
       {!isGrade && (
         <div className="mb-5 flex items-center gap-4 rounded-2xl bg-wash/70 px-4 py-3.5">
           <CalendarClock className="size-5 shrink-0 text-ink-3" strokeWidth={1.7} />
@@ -49,20 +57,31 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
           </div>
         </div>
       )}
-      {fields.length > 0 && (
-        <dl className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule sm:grid-cols-3">
-          {fields.slice(0, 18).map(([k, v]) => (
-            <div key={k} className="bg-card px-4 py-3">
-              <dt className="truncate text-xs text-ink-3">{clean(k)}</dt>
-              <dd className={cn("mt-0.5 font-display text-[0.9375rem] font-semibold tabular", isGrade ? "truncate" : "break-words")} title={clean(v)}>
-                {clean(v)}
-              </dd>
-            </div>
-          ))}
+      {gridFields.length > 0 && (
+        <dl className={cn("mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule", !isGrade && "sm:grid-cols-3")}>
+          {gridFields.slice(0, 18).map(([k, v]) => {
+            const label = task.ubysExam && k === "Sütun 1" ? "Sınav" : task.ubysExam && k === "Sütun 2" ? "Not" : k;
+            const value = task.ubysExam && ["Sınav Notu", "Sütun 2", "Mazeret"].includes(k)
+              ? examDisplayValue(clean(v), task.status) : clean(v);
+            return (
+              <div key={k} className={cn("min-w-0 bg-card px-4 py-3", isGrade && "last:odd:col-span-2")}>
+                <dt className={cn("text-xs text-ink-3", isGrade ? "wrap-anywhere" : "truncate")}>{clean(label)}</dt>
+                <dd className={cn("mt-0.5 font-display text-[0.9375rem] font-semibold tabular", isGrade ? "wrap-anywhere" : "break-words")} title={value}>
+                  {value}
+                </dd>
+              </div>
+            );
+          })}
         </dl>
       )}
+      {feedback && (
+        <div className="mb-5 rounded-2xl bg-wash/60 px-4 py-3">
+          <h3 className="text-xs font-medium text-ink-2">Geri bildirim</h3>
+          <p className="mt-1 text-sm leading-relaxed wrap-anywhere whitespace-pre-line">{clean(feedback[1])}</p>
+        </div>
+      )}
       {task.body ? (
-        <p className="max-h-72 overflow-y-auto text-[0.9375rem] leading-relaxed whitespace-pre-line text-ink-2">{clean(task.body)}</p>
+        <p className="max-h-72 overflow-y-auto text-[0.9375rem] leading-relaxed wrap-anywhere whitespace-pre-line text-ink-2">{clean(task.body)}</p>
       ) : (
         !fields.length && <p className="text-sm text-ink-3">Ek açıklama yok. Ayrıntılar kaynak platformda.</p>
       )}

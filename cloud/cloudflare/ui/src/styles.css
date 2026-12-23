@@ -354,3 +354,33 @@
 .spin {
   animation: spin-slow 0.9s linear infinite;
 }
+
+@layer utilities {
+  /* İki sütunlu sayfada da tek bir ders kartı telefon kadar dar olabilir. */
+  .exam-label {
+    display: none;
+  }
+  @container (width < 23rem) {
+    .exam-results, .exam-results tbody, .exam-results tr {
+      display: block;
+    }
+    .exam-results thead {
+      @apply sr-only;
+    }
+    .exam-results .exam-row {
+      @apply grid grid-cols-3;
+    }
+    .exam-row th {
+      @apply col-span-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 bg-wash/60 py-2;
+    }
+    .exam-row th span {
+      @apply mt-0;
+    }
+    .exam-row td {
+      @apply flex min-w-0 flex-col items-start gap-1 px-1.5;
+    }
+    .exam-row .exam-label {
+      @apply block text-[0.6875rem];
+    }
+  }
+}
