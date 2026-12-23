@@ -1,3 +1,4 @@
+import { queueExamNotifications, refreshExamCalendar, retakeChoices } from './exam-calendar.js';
 import { classroomSnapshot, isClassroomURL } from './classroom.js';
 import { brokerSnapshot } from './classroom-broker-client.js';
 import { PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
@@ -8,7 +9,7 @@ import { moodleSnapshot, moodleCall } from './moodle.js';
 import { hash } from './hash.js';
 import { address, smtp } from './smtp.js';
 import { intervalMinutes, fileSource } from './panel.js';
-import { queueStatusReport, reportStatus, platformFailure, platformRecovered } from './health.js';
+import { queueStatusReport, queueDeadlineReminders, reportStatus, platformFailure, platformRecovered } from './health.js';
 import { ensureSites, effectiveSites, publicSiteURL, validId, credentialStatus, capabilities, panelLogin, credentialHash, sameBase, PRESETS } from './sites.js';
 import { startLogin, finishLogin, LOGIN_TTL } from './relogin.js';
 const date = (time) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).format(time);
@@ -304,11 +305,15 @@ export async function sendGroup(connect, config, state, store, name, group) {
   const mail = digest(siteName(state, name), group, date, courseCreditLookup(gradeItems), { panelURL: state.panelURL });
   if (!mail.gradeNotice && !mail.classroomNotice) delete mail.html;
   mail.id = group.map((change) => change.id).sort().join('/');
-  if (group.every((change) => change.noticeKey?.startsWith('status/'))) mail.subject = `[UniTakip] ${group[0].item.title}`;
-  else {
+  const reminders = group.filter((change) => change.noticeKey?.startsWith('reminder/'));
+  if (reminders.length === group.length) mail.subject = reminders.length === 1 ? `[UniTakip] ${reminders[0].item.title}` : `[UniTakip] Yaklaşan sınav ve teslimler · ${reminders.length} hatırlatma`;
+  else if (group.every((change) => change.noticeKey?.startsWith('status/') || change.noticeKey?.startsWith('reminder/'))) {
+    mail.subject = `[UniTakip] ${group.find((change) => change.noticeKey.startsWith('status/')).item.title}${reminders.length ? ' · son teslim hatırlatması' : ''}`;
+  } else {
     // Konu sorunun kendisini söyler: yalnızca gerçekten oturum düştüğünde "Yeniden giriş gerekiyor" yazar.
     const incident = group.find((change) => change.noticeKey?.startsWith('incident/'));
     if (incident) mail.subject = `[UniTakip] ${siteName(state, name)} · ${incident.item.title}`;
+    else if (group.length === 1 && group[0].noticeKey?.startsWith('retake/')) mail.subject = `[UniTakip] ${group[0].item.title}`;
   }
   const attachments = [], seen = new Set(); let total = 0;
   for (const change of group) for (const file of change.item.files || []) {
@@ -639,6 +644,8 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     checked.add(name); progress(null);
     return 'ok';
   };
+  const calendar = () => refreshExamCalendar(state, now, { ...options, deadline, budget, manual });
+  if (full && ((!gradeFirst && !resumed) || resumed?.calendarPending)) await calendar();
   if (full) {
     // 1) Tam okumalar. Tur birkaç kontrole yayılabilir; her kontrolde sığdığı kadar site okunur.
     for (const [name, platform] of entries) {
@@ -655,7 +662,11 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         budget.limit = SUBREQUEST_BUDGET - spare;
       }
       reads++;
-      if (await visit(name, platform, true) === 'defer') { postpone(); break; }
+      const outcome = await visit(name, platform, true);
+      if (gradeFirst && !resumed && name === 'ubys') {
+        if (await calendar() === 'defer') round.calendarPending = true;
+      }
+      if (outcome === 'defer') { postpone(); break; }
     }
     budget.limit = SUBREQUEST_BUDGET;
     // 2) Oturum yoklamaları. Bu kontrolde okunmayan çerezli siteler tek istekle yoklanır; böylece hiçbir sitenin
@@ -684,6 +695,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     budget.limit = SUBREQUEST_BUDGET;
   }
   const retryRequests = retryOnly ? budget.used : null;
+  if (round.calendarPending) postpone();
   if (full && completedLoop) {
     // Okuma sorunu (anket ekranı, eksik bölüm, ulaşılamayan site) sürerken tam tarama sıklaşır: sorun giderildiğinde
     // panel ve e-posta bir saat beklemeden haberdar olur. Sahibinin çözmesi gereken kalıcı durumlarda sıklaşmaz.
@@ -698,7 +710,14 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   }
   else if (full) state.fullRound = round;
   await files(state, active, getClient, store, now, deadline, budget);
+  for (const choice of retakeChoices(state, state.sites, now)) if (!choice.answered) {
+    queueNotice(state, `retake/${choice.key}`, 'system', 'Bütünleme programı açıklandı',
+      'Bütünlemeye gireceğin dersleri UniTakip’te Teslimler bölümünden seç. Seçtiğin sınavlar takvime eklenecek.' +
+      (state.panelURL ? `\n${new URL('/#/teslimler', state.panelURL).href}` : ''), now, { once: true });
+  }
+  queueExamNotifications(state, now);
   queueStatusReport(state, config, now);
+  queueDeadlineReminders(state, state.sites || [], now);
   if (scheduled) { state.lastScheduledAt = now; state.lastScheduledSource = typeof scheduled === 'string' ? scheduled : 'cron'; state.scheduledRuns = (state.scheduledRuns || 0) + 1; }
   recordUsage(state, now, { requests: budget.used, deferred, retryRequests });
   state.lastTick = now; await store.save(state);

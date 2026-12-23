@@ -180,7 +180,7 @@ test('ÜBYS retries a blocked page and confirms persistent sign-out across indep
   const config = { platforms: { ubys: { type: 'webpages', base_url: origin + '/', download_files: false,
     cookies: [{ name: 'sid', value: 'good', domain: 'ubys.bartin.edu.tr', path: '/' }],
     pages: [{ id: 'p', url: origin + '/p' }] } } };
-  let state = { ...emptyState(), armed: true, intervalMinutes: 10 };
+  let state = { ...emptyState(), armed: true, intervalMinutes: 10, examCalendar: { annual: { next: now + 86400000, items: [{ dueAt: now - 86400000 }] } } };
   const store = { load: async () => structuredClone(state), save: async (value) => { state = structuredClone(value); } };
   const seen = [];
   let expired = false, pageReads = 0;

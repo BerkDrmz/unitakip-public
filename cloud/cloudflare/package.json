@@ -13,6 +13,7 @@
   "dependencies": {
     "cheerio": "1.2.0",
     "crypto-js": "4.2.0",
+    "unpdf": "2.2.3",
     "uri-js": "4.4.1"
   },
   "devDependencies": {

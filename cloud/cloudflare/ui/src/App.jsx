@@ -131,7 +131,13 @@ function Dashboard({ data, refresh, onLogout }) {
           ? "Kontrol başlatıldı. Sonuçlar bu ekranda kendiliğinden yenilenecek."
           : name === "pause"
             ? "Takip duraklatıldı."
-            : "Ayarların kaydedildi.",
+            : name === "calendar"
+              ? payload.action === "disable"
+                ? "Takvim bağlantısı kapatıldı."
+                : payload.action === "rotate"
+                  ? "Yeni takvim bağlantısı hazır. Eskisi artık çalışmaz."
+                  : "Takvim bağlantısı hazır."
+              : "Ayarların kaydedildi.",
       );
       await refresh();
     } catch (e) {
@@ -233,7 +239,7 @@ function Dashboard({ data, refresh, onLogout }) {
             />
           )}
           {route === "duyurular" && <AnnouncementsPage sites={data.sites || []} />}
-          {route === "teslimler" && <DeadlinesPage key={routeParam} initialQuery={routeParam} tasks={tasks} onOpen={setTask} now={now} />}
+          {route === "teslimler" && <DeadlinesPage retakeChoices={data.retakeChoices} unreadExamPrograms={data.unreadExamPrograms} onRetake={(key, codes) => action("exam-selection", { key, codes })} retakeBusy={busy} key={routeParam} initialQuery={routeParam} tasks={tasks} onOpen={setTask} now={now} />}
           {route === "notlar" && <GradesPage {...common} />}
           {route === "dosyalar" && <FilesPage {...common} />}
           {route === "siteler" && <SitesPage data={data} active={active} onSiteAction={siteAction} />}

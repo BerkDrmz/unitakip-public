@@ -37,7 +37,7 @@ export function setSites(list) {
   );
 }
 export const siteList = () => [...registry.values()];
-export const platformLabel = (id) => registry.get(id)?.name || (id === "system" ? "UniTakip" : id || "");
+export const platformLabel = (id) => registry.get(id)?.name || ({ "bartin-calendar": "Bartın Üniversitesi", "bartin-department": "BTBS" })[id] || (id === "system" ? "UniTakip" : id || "");
 export const platformColor = (id) => registry.get(id)?.color || LEGACY_COLORS[id] || "var(--ink-3)";
 /** Süzgeç seçenekleri: [id, kısa ad, nokta rengi için id]. Tek site varsa süzgeç gereksizdir. */
 export const platformOptions = () => [["all", "Tümü"], ...siteList().map((site) => [site.id, site.short, site.id])];

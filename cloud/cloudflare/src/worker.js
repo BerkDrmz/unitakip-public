@@ -1,3 +1,5 @@
+import { examProgramStatus } from './exam-calendar.js';
+import { CALENDAR_PATH, buildCalendar, issueCalendarToken, matchesCalendarToken, verifyCalendarToken } from './calendar.js';
 import { LIVENESS_KEY, liveness, livenessRecord } from './liveness.js';
 import { CLASSROOM_SCRIPT_LIMIT, CLASSROOM_SCRIPT_PATH, importClassroomScriptSnapshot, issueClassroomScriptKey, matchesClassroomScriptKey, readClassroomScriptSnapshot, validClassroomScriptKey, verifyClassroomScriptKey } from './classroom-script.js';
 import { hash } from './hash.js';
@@ -10,7 +12,7 @@ import { configuration, probe, baseline, tick, status, assignmentTest, testSite,
 import { clearSiteRecords, ensureSites, validId } from './sites.js';
 import { smtp } from './smtp.js';
 import { PanelAuth, AuthError, sameOrigin, readPanelSession, renewable, issueSession, cookie } from './panel-auth.js';
-import { dashboard, panelAction, siteAction, addActivity } from './panel.js';
+import { dashboard, panelAction, siteAction, addActivity, calendarView } from './panel.js';
 
 const json = (data, code = 200) => Response.json(data, { status: code, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 function authorized(request, env) {
@@ -53,6 +55,13 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
     if (path === '/health') return json({ ok: true, service: 'UniTakip' });
+    // Takvim aboneliği: imzası tutmayan bağlantı Durable Object'e ulaşmadan reddedilir. Çerez veya oturum gerekmez.
+    const calendar = CALENDAR_PATH.exec(path);
+    if (calendar) {
+      if (request.method !== 'GET') return json({ error: 'method' }, 405);
+      if (!await verifyCalendarToken(calendar[1], env.STATE_KEY)) return json({ error: 'not_found' }, 404);
+      return object(env).fetch(new Request('https://monitor.internal/calendar-feed', { headers: { 'X-Calendar-Token': calendar[1], 'X-Calendar-View': calendar[2] || 'all' } }));
+    }
     // Dış canlılık kontrolü: istemcinin başlıkları Durable Object'e taşınmaz.
     if (path === '/health/live') return request.method === 'GET' ? object(env).fetch(new Request('https://monitor.internal/liveness')) : json({ error: 'method' }, 405);
     if (path === CLASSROOM_CALLBACK && request.method === 'GET') return object(env).fetch(request);
@@ -79,7 +88,7 @@ export default {
       const session = admin ? null : await readPanelSession(request, env.STATE_KEY, requestedAt);
       if (!admin && !session) return json({ error: 'unauthorized' }, 401);
       if (request.method !== 'GET' && !admin && !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
-      const routes = { '/api/dashboard': '/panel/dashboard', '/api/check': '/panel/check', '/api/pause': '/panel/pause', '/api/resume': '/panel/resume', '/api/settings': '/panel/settings', '/api/test-email': '/test-email',
+      const routes = { '/api/calendar': '/panel/calendar', '/api/exam-selection': '/panel/exam-selection', '/api/dashboard': '/panel/dashboard', '/api/check': '/panel/check', '/api/pause': '/panel/pause', '/api/resume': '/panel/resume', '/api/settings': '/panel/settings', '/api/test-email': '/test-email',
         '/api/sites/classroom-script': '/panel/sites/classroom-script', '/api/sites/google': '/panel/sites/google', '/api/sites/google/status': '/panel/sites/google/status', '/api/sites/save': '/panel/sites/save', '/api/sites/pause': '/panel/sites/pause', '/api/sites/resume': '/panel/sites/resume', '/api/sites/remove': '/panel/sites/remove', '/api/sites/test': '/panel/sites/test', '/api/sites/login': '/panel/sites/login', '/api/file': '/panel/file' };
       if (!routes[path]) return json({ error: 'not_found' }, 404);
       url.pathname = routes[path];
@@ -397,6 +406,16 @@ export class Monitor {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === CLASSROOM_CALLBACK && request.method === 'GET') return this.finishClassroom(request);
+    if (path === '/calendar-feed') {
+      // Yalnızca Worker'ın imzasını doğruladığı istekle gelinir; kayıtlı bağlantıyla eşleşme burada denetlenir.
+      try {
+        const state = await new Store(this.ctx.storage, this.env.STATE_KEY).load();
+        if (!matchesCalendarToken(request.headers.get('X-Calendar-Token'), state.calendar?.token)) return json({ error: 'not_found' }, 404);
+        return new Response(buildCalendar(state, Date.now(), request.headers.get('X-Calendar-View')), { headers: {
+          'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'inline; filename="unitakip.ics"',
+          'Cache-Control': 'private, max-age=900', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' } });
+      } catch { return json({ error: 'storage' }, 503); }
+    }
     if (path === '/liveness') {
       try {
         const report = liveness(await this.ctx.storage.get(LIVENESS_KEY), Date.now());
@@ -429,6 +448,23 @@ export class Monitor {
       try {
         if (!session || this.panelAuth().isSessionRevoked(session.id)) return json({ error: 'unauthorized' }, 401);
       } catch { return json({ error: 'storage' }, 503); }
+    }
+    if (path === '/panel/calendar') {
+      // Takvim bağlantısını aç, yenile (eskisi hemen geçersiz olur) veya kapat.
+      if (request.method !== 'POST') return json({ error: 'method' }, 405);
+      if (this.running) return json({ error: 'busy' }, 409);
+      this.running = true;
+      try {
+        const { action } = await readJSON(request);
+        if (!['enable', 'rotate', 'disable'].includes(action)) return json({ error: 'bad_request' }, 400);
+        const store = new Store(this.ctx.storage, this.env.STATE_KEY), state = await store.load();
+        if (action === 'disable') delete state.calendar;
+        else if (action === 'rotate' || !state.calendar?.token) state.calendar = { token: await issueCalendarToken(this.env.STATE_KEY), createdAt: Date.now() };
+        await store.save(state);
+        return json({ ok: true, calendar: calendarView(state) });
+      } catch (error) {
+        return json({ error: error instanceof AuthError ? 'bad_request' : 'storage' }, error instanceof AuthError ? error.status : 503);
+      } finally { this.running = false; }
     }
     if (path === '/panel/dashboard') {
       if (request.method !== 'GET') return json({ error: 'method' }, 405);
@@ -504,7 +540,11 @@ export class Monitor {
     try {
       const config = this.configuration();
       const store = new Store(this.ctx.storage, this.env.STATE_KEY);
-      if (path === '/status') return json({ liveEnabled: this.env.LIVE_ENABLED === 'true', ...status(await store.load(), store) });
+      if (path === '/status') {
+        const state = await store.load();
+        return json({ liveEnabled: this.env.LIVE_ENABLED === 'true', ...status(state, store),
+          calendarActive: Boolean(state.calendar?.token), examPrograms: examProgramStatus(state) });
+      }
       if (path === '/stop') { const state = await store.load(); state.armed = false; await store.save(state); return json(status(state, store)); }
       if (path === '/probe') return json(await probe(config));
       if (path === '/smtp-check') { await smtp(connect, config); return json({ smtp: 'ok', sent: false }); }

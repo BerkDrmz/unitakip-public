@@ -1,7 +1,8 @@
-import { ArrowRight, CalendarClock, Cloud, Gauge, LogOut, Mail, MailCheck, Palette, RefreshCw, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, CalendarClock, CalendarDays, Check, Cloud, Copy, Gauge, LogOut, Mail, MailCheck, Palette, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
 import { ThemeSwitch } from "../components/theme-switch.jsx";
 import { PlatformList } from "../components/agenda.jsx";
-import { Button, Card, Segmented, Switch } from "../components/ui/primitives.jsx";
+import { Button, Card, Segmented, Switch, buttonVariants } from "../components/ui/primitives.jsx";
 import { intervalLabel, relative, time } from "../lib/format.js";
 import { PageHeader } from "./page-header.jsx";
 
@@ -37,6 +38,89 @@ const STEPS = [
   ["Yalnızca değişiklikler", "İlk taramadaki mevcut içerikler için toplu e-posta gelmez; sonraki her değişiklik bildirilir."],
   ["Oturum yenileme", "Bir sitede yeniden giriş gerekirse e-postayla haber verilir; diğerleri çalışmaya devam eder."],
 ];
+
+/** Takvim aboneliği: ödev ve sınav tarihleri Google/Apple Takvim'e kendiliğinden düşer. */
+function CalendarBlock({ calendar, busy, onAction }) {
+  const [copied, setCopied] = useState(false);
+  const [view, setView] = useState("all");
+  const path = view === "all" ? calendar?.path : calendar?.path.replace(/\.ics$/, `.${view}.ics`);
+  const url = calendar ? `${window.location.origin}${path}` : "";
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  }
+  if (!calendar)
+    return (
+      <Block icon={CalendarDays} title="Takvim aboneliği">
+        <Row
+          title="Takvime ekle"
+          control={
+            <Button variant="outline" size="sm" icon={CalendarDays} busy={busy} onClick={() => onAction("calendar", { action: "enable" })}>
+              Bağlantı oluştur
+            </Button>
+          }
+        >
+          Ödev, quiz ve sınav tarihleri Google veya Apple Takvim’de görünür ve takvim uygulamanın yenileme aralığına göre güncellenir. “Çalışmaya başla” şeridi sınavdan iki hafta önce başlar ve sınavdan önceki son günü de kapsar. Bağlantı sana özeldir.
+        </Row>
+      </Block>
+    );
+  return (
+    <Block icon={CalendarDays} title="Takvim aboneliği">
+      <div className="flex flex-col gap-3 py-5">
+        <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          Takvim içeriği
+          <select value={view} onChange={e => { setView(e.target.value); setCopied(false); }}
+            className="min-w-0 max-w-full rounded-lg border border-rule bg-card px-3 py-2 text-sm">
+            <option value="all">Tümü</option>
+            <option value="dates">Sınavlar ve teslimler</option>
+            <option value="study">Çalışmaya başla</option>
+          </select>
+        </label>
+        <p className="text-sm text-ink-3">“Tümü”nde ve “Çalışmaya başla”da her sınav programı için tek çalışma şeridi görünür. Şerit ilk sınavdan önceki günün sonunda biter. Final şeridine dokununca tüm derslerin tarih, saat ve dersliklerini gün gün görebilirsin. İki renk için “Çalışmaya başla” (mavi) ve “Sınavlar ve teslimler” (turuncu) takvimlerine ayrı ayrı abone ol. Bu durumda “Tümü”nü ekleme.</p>
+        <label htmlFor="calendar-url" className="text-[0.9375rem] font-semibold">
+          Abonelik bağlantın
+        </label>
+        <input
+          id="calendar-url"
+          readOnly
+          value={url}
+          onFocus={(e) => e.target.select()}
+          className="w-full min-w-0 truncate rounded-xl border border-rule bg-card px-3 py-2 font-mono text-xs text-ink-2"
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>
+            {copied ? "Kopyalandı" : "Kopyala"}
+          </Button>
+          <a href={url.replace(/^https:/, "webcal:")} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Apple Takvim’de aç
+          </a>
+        </div>
+        <p className="text-sm leading-relaxed text-ink-3">
+          Google Takvim’de: Diğer takvimler → + → <span className="font-semibold">URL ile</span> → bağlantıyı yapıştır. Bağlantıyı bilen herkes
+          ödev ve sınav başlıklarını görebilir; kimseyle paylaşma.
+        </p>
+      </div>
+      <Row
+        title="Bağlantıyı yenile veya kapat"
+        control={
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" icon={RotateCw} busy={busy} onClick={() => onAction("calendar", { action: "rotate" })}>
+              Yenile
+            </Button>
+            <Button variant="danger" size="sm" busy={busy} onClick={() => onAction("calendar", { action: "disable" })}>
+              Kapat
+            </Button>
+          </div>
+        }
+      >
+        Yenileyince eski bağlantı hemen çalışmaz; takvime yenisini eklemen gerekir.
+      </Row>
+    </Block>
+  );
+}
 
 export function SettingsPage({ data, active, working, busy, onAction, onTestMail, onLogout, navigate }) {
   return (
@@ -148,6 +232,19 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
             <Row title="Bildirim adresi">{data.profile.email}</Row>
             <Row title="Durum e-postaları">İstanbul saatiyle {(data.daytimeReportHours ?? [9, 15]).map(hour => String(hour).padStart(2, "0") + ".00").join(" ve ")} sonrasındaki ilk kontrolde her sitenin durumunu ve son başarılı kontrol saatini alırsın. {data.statusReportHour ?? 21}.00 sonrasında günlük özet gelir. Yeni içerikler ve erişim sorunları ayrıca bildirilir.</Row>
             <Row
+              title="Son teslim hatırlatması"
+              control={
+                <Switch
+                  checked={data.reminders !== false}
+                  label="Son teslim hatırlatması"
+                  disabled={busy || working || !data.liveEnabled}
+                  onChange={(on) => onAction("settings", { reminders: on })}
+                />
+              }
+            >
+              Ödev, quiz ve sınavların son tarihine 24 saat ve 3 saat kala e-posta gelir. Teslim edip etmediğin okunamadığı için teslim ettiysen hatırlatmayı yok sayabilirsin.
+            </Row>
+            <Row
               title="Deneme e-postası"
               control={
                 <Button variant="outline" size="sm" icon={Mail} onClick={onTestMail}>
@@ -174,6 +271,7 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
               </Button>
             </div>
           </Block>
+          <CalendarBlock calendar={data.calendar} busy={busy} onAction={onAction} />
           <Block icon={ShieldCheck} title="Hesap">
             <Row
               title="Oturum"

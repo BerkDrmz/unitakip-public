@@ -2,7 +2,7 @@ import { load } from 'cheerio/slim';
 import * as URI from 'uri-js';
 import { SECRET_QUERY, decodedPath, plainTextLinks, publicResourceHost, resourceFragment, safeResourceTarget } from './text-links.js';
 import { hash } from './hash.js';
-import { academicCategory, examMarks, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, gradeStatus, publishedGradeValue } from './academic.js';
+import { academicCategory, examMarks, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, gradeStatus, isUbysOnlineExam, publishedGradeValue } from './academic.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements } from './web-announcements.js';
 
 export class MonitorError extends Error {
@@ -362,7 +362,7 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
   const items = [], complete = [], errors = [], formats = {};
   const learningCourses = new Map();
   let canDiscoverArchive = true;
-  const resultCourses = [], configuredDetails = new Map(), surveyByGrade = {}, surveyScopes = [];
+  const resultCourses = [], enrolledCourses = [], configuredDetails = new Map(), surveyByGrade = {}, surveyScopes = [];
   for (const page of platform.pages) {
     if (pageFilter && !pageFilter(page)) continue;
     try {
@@ -398,7 +398,9 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
         : isOgrenCountdown ? parseOgrenCountdown(response.text, response.url, page)
           : isOgrenAssignments ? parseOgrenAssignments(response.text, response.url, page) : parsePage(response.text, response.url, page, previous, () => { incomplete = true; }));
       if (source.origin === 'https://ubys.bartin.edu.tr' && source.pathname === '/AIS/Student/Class/Index' && page.kind === 'grade') {
-        resultCourses.push(...ubysResultCourses(response.text, response.url, page));
+        const { selected, enrolled } = ubysResultCourses(response.text, response.url, page);
+        resultCourses.push(...selected);
+        enrolledCourses.push(...enrolled);
       }
       if (isUbysCourse) configuredDetails.set(new URL(page.url).href, response);
       recordScope({ items, complete, errors }, page.id, entries, incomplete);
@@ -479,14 +481,21 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       }
     }
   }
-  return { items, complete, errors, ...(previous.detailRetries || Object.keys(detailRetries).length ? { detailRetries } : {}), ...(resultCourses.length ? { surveyByGrade, surveyScopes } : {}), ...(Object.keys(formats).length ? { formats } : {}) };
+  return { items, complete, errors, ...(previous.detailRetries || Object.keys(detailRetries).length ? { detailRetries } : {}), ...(resultCourses.length ? { surveyByGrade, surveyScopes } : {}),
+    ...(enrolledCourses.length ? { examCourses: enrolledCourses } : {}), ...(Object.keys(formats).length ? { formats } : {}) };
 }
 
 // Only follow course-detail links in the configured term table. The detail page also contains older years.
+export function ubysExamDuplicates(items) {
+  const online = new Set(items.filter(isUbysOnlineExam).map(item => `${item.id.split('/').at(-1)}/${item.dueAt}`));
+  return new Set(items.filter(item => item.ubysExamId && online.has(`${item.ubysExamId}/${item.dueAt}`)).map(item => item.id));
+}
+
 function ubysResultCourses(html, url, page) {
-  if (!page.content_selector) return [];
-  const $ = load(html), root = $(page.content_selector).first(), courses = [];
-  for (const table of root.filter('table').add(root.find('table[id]')).toArray()) {
+  const $ = load(html), root = page.content_selector ? $(page.content_selector).first() : $('body');
+  const trackedTables = new Set(root.filter('table').add(root.find('table[id]')).toArray());
+  const selected = [], enrolled = [];
+  for (const table of $('table[id]').toArray()) {
     const term = /^(Guz|Bahar|Yaz)(\d{4})table$/i.exec($(table).attr('id') || '');
     if (!term) continue;
     for (const link of $(table).find('a[data-class-id][href]').toArray()) {
@@ -495,11 +504,13 @@ function ubysResultCourses(html, url, page) {
         || target.username || target.password || !target.searchParams.get('classId')
         || [...target.searchParams.keys()].some(key => key !== 'classId')) continue;
       const row = $(link).closest('tr'), name = text(row.children('td').eq(1).text()), code = text($(link).text());
-      if (name && code) courses.push({ parent: page.id, scope: `exam-results/${page.id}/${hash(code)}`, name,
-        semester: { guz: 'Güz', bahar: 'Bahar', yaz: 'Yaz' }[term[1].toLowerCase()], year: term[2], url: target.href });
+      if (!name || !code) continue;
+      const course = { code, name, semester: { guz: 'Güz', bahar: 'Bahar', yaz: 'Yaz' }[term[1].toLowerCase()], year: term[2] };
+      enrolled.push(course);
+      if (trackedTables.has(table)) selected.push({ ...course, parent: page.id, scope: `exam-results/${page.id}/${hash(code)}`, url: target.href });
     }
   }
-  return courses;
+  return { selected, enrolled };
 }
 
 const examKey = value => text(value).toLocaleLowerCase('tr').replace(/\s*:\s*$/, '');
@@ -1250,6 +1261,11 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     snapshot = { ...snapshot, items: snapshot.items.map(bulletinItem) };
   }
   if (snapshot.detailRetries) platform.detailRetries = snapshot.detailRetries;
+  if (snapshot.examCourses?.length) {
+    const terms = new Set(snapshot.examCourses.map(course => `${course.semester}/${course.year}`));
+    platform.examCourses = [...(platform.examCourses || []).filter(course => !terms.has(`${course.semester}/${course.year}`)),
+      ...snapshot.examCourses].slice(-200);
+  }
   // A confirmed survey wall establishes a baseline of what was visible, without merging an empty table.
   for (const scope of snapshot.surveyScopes || []) platform.scopes[scope] ||= now;
   // An overview can change before the authoritative exam table. Only the detail may announce that mark.
@@ -1532,12 +1548,15 @@ function gradeResults({ item, previous, type }) {
 
 const resultScore = result => result.before ? `${result.before} → ${result.value}` : result.value;
 const resultHeadline = result => `${result.exam}: ${resultScore(result)}`;
+const isExamScheduleMail = change => /^(?:final|retake)-mail\//.test(change.noticeKey || '');
+
 function* mailBatches(changes) {
-  const levels = [new Map(), new Map(), new Map()];
+  const levels = [new Map(), new Map(), new Map(), new Map()];
   for (const change of changes) {
     const grade = gradeResults(change).length > 0;
-    const sites = levels[change.noticeKey?.startsWith('incident/') ? 0 : grade ? 1 : 2];
-    const key = grade ? JSON.stringify([change.platform, gradeCourseName(change.item).trim()]) : change.platform;
+    const examMail = isExamScheduleMail(change);
+    const sites = levels[change.noticeKey?.startsWith('incident/') ? 0 : examMail ? 1 : grade ? 2 : 3];
+    const key = examMail ? change.id : grade ? JSON.stringify([change.platform, gradeCourseName(change.item).trim()]) : change.platform;
     if (!sites.has(key)) sites.set(key, []);
     sites.get(key).push(change);
   }
@@ -1619,6 +1638,10 @@ export function panelLink(panelURL, item) {
 }
 
 export function digest(name, changes, formatDate, courseCredits = gradeCredits, { panelURL = '' } = {}) {
+  if (changes.length === 1 && isExamScheduleMail(changes[0])) {
+    const { title, body } = changes[0].item;
+    return { subject: '[UniTakip] ' + title, body };
+  }
   const results = changes.map(gradeResults);
   if (results.length && results.every(batch => batch.length)) {
     const course = gradeCourseName(changes[0].item).trim();
@@ -1646,7 +1669,7 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits, 
   const lines = changes.map((change) => {
     const item = change.item;
     const panel = (item.links?.length || item.files?.length) ? panelLink(panelURL, item) : '';
-    return `${labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${panel ? `\nUniTakip'te gör: ${panel}` : ''}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
+    return `${change.noticeKey?.startsWith('reminder/') ? 'Hatırlatma' : labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${panel ? `\nUniTakip'te gör: ${panel}` : ''}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
   });
   const classroom = changes.every(change => change.item?.scope?.startsWith('classroom/'));
   if (classroom) {

@@ -56,9 +56,10 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
         <div className="mb-5 flex items-center gap-4 rounded-2xl bg-wash/70 px-4 py-3.5">
           <CalendarClock className="size-5 shrink-0 text-ink-3" strokeWidth={1.7} />
           <div>
-            <p className="text-xs text-ink-3">Son tarih</p>
+            <p className="text-xs text-ink-3">{task.allDay ? "Sınav dönemi" : task.kind === "exam" ? "Sınav saati" : "Son tarih"}</p>
             <p className="font-display text-[0.9375rem] font-semibold">
-              {task.dueAt ? `${longDay(task.dueAt)} · ${time(task.dueAt)}` : "Platformda tarih belirtilmemiş"}
+              {task.allDay && task.endAt ? `${longDay(task.dueAt)} – ${longDay(task.endAt - 1)}`
+                : task.dueAt ? `${longDay(task.dueAt)} · ${time(task.dueAt)}${task.endAt ? `–${time(task.endAt)}` : ""}` : "Platformda tarih belirtilmemiş"}
             </p>
           </div>
         </div>

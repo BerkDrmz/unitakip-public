@@ -20,9 +20,12 @@ export function gradeExamType(fields = {}, title = "") {
   return ["Mazeret", "Bütünleme", "Final", "Vize"].find(type => types.includes(type)) || examType(title);
 }
 
+export const isUbysOnlineExam = item => item?.kind === "event" && /^exams\/.+\/online\//.test(item.id || "") &&
+  item.fields?.["Tür"] === "Çevrimiçi sınav";
+
 export function isExam(item) {
   return (
-    item?.kind === "quiz" ||
+    ["quiz", "exam"].includes(item?.kind) || isUbysOnlineExam(item) ||
     (["event", "announcement", "forum_post"].includes(item?.kind) &&
       /(?:^|[^a-z])(?:sinav|vize|final|butunleme|mazeret|quiz|midterm|exam)(?:[^a-z]|$)/.test(
         fold(item.title),

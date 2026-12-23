@@ -21,9 +21,9 @@ import { cn } from "../lib/utils.js";
 import { Chip, Empty, PlatformDot } from "./ui/primitives.jsx";
 
 export const kindLabel = (kind) =>
-  kind === "quiz" ? "Sınav" : kind === "assignment" ? "Ödev" : kind === "grade" ? "Not" : "Duyuru";
+  ["exam", "quiz"].includes(kind) ? "Sınav" : kind === "assignment" ? "Ödev" : kind === "grade" ? "Not" : "Duyuru";
 const KindIcon = ({ kind, className }) => {
-  const Icon = kind === "quiz" ? ClipboardCheck : kind === "assignment" ? FileText : kind === "grade" ? GraduationCap : Megaphone;
+  const Icon = ["exam", "quiz"].includes(kind) ? ClipboardCheck : kind === "assignment" ? FileText : kind === "grade" ? GraduationCap : Megaphone;
   return <Icon className={className} aria-hidden strokeWidth={1.7} />;
 };
 
@@ -97,7 +97,7 @@ export function AgendaStrip({ tasks, selected, onSelect, days = 14, now = Date.n
                       key={t.id}
                       className={cn(
                         "size-1.5 rounded-full",
-                        isSelected ? "bg-paper" : hot ? "bg-hot" : t.kind === "quiz" ? "bg-accent" : "bg-ink-2",
+                        isSelected ? "bg-paper" : hot ? "bg-hot" : ["exam", "quiz"].includes(t.kind) ? "bg-accent" : "bg-ink-2",
                       )}
                     />
                   ))}
@@ -141,7 +141,12 @@ export function DeadlineRow({ task, onOpen, now = Date.now() }) {
           <span className="block font-medium wrap-anywhere text-ink transition-transform duration-300 ease-[var(--ease-out)] group-hover:translate-x-1">{clean(task.title)}</span>
           <span className="mt-1 flex min-w-0 items-center gap-2 text-[0.8125rem] text-ink-3">
             <PlatformDot platform={task.platform} />
-            <span className="min-w-0 wrap-anywhere">{clean(task.course) || platformLabel(task.platform)}</span>
+            <span className="min-w-0 wrap-anywhere">
+              {clean(task.course) || platformLabel(task.platform)}
+              {task.kind === "exam" && task.location && task.dueAt && (
+                <> · {time(task.dueAt)}{task.endAt ? `–${time(task.endAt)}` : ""} · Derslik {clean(task.location)}</>
+              )}
+            </span>
             <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
               <span aria-hidden>·</span>
               <KindIcon kind={task.kind} className="size-3.5" />

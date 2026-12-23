@@ -1,4 +1,7 @@
-import { queueNotice } from './core.js';
+import { bulletinSite, queueNotice, ubysExamDuplicates } from './core.js';
+import { isUbysOnlineExam } from './academic.js';
+import { hash } from './hash.js';
+import { examCalendarGroups } from './exam-calendar.js';
 
 /** "Yeniden bağlandı" raporları arasındaki en kısa süre (bağlantısı gidip gelen site posta yağdırmasın). */
 export const STATUS_REPORT_INTERVAL = 3 * 60 * 60 * 1000;
@@ -29,7 +32,92 @@ function isBulkContent(entry) {
     entry.title === 'Toplu içerik göründü' || entry.title === 'Toplu içerik değişikliği';
 }
 const isContent = (entry) => Object.hasOwn(CHANGE_LABELS, entry.type) || isBulkContent(entry);
-const DUE_KINDS = new Set(['assignment', 'quiz', 'event', 'exam']);
+export const DUE_KINDS = new Set(['assignment', 'quiz', 'event', 'exam']);
+
+/**
+ * Duraklatılmamış sitelerde son tarihi [from, to) aralığında olan ödev ve sınavlar, tarihe göre sıralı.
+ * Moodle aynı ödev için "… teslim tarihi" adlı ikinci bir takvim etkinliği yayımlayabilir; o tekrar atlanır.
+ */
+export function deadlines(state, sites, from, to) {
+  const due = [];
+  for (const site of sites) if (!site.paused) {
+    if (bulletinSite(site)) continue;
+    const items = Object.values(state.platforms[site.id]?.items || {}).filter(record => !record.missingSince).map(record => record.item);
+    const duplicates = ubysExamDuplicates(items);
+    for (const item of items) {
+      if (duplicates.has(item.id) || !(item.dueAt >= from && item.dueAt < to && DUE_KINDS.has(item.kind))) continue;
+      due.push({ site: site.name, siteId: site.id, item: isUbysOnlineExam(item) ? { ...item, kind: 'exam' } : item });
+    }
+  }
+  for (const { site, siteId, items } of examCalendarGroups(state, sites)) for (const item of items) {
+    if (item.dueAt >= from && item.dueAt < to) due.push({ site, siteId, item });
+  }
+  due.sort((a, b) => a.item.dueAt - b.item.dueAt || (a.item.kind === 'event') - (b.item.kind === 'event'));
+  const tasks = new Set();
+  return due.filter(({ siteId, item }) => {
+    const title = (item.title || '').trim().toLocaleLowerCase('tr');
+    const key = (name) => JSON.stringify([siteId, item.course || '', item.dueAt, name]);
+    if (item.kind === 'event') {
+      const task = title.replace(/\s+(?:teslim tarihi|is due)$/u, '');
+      return task === title || !tasks.has(key(task));
+    }
+    tasks.add(key(title));
+    return true;
+  });
+}
+
+/** Son teslimden önce hatırlatma zamanları (saat). Her biri bir kez, en yakın olan seçilir. */
+export const REMINDER_HOURS = [24, 3];
+const PERIOD_REMINDER_HOURS = [168, 24];
+const HOUR = 3600000;
+
+/**
+ * Son tarihine 24 ve 3 saat kalan ödev ve sınavlar için hatırlatma. Kalıcı posta kuyruğunu kullanır ve
+ * her (kayıt, son tarih, aşama) için bir kez gönderilir; son tarih değişirse yeni tarih için yeniden hatırlatılır.
+ * Kayıt az önce "yeni" olarak bildirildiyse (veya bildirim kuyruktaysa) 24 saat hatırlatması atlanır.
+ */
+export function queueDeadlineReminders(state, sites, now) {
+  for (const [key, at] of Object.entries(state.notices || {})) if (key.startsWith('reminder/') && now - at > 30 * 86400000) delete state.notices[key];
+  const announced = new Set(Object.values(state.pending).filter((change) => change.type === 'new').map((change) => JSON.stringify([change.platform, change.item?.id])));
+  const recent = new Set((state.activity || []).filter((entry) => entry.type === 'new' && now - (entry.sentAt || 0) < 12 * HOUR)
+    .map((entry) => JSON.stringify([entry.platform, entry.course || '', entry.title || ''])));
+  const upcoming = deadlines(state, sites, now + 1, now + PERIOD_REMINDER_HOURS[0] * HOUR + 1);
+  // Sadece güncel aşama kalır. Örneğin gönderilemeyen 24 saat uyarısı, 3 saat uyarısına eklenmez.
+  const pending = new Map();
+  for (const change of Object.values(state.pending)) {
+    if (change.noticeKey?.startsWith('reminder/')) pending.set(change.noticeKey, change);
+  }
+  let queued = 0;
+  for (const { site, siteId, item } of upcoming) {
+    if (state.reminders === false) break;
+    const left = item.dueAt - now;
+    const stages = item.allDay ? PERIOD_REMINDER_HOURS : REMINDER_HOURS;
+    const stage = stages.findLast((hours) => left <= hours * HOUR);
+    if (!stage) continue;
+    if (stage === REMINDER_HOURS[0] && (announced.has(JSON.stringify([siteId, item.id])) ||
+        recent.has(JSON.stringify([siteId, item.course || '', item.title || ''])))) continue;
+    const key = `reminder/${siteId}/${hash(item.id)}/${item.dueAt}/${stage}`;
+    if (state.notices[key]) continue;
+    const kind = item.kind === 'assignment' ? 'Ödev' : item.kind === 'quiz' ? 'Quiz' : item.kind === 'exam' ? 'Sınav' : 'Sınav/etkinlik';
+    const countdown = item.allDay ? `${stage / 24} gün kala` : `${stage} saatten az kaldı`;
+    const description = item.kind === 'exam'
+      ? `${site} · ${item.allDay ? 'Sınav dönemi başlangıcı' : 'Sınav başlangıcı'} ${date(item.dueAt).replace(item.allDay ? / 00:00$/ : /$^/, '')} (İstanbul).${item.location ? ` Derslik ${item.location}.` : ''}`
+      : `${site} sitesindeki bu kaydın son tarihine ${stage} saatten az kaldı. Teslim ettiysen bu hatırlatmayı yok sayabilirsin.`;
+    const reminder = { title: `${kind} · ${countdown}: ${item.title}`, kind: 'notice', course: [site, item.course].filter(Boolean).join(' · '),
+      dueAt: item.kind === 'exam' ? undefined : item.dueAt, url: item.url || '', body: description };
+    const previous = pending.get(key);
+    if (previous) {
+      previous.item = reminder; // Derslik değişebilir. Yeniden deneme zamanı ve sayacı korunur.
+      pending.delete(key);
+      continue;
+    }
+    const id = `notice/${++state.sequence}`;
+    state.pending[id] = { id, noticeKey: key, platform: 'system', type: 'notice', detectedAt: now, attempts: 0, nextAttempt: now, item: reminder };
+    queued++;
+  }
+  for (const obsolete of pending.values()) delete state.pending[obsolete.id];
+  return queued;
+}
 // Retain only known error categories and counts. Scope identifiers may contain private data.
 function logConnection(state, site, code, now, errors = []) {
   const entry = { site, code, at: now };

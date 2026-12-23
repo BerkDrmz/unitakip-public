@@ -1,9 +1,10 @@
+import { examCalendarGroups, retakeChoices, saveRetakeSelection, unreadExamPrograms } from './exam-calendar.js';
 import { isClassroomURL } from './classroom.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
 import { reportStatus } from './health.js';
 import { plainTextLinks } from "./text-links.js";
-import { bulletinItem, bulletinSite, browserResourceURL, sharedDocument, ubysDownloadable, isPdfAttachment, isAnnouncementAttachment, isYandexAnnouncementFile, isAssignmentAnnouncement, announcementFileExtension, cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink, withoutClassRank, withoutClassRankDetail } from "./core.js";
-import { courseCreditLookup, gradeCourseName, gradeStatus, isExam } from "./academic.js";
+import { ubysExamDuplicates, bulletinItem, bulletinSite, browserResourceURL, sharedDocument, ubysDownloadable, isPdfAttachment, isAnnouncementAttachment, isYandexAnnouncementFile, isAssignmentAnnouncement, announcementFileExtension, cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink, withoutClassRank, withoutClassRankDetail } from "./core.js";
+import { courseCreditLookup, gradeCourseName, gradeStatus, isExam, isUbysOnlineExam } from "./academic.js";
 import { hash } from "./hash.js";
 import {
   PRESETS,
@@ -140,6 +141,10 @@ export function textDue(item) {
   return Number.isFinite(dueAt) && new Date(dueAt + 3 * 3600000).getUTCDate() === day ? { dueAt, fromText: true } : { dueAt: null, fromText: false };
 }
 const CHECK_INTERVALS = [10, 30, 60, 120];
+export const calendarView = (state) =>
+  typeof state.calendar?.token === "string"
+    ? { path: `/calendar/${state.calendar.token}.ics`, createdAt: state.calendar.createdAt || null }
+    : null;
 export const intervalMinutes = (state) =>
   CHECK_INTERVALS.includes(state.intervalMinutes) ? state.intervalMinutes : 60;
 // ÜBYS may list only a filename on a task while the teacher has shared the same name in a course notice.
@@ -186,6 +191,7 @@ export function dashboard(
     const noticeResources = new Map();
     const surveyGrades = new Set(record?.surveyGrades || []);
     const courseCredits = courseCreditLookup(items);
+    const duplicateExams = ubysExamDuplicates(items);
     const detailedGrades = new Set(items.filter(item => item.kind === "grade" && item.summaryId).map(item => item.summaryId));
     const counts = {
       items: items.length,
@@ -250,7 +256,13 @@ export function dashboard(
         url: safeLink(item.url, pcfg.base_url),
         ...(resources && (resources.files.length || resources.links.length) ? resources : {}),
       };
-      if (!bulletin && isExam(item)) exams.push(common);
+      if (!bulletin && isExam(item) && !duplicateExams.has(item.id)) exams.push({
+        ...common,
+        ...(isUbysOnlineExam(item) ? { kind: "exam" } : {}),
+        ...(Number.isFinite(item.endAt) ? { endAt: item.endAt } : {}),
+        ...(item.allDay ? { allDay: true } : {}),
+        ...(item.kind === "exam" || isUbysOnlineExam(item) ? { fields: item.fields } : {}),
+      });
       if (item.kind === "grade" && !detailedGrades.has(item.id)) {
         const fields = Object.fromEntries(
           Object.entries(item.fields || {})
@@ -404,6 +416,9 @@ export function dashboard(
         : null,
     });
   }
+  for (const { site, siteId, items } of examCalendarGroups(state)) for (const item of items) {
+    exams.push({ ...item, platform: siteId, course: site });
+  }
   const activity = (state.activity || []).map((entry) => ({
     id: short(entry.id, 500),
     platform: short(entry.platform, 30),
@@ -477,6 +492,8 @@ export function dashboard(
       Math.max(0, ...platforms.map((p) => p.lastSuccess || 0)) ||
       null,
     nextFullAt: state.nextFullAt || null,
+    reminders: state.reminders !== false,
+    calendar: calendarView(state),
     intervalMinutes: intervalMinutes(state),
     manualRequestedAt: state.manualRequestedAt || null,
     lastScheduledAt: state.lastScheduledAt || null,
@@ -495,6 +512,8 @@ export function dashboard(
     })),
     tasks,
     exams: exams.slice(0, 1000),
+    retakeChoices: retakeChoices(state),
+    unreadExamPrograms: unreadExamPrograms(state),
     grades: grades.slice(0, 2000),
     materials: [
       ...materials
@@ -543,14 +562,27 @@ export async function panelAction(
     state.manualRequestedAt = now;
     // Duraklama sırasında önceki turda okunmuş bir siteye de yeni içerik eklenmiş olabilir.
     delete state.fullRound;
+  } else if (action === "exam-selection") {
+    const choice = retakeChoices(state, state.sites, now).find(entry => entry.key === payload.key);
+    const available = new Set(choice?.items.map(item => item.code));
+    if (!choice || !Array.isArray(payload.codes) || payload.codes.length > available.size ||
+        !payload.codes.every(code => available.has(code))) throw new MonitorError("config", "Sınav seçimi geçersiz.");
+    saveRetakeSelection(state, choice, payload.codes, now);
+    for (const [id, change] of Object.entries(state.pending)) {
+      if (change.noticeKey === `retake/${choice.key}`) delete state.pending[id];
+    }
   } else if (action === "settings") {
-    if (!CHECK_INTERVALS.includes(payload.intervalMinutes))
-      throw new MonitorError("config", "Kontrol aralığı geçersiz.");
-    state.intervalMinutes = payload.intervalMinutes;
-    state.nextFullAt = Math.min(
-      state.nextFullAt || Infinity,
-      now + payload.intervalMinutes * 60000,
-    );
+    const interval = payload.intervalMinutes !== undefined, reminders = payload.reminders !== undefined;
+    if ((!interval && !reminders) || (interval && !CHECK_INTERVALS.includes(payload.intervalMinutes)) || (reminders && typeof payload.reminders !== "boolean"))
+      throw new MonitorError("config", "Ayar geçersiz.");
+    if (reminders) state.reminders = payload.reminders;
+    if (interval) {
+      state.intervalMinutes = payload.intervalMinutes;
+      state.nextFullAt = Math.min(
+        state.nextFullAt || Infinity,
+        now + payload.intervalMinutes * 60000,
+      );
+    }
   } else throw new MonitorError("config", "İşlem geçersiz.");
   await store.save(state);
   if (action === "resume" || action === "check")

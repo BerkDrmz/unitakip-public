@@ -694,10 +694,11 @@ test('ÜBYS sends a confirmed mark before other sites and a quick continuation r
   assert.equal(state.platforms.ubys.lastGradeCheckAt, state.lastTick);
   assert.equal(state.activity.at(-1).category, 'grade');
   assert.deepEqual(state.fullRound.done, ['ubys', 'a']);
-  assert.equal(first.usage.requests, 26);
+  assert.ok(events.indexOf('mail') < events.findIndex(url => url.includes('oidb.bartin.edu.tr')));
+  assert.equal(first.usage.requests, 27);
   const last = await run('alarm');
-  assert.equal(last.usage.requests, 46);
-  assert.equal(last.usage.peak, 26);
+  assert.equal(last.usage.requests, 47);
+  assert.equal(last.usage.peak, 27);
   assert.equal(last.usage.mails, 1);
   assert.equal(last.fastPending, false);
   assert.equal(state.fullRound, undefined);
@@ -717,6 +718,27 @@ test('a delayed continuation still checks the session and preserves the grade re
   await run('alarm');
   assert.ok(events.some(url => url.endsWith('/GetMyNewMessagesCount')));
   assert.equal(state.pending[queued.id].attempts, 1);
+  assert.equal(events.filter(url => url === 'mail').length, 1);
+});
+
+test('a 40-page ÜBYS read defers only a due calendar and never repeats the grade scan', async () => {
+  const { state, run, events, grade, config } = splitGradeScan();
+  const { ubys } = config.platforms;
+  config.platforms = { ubys };
+  ubys.pages = [grade, ...Array.from({ length: 39 }, (_, i) => ({ id: 'p' + i, url: new URL('/p' + i, grade.url).href }))];
+  const first = await run('cron');
+  assert.equal(first.usage.requests, 40);
+  assert.equal(first.fastPending, true);
+  assert.equal(state.fullRound.calendarPending, true);
+  assert.equal(events.at(-1), 'mail');
+  await run('alarm');
+  assert.equal(state.fullRound, undefined);
+  assert.equal(events.filter(url => url === grade.url).length, 1);
+  assert.equal(events.filter(url => url.includes('oidb.bartin.edu.tr')).length, 1);
+  state.nextFullAt = Date.now() - 1;
+  const next = await run('cron');
+  assert.equal(next.fastPending, false);
+  assert.equal(state.fullRound, undefined);
   assert.equal(events.filter(url => url === 'mail').length, 1);
 });
 
