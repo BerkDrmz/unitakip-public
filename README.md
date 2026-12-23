@@ -160,6 +160,19 @@ node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.w
 
 `.env`, yerel `config/` dosyalarını ve `data/` klasörünü güvenli bir yerde yedekle.
 
+## Apple ve Android’de iki renkli takvim
+
+**Ayarlar → Takvim aboneliği → İki renkli takvim** bölümünü aç. Kendi UniTakip panelini kullan. Bağlantıyı bilen herkes takvimindeki ayrıntıları görebilir.
+
+- **Apple** cihazlarında iki abonelik için de [iCloud’u seç](https://support.apple.com/tr-tr/102301).
+- **Android** telefonunda önce [ICSx⁵](https://icsx5.bitfire.at/) uygulamasını kur. Uygulama sorulursa ICSx⁵ seç. [Google Takvim’in Android uygulaması](https://support.google.com/calendar/answer/37100?co=GENIE.Platform%3DAndroid&hl=tr) yeni URL aboneliği başlatamaz.
+
+1. **Çalışmayı ekle** düğmesine bas. Takvim uygulamasında mavi rengi kontrol edip aboneliği onayla.
+2. UniTakip’e dön. Aynı düğmede **Sınavları ekle** yazacak. Ona bas, turuncuyu kontrol et ve ikinci aboneliği onayla.
+3. İki takvim de görünüyorsa kurulum tamam. Eski **Tümü** aboneliğin varsa çift kayıtları önlemek için kaldır. Uygulama açılmazsa **Tek renk, Google Takvim ve bağlantılar** bölümünden ilgili adresi kopyalayıp takvim uygulamana URL aboneliği olarak ekleyebilirsin.
+
+Bartın BTBS programı ÜBYS’deki derslerinle eşleştiğinde çalışma şeridi ilk sınavından 14 gün önce başlar ve sınavdan önceki gün biter. Final şeridini açtığında kendi derslerini gün, saat ve derslikleriyle görürsün. Bütünleme için yalnızca **Teslimler** bölümünde seçtiğin dersler eklenir. Değişiklikler takvim uygulamanın yenileme aralığına göre görünür.
+
 <a id="classroom-kurulumu"></a>
 
 ## Google Classroom kurulumu

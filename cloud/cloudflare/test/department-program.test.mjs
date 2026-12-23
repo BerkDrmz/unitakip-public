@@ -251,3 +251,35 @@ test('nine finals form one dated program immediately after a single study block 
   assert.equal(panel(state).exams.length, 9);
   assert.equal(deadlines(state, state.sites, firstDay, firstDay + 5 * 86400000).length, 9);
 });
+
+test('each calendar preview and both feeds use only that installation’s enrolled courses', async () => {
+  const { nextCalendarProgram } = await import('../src/calendar.js');
+  const { examCalendarGroups } = await import('../src/exam-calendar.js');
+  const first = setup(), second = setup();
+  second.platforms.ubys.examCourses = [{ code: 'BTS321', name: 'Web Tasarımı', semester: 'Güz', year: '2026' }];
+  const html = '<main><div>11.01.2027 — Pazartesi</div>' + row('BTS305', '101') +
+    '<div>15.01.2027 — Cuma</div>' + row('BTS321', '103') + '</main>';
+  await refresh(first, html);
+  await refresh(second, html);
+  const preview = (state, at = now) => nextCalendarProgram(examCalendarGroups(state), at);
+  for (const [state, day, own, other] of [
+    [first, 11, 'İşletim Sistemleri', 'Web Tasarımı'],
+    [second, 15, 'Web Tasarımı', 'İşletim Sistemleri'],
+  ]) {
+    const date = Date.UTC(2027, 0, day, 7, 15);
+    assert.deepEqual(preview(state), { title: 'Final · 1 ders', first: date, last: date,
+      studyStart: date - 14 * 86400000, studyEnd: date - 86400000 });
+    assert.equal(preview(state, Date.UTC(2027, 0, day - 1, 21)).studyStart, null);
+    assert.equal(preview(state, Date.UTC(2027, 0, day, 21)), null);
+    for (const view of ['dates', 'study']) {
+      const feed = buildCalendar(state, now, view).replace(/\r\n /g, '');
+      assert.ok(feed.includes(own) && !feed.includes(other));
+      assert.ok(feed.includes(view === 'dates' ? 'X-APPLE-CALENDAR-COLOR:#FF9500' : 'X-APPLE-CALENDAR-COLOR:#007AFF'));
+    }
+  }
+  first.platforms.ubys.examCourses = [];
+  assert.equal(preview(first), null);
+  assert.equal(panel(first).calendarProgram, null);
+  second.sites[0].paused = true;
+  assert.equal(preview(second), null);
+});

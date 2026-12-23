@@ -1,3 +1,4 @@
+import { nextCalendarProgram } from './calendar.js';
 import { examCalendarGroups, retakeChoices, saveRetakeSelection, unreadExamPrograms } from './exam-calendar.js';
 import { isClassroomURL } from './classroom.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
@@ -416,7 +417,8 @@ export function dashboard(
         : null,
     });
   }
-  for (const { site, siteId, items } of examCalendarGroups(state)) for (const item of items) {
+  const calendarGroups = examCalendarGroups(state);
+  for (const { site, siteId, items } of calendarGroups) for (const item of items) {
     exams.push({ ...item, platform: siteId, course: site });
   }
   const activity = (state.activity || []).map((entry) => ({
@@ -494,6 +496,7 @@ export function dashboard(
     nextFullAt: state.nextFullAt || null,
     reminders: state.reminders !== false,
     calendar: calendarView(state),
+    calendarProgram: nextCalendarProgram(calendarGroups),
     intervalMinutes: intervalMinutes(state),
     manualRequestedAt: state.manualRequestedAt || null,
     lastScheduledAt: state.lastScheduledAt || null,

@@ -75,24 +75,45 @@ function departmentPrograms(due) {
   }
   return Array.from(groups, ([id, group]) => {
     const first = group[0], last = group.at(-1);
-    const schedule = [];
-    let previousDay;
-    for (const exam of group) {
-      const day = dateFmt.format(exam.dueAt);
-      if (day !== previousDay) schedule.push((previousDay ? '\n' : '') + day);
-      previousDay = day;
-      const end = exam.endAt ? '–' + timeFmt.format(exam.endAt) : '';
-      const room = exam.location ? ' · Derslik ' + exam.location : '';
-      schedule.push(timeFmt.format(exam.dueAt) + end + ' · ' + exam.course + room);
-    }
     const type = examType(first.title);
     const suffix = ` · ${group.length} ders${first.draft ? ' (Taslak)' : ''}`;
     return { id, kind: 'exam', type, dueAt: first.dueAt, lastDay: last.dueAt, draft: first.draft,
-      title: type + suffix, period: type + ' dönemi' + suffix, schedule };
+      title: type + suffix, period: type + ' dönemi' + suffix, group };
   });
 }
 
-function periodEvent(program, now, dayStamp) {
+function programSchedule(group) {
+  const schedule = [];
+  let previousDay;
+  for (const exam of group) {
+    const day = dateFmt.format(exam.dueAt);
+    if (day !== previousDay) schedule.push((previousDay ? '\n' : '') + day);
+    previousDay = day;
+    const end = exam.endAt ? '–' + timeFmt.format(exam.endAt) : '';
+    const room = exam.location ? ' · Derslik ' + exam.location : '';
+    schedule.push(timeFmt.format(exam.dueAt) + end + ' · ' + exam.course + room);
+  }
+  return schedule;
+}
+
+const dayStamp = ms => stamp(ms + 3 * 3600000).slice(0, 8);
+
+// Yalnızca eşleşen kişisel programı özetle. Genel dönem tarihini kişisel sınav gibi gösterme.
+export function nextCalendarProgram(groups, now = Date.now()) {
+  const items = groups.find(group => group.siteId === 'bartin-department')?.items;
+  if (!items?.length) return null;
+  const today = dayStamp(now);
+  const due = items.filter(item => item.dueAt >= now - 30 * DAY && item.dueAt < now + 365 * DAY)
+    .sort((a, b) => a.dueAt - b.dueAt).map(item => ({ siteId: 'bartin-department', item }));
+  const program = departmentPrograms(due).find(p => dayStamp(p.lastDay) >= today);
+  if (!program) return null;
+  const upcoming = dayStamp(program.dueAt) > today;
+  return { title: program.title, first: program.dueAt, last: program.lastDay,
+    studyStart: upcoming ? program.dueAt - STUDY_LEAD_DAYS * DAY : null,
+    studyEnd: upcoming ? program.dueAt - DAY : null };
+}
+
+function periodEvent(program, now) {
   // iCalendar'da tam günlük etkinliğin bitiş tarihi hariçtir.
   return ['BEGIN:VEVENT', `UID:${hash('period/' + program.id).slice(0, 32)}@unitakip`, `DTSTAMP:${stamp(now)}`,
     `DTSTART;VALUE=DATE:${dayStamp(program.dueAt)}`, `DTEND;VALUE=DATE:${dayStamp(program.lastDay + DAY)}`,
@@ -105,7 +126,7 @@ function periodEvent(program, now, dayStamp) {
  * Çalışma etkinliği sınavdan iki hafta önce başlar ve sınav gününe kadar görünür.
  * Takvim hatırlatması ilk günün 09.00 saatindedir.
  */
-function studyEvents(due, now, dayStamp) {
+function studyEvents(due, now) {
   const exams = due.filter(({ item }) => item.kind === 'exam' && Number.isFinite(item.dueAt));
   const exact = exams.filter(({ item }) => !item.allDay);
   const today = dayStamp(now), out = [];
@@ -137,7 +158,6 @@ export function buildCalendar(state, now = Date.now(), view = 'all') {
     study ? 'X-WR-CALDESC:Sınav öncesi çalışma dönemleri' : 'X-WR-CALDESC:Takip edilen sitelerdeki ödev\\, quiz ve sınav tarihleri', 'X-WR-TIMEZONE:Europe/Istanbul',
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
   const due = deadlines(state, state.sites || [], now - 30 * DAY, now + 365 * DAY);
-  const dayStamp = ms => stamp(ms + 3 * 3600000).slice(0, 8);
   for (const { site, siteId, item } of study ? [] : due) {
     // Kişisel finaller aşağıda tek şeritte listelenir. Panel ve e-posta her dersi ayrı izler.
     if (siteId === 'bartin-department' && item.kind === 'exam' && !item.allDay && examType(item.title) === 'Final') continue;
@@ -156,14 +176,14 @@ export function buildCalendar(state, now = Date.now(), view = 'all') {
       `DESCRIPTION:${escapeText([`${label} · ${site}${item.course ? ` · ${item.course}` : ''}`, link].filter(Boolean).join('\n'))}`,
       ...(link ? [`URL:${link}`] : []), ...(item.location ? [`LOCATION:${escapeText(item.location)}`] : []), `CATEGORIES:${escapeText(label)}`, 'TRANSP:TRANSPARENT', 'END:VEVENT');
   }
-  const programs = departmentPrograms(due);
+  const programs = departmentPrograms(due).map(program => ({ ...program, schedule: programSchedule(program.group) }));
   if (!study) for (const program of programs) {
-    if (program.type === 'Final') lines.push(...periodEvent(program, now, dayStamp));
+    if (program.type === 'Final') lines.push(...periodEvent(program, now));
   }
   if (!dates) {
     const studyDue = due.filter(({ siteId }) => siteId !== 'bartin-department');
     for (const item of programs) studyDue.push({ site: 'BTBS', siteId: 'bartin-department', item });
-    lines.push(...studyEvents(studyDue, now, dayStamp));
+    lines.push(...studyEvents(studyDue, now));
   }
   lines.push('END:VCALENDAR');
   return lines.map(fold).join('\r\n') + '\r\n';

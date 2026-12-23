@@ -366,7 +366,19 @@ export function demoPlugin() {
         if (url.pathname === "/api/settings") {
           let text = "";
           for await (const chunk of req) text += chunk;
-          data.intervalMinutes = JSON.parse(text).intervalMinutes;
+          const settings = JSON.parse(text);
+          if (settings.intervalMinutes !== undefined) data.intervalMinutes = settings.intervalMinutes;
+          if (typeof settings.reminders === "boolean") data.reminders = settings.reminders;
+        }
+        if (url.pathname === "/api/calendar") {
+          let text = "";
+          for await (const chunk of req) text += chunk;
+          const { action } = JSON.parse(text);
+          // Demo: gerçek bir takvim akışı yoktur; yalnızca panel görünümü denenir.
+          const token = () => `${"d".repeat(43)}.${Date.now().toString(36).padEnd(43, "x")}`;
+          if (action === "disable") data.calendar = null;
+          else if (action === "rotate" || !data.calendar) data.calendar = { path: `/calendar/${token()}.ics`, createdAt: Date.now() };
+          return reply({ ok: true, calendar: data.calendar });
         }
         if (url.pathname === "/api/test-email")
           data.activity.unshift({

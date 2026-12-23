@@ -122,10 +122,11 @@ function Dashboard({ data, refresh, onLogout }) {
   }, [toast]);
   const notify = (message, error = false) => setToast({ id: Date.now(), message, error });
 
-  async function action(name, payload = {}) {
+  async function action(name, payload = {}, onSaved) {
     setBusy(true);
     try {
-      await post(`/api/${name}`, payload);
+      const result = await post(`/api/${name}`, payload);
+      onSaved?.(result);
       notify(
         name === "check" || name === "resume"
           ? "Kontrol başlatıldı. Sonuçlar bu ekranda kendiliğinden yenilenecek."

@@ -1,3 +1,5 @@
+import { calendarLinks } from "../lib/calendar-links.js";
+import { CalendarSetup } from "../components/calendar-setup.jsx";
 import { useState } from "react";
 import { ArrowRight, CalendarClock, CalendarDays, Check, Cloud, Copy, Gauge, LogOut, Mail, MailCheck, Palette, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
 import { ThemeSwitch } from "../components/theme-switch.jsx";
@@ -40,11 +42,30 @@ const STEPS = [
 ];
 
 /** Takvim aboneliği: ödev ve sınav tarihleri Google/Apple Takvim'e kendiliğinden düşer. */
-function CalendarBlock({ calendar, busy, onAction }) {
+function CalendarBlock({ calendar, program, busy, onAction }) {
+  const [platform, setPlatform] = useState(() => /Android/i.test(navigator.userAgent) ? "android" : "apple");
+  return (
+    <Block icon={CalendarDays} title="Takvim aboneliği">
+      <CalendarSetup key={platform} platform={platform} onPlatform={setPlatform} calendar={calendar} program={program} busy={busy} onAction={onAction} />
+      {!calendar ? (
+        <Row
+          title="Yalnızca bağlantı oluştur"
+          control={<Button variant="outline" size="sm" busy={busy} onClick={() => onAction("calendar", { action: "enable" })}>Bağlantı oluştur</Button>}
+        >
+          İlk adım kişisel bağlantını da oluşturur. Tek renk veya başka bir uygulama için yalnızca bağlantı oluşturabilirsin.
+        </Row>
+      ) : (
+        <ManualCalendar platform={platform} key={calendar.path} calendar={calendar} busy={busy} onAction={onAction} />
+      )}
+    </Block>
+  );
+}
+
+function ManualCalendar({ calendar, busy, onAction, platform }) {
   const [copied, setCopied] = useState(false);
   const [view, setView] = useState("all");
-  const path = view === "all" ? calendar?.path : calendar?.path.replace(/\.ics$/, `.${view}.ics`);
-  const url = calendar ? `${window.location.origin}${path}` : "";
+  const links = calendarLinks(calendar.path, view, platform, window.location.origin);
+  const url = links?.url || "";
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
@@ -52,57 +73,44 @@ function CalendarBlock({ calendar, busy, onAction }) {
       setTimeout(() => setCopied(false), 2000);
     } catch {}
   }
-  if (!calendar)
-    return (
-      <Block icon={CalendarDays} title="Takvim aboneliği">
-        <Row
-          title="Takvime ekle"
-          control={
-            <Button variant="outline" size="sm" icon={CalendarDays} busy={busy} onClick={() => onAction("calendar", { action: "enable" })}>
-              Bağlantı oluştur
-            </Button>
-          }
-        >
-          Ödev, quiz ve sınav tarihleri Google veya Apple Takvim’de görünür ve takvim uygulamanın yenileme aralığına göre güncellenir. “Çalışmaya başla” şeridi sınavdan iki hafta önce başlar ve sınavdan önceki son günü de kapsar. Bağlantı sana özeldir.
-        </Row>
-      </Block>
-    );
   return (
-    <Block icon={CalendarDays} title="Takvim aboneliği">
-      <div className="flex flex-col gap-3 py-5">
-        <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          Takvim içeriği
-          <select value={view} onChange={e => { setView(e.target.value); setCopied(false); }}
-            className="min-w-0 max-w-full rounded-lg border border-rule bg-card px-3 py-2 text-sm">
-            <option value="all">Tümü</option>
-            <option value="dates">Sınavlar ve teslimler</option>
-            <option value="study">Çalışmaya başla</option>
-          </select>
-        </label>
-        <p className="text-sm text-ink-3">“Tümü”nde ve “Çalışmaya başla”da her sınav programı için tek çalışma şeridi görünür. Şerit ilk sınavdan önceki günün sonunda biter. Final şeridine dokununca tüm derslerin tarih, saat ve dersliklerini gün gün görebilirsin. İki renk için “Çalışmaya başla” (mavi) ve “Sınavlar ve teslimler” (turuncu) takvimlerine ayrı ayrı abone ol. Bu durumda “Tümü”nü ekleme.</p>
-        <label htmlFor="calendar-url" className="text-[0.9375rem] font-semibold">
-          Abonelik bağlantın
-        </label>
-        <input
-          id="calendar-url"
-          readOnly
-          value={url}
-          onFocus={(e) => e.target.select()}
-          className="w-full min-w-0 truncate rounded-xl border border-rule bg-card px-3 py-2 font-mono text-xs text-ink-2"
-        />
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>
-            {copied ? "Kopyalandı" : "Kopyala"}
-          </Button>
-          <a href={url.replace(/^https:/, "webcal:")} className={buttonVariants({ variant: "outline", size: "sm" })}>
-            Apple Takvim’de aç
-          </a>
+    <>
+      <details className="py-4">
+        <summary className="cursor-pointer text-sm font-semibold">Tek renk, Google Takvim ve bağlantılar</summary>
+        <div className="mt-4 flex flex-col gap-3">
+          <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            Takvim içeriği
+            <select value={view} onChange={e => { setView(e.target.value); setCopied(false); }}
+              className="min-w-0 max-w-full rounded-lg border border-rule bg-card px-3 py-2 text-sm">
+              <option value="all">Tümü</option>
+              <option value="dates">Sınavlar ve teslimler</option>
+              <option value="study">Çalışmaya başla</option>
+            </select>
+          </label>
+          <p className="text-sm text-ink-3">“Tümü” çalışma, sınav ve teslimleri tek abonelikte birleştirir. Final şeridini açarak dersleri, saatleri ve derslikleri gün gün görebilirsin.</p>
+          <label htmlFor="calendar-url" className="text-[0.9375rem] font-semibold">
+            Abonelik bağlantın
+          </label>
+          <input
+            id="calendar-url"
+            readOnly
+            value={url}
+            onFocus={(e) => e.target.select()}
+            className="w-full min-w-0 truncate rounded-xl border border-rule bg-card px-3 py-2 font-mono text-xs text-ink-2"
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon={copied ? Check : Copy} onClick={copy}>
+              {copied ? "Kopyalandı" : "Kopyala"}
+            </Button>
+            <a href={__LOCAL_PREVIEW__ ? undefined : links?.app} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              {platform === "android" ? "ICSx⁵ ile aç" : "Apple Takvim’de aç"}
+            </a>
+          </div>
+          <p className="text-sm leading-relaxed text-ink-3">
+            Bilgisayarda Google Takvim → Diğer takvimler → + → <span className="font-semibold">URL ile</span> yolunu izleyip bağlantıyı yapıştır. Bağlantını gizli tut. Bağlantıya sahip olanlar takvim ayrıntılarını görebilir.
+          </p>
         </div>
-        <p className="text-sm leading-relaxed text-ink-3">
-          Google Takvim’de: Diğer takvimler → + → <span className="font-semibold">URL ile</span> → bağlantıyı yapıştır. Bağlantıyı bilen herkes
-          ödev ve sınav başlıklarını görebilir; kimseyle paylaşma.
-        </p>
-      </div>
+      </details>
       <Row
         title="Bağlantıyı yenile veya kapat"
         control={
@@ -116,9 +124,9 @@ function CalendarBlock({ calendar, busy, onAction }) {
           </div>
         }
       >
-        Yenileyince eski bağlantı hemen çalışmaz; takvime yenisini eklemen gerekir.
+        Yenilersen mevcut aboneliklerin çalışmayı durdurur. Kullandığın takvimleri yeniden eklemen gerekir.
       </Row>
-    </Block>
+    </>
   );
 }
 
@@ -271,7 +279,7 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
               </Button>
             </div>
           </Block>
-          <CalendarBlock calendar={data.calendar} busy={busy} onAction={onAction} />
+          <CalendarBlock calendar={data.calendar} program={data.calendarProgram} busy={busy} onAction={onAction} />
           <Block icon={ShieldCheck} title="Hesap">
             <Row
               title="Oturum"
