@@ -347,8 +347,8 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
           try {
             const info = ubysEmbedded(detail.text, '_jsm')?.StudentClassInfo;
             if (!Array.isArray(info?.Homeworks)) throw new MonitorError('site', 'ÜBYS dersinin ödev listesi okunamadı.');
-            items.push(...parseUbysHomeworks(info, cleanURL(detail.url), page, course.name));
-            complete.push(scope);
+            await readUbysSection({ items, complete, errors }, scope, mark =>
+              parseUbysHomeworks(info, cleanURL(detail.url), page, course.name, Date.now(), mark));
           } catch (error) { tabFailure(error, scope, errors); }
         }
       }
@@ -574,6 +574,19 @@ export function parseUbysCourse(html, url, page, now = Date.now()) {
 }
 
 const istanbulTime = (ms) => ms ? new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).format(ms) : '';
+function recordScope(snapshot, scope, items, incomplete) {
+  snapshot.items.push(...items);
+  if (incomplete) snapshot.errors.push({ scope, code: 'partial', ...(items.length ? { readable: true } : {}) });
+  else snapshot.complete.push(scope);
+}
+
+// Bozuk tek satır, aynı sekmedeki diğer kayıtların kaldırıldığı anlamına gelmez.
+async function readUbysSection(out, scope, read) {
+  let incomplete = false;
+  const rows = await read(() => { incomplete = true; });
+  recordScope(out, scope, rows, incomplete);
+}
+
 const tabFailure = (error, scope, errors) => {
   if (['auth', 'deadline', 'quota'].includes(error.code)) throw error;
   errors.push({ scope, code: error.code || 'site' });
@@ -591,7 +604,7 @@ export async function ubysCourseTabs(platform, client, response, page, out, now 
   const course = text(info.CourseName || page.course_name);
   const section = async (scope, enabled, read) => {
     if (!enabled) return;
-    try { out.items.push(...await read()); out.complete.push(scope); } catch (error) { tabFailure(error, scope, out.errors); }
+    try { await readUbysSection(out, scope, read); } catch (error) { tabFailure(error, scope, out.errors); }
   };
   const tab = async (number) => {
     const classId = ubysEmbedded(html, 'EncryptedClassId');
@@ -600,21 +613,22 @@ export async function ubysCourseTabs(platform, client, response, page, out, now 
     const result = await readWebPage(platform, client, url);
     return result.text;
   };
-  await section(`assignments/${page.id}`, features.assignments !== false, async () => parseUbysHomeworks(info, source, page, course, now));
-  await section(`announcements/${page.id}`, features.announcements !== false, async () => {
+  await section(`assignments/${page.id}`, features.assignments !== false, mark => parseUbysHomeworks(info, source, page, course, now, mark));
+  await section(`announcements/${page.id}`, features.announcements !== false, async mark => {
     const badge = /id="duyurusayisigosterenSpan"[^>]*>\s*(\d+)\s*</.exec(html);
     if (badge && Number(badge[1]) === 0) return [];
-    return parseUbysAnnouncements(await tab(11), source, page, course);
+    return parseUbysAnnouncements(await tab(11), source, page, course, mark);
   });
-  await section(`exams/${page.id}`, features.quizzes !== false && features.exams !== false, async () => parseUbysExams(await tab(7), source, page, course));
+  await section(`exams/${page.id}`, features.quizzes !== false && features.exams !== false, async mark => parseUbysExams(await tab(7), source, page, course, mark));
 }
 
 /** Ödev adı, açıklaması, son teslim tarihi ve ek adları. Öğrenci listesi (Persons) ve teslim kayıtları okunmaz. */
-export function parseUbysHomeworks(info, url, page, course = '', now = Date.now()) {
-  if (info.Homeworks != null && !Array.isArray(info.Homeworks)) throw new MonitorError('site', 'ÜBYS ödev listesi beklenen yapıda değil.');
+export function parseUbysHomeworks(info, url, page, course = '', now = Date.now(), markIncomplete = () => {}) {
+  if (!Object.hasOwn(info, 'Homeworks') || (info.Homeworks != null && !Array.isArray(info.Homeworks))) throw new MonitorError('site', 'ÜBYS ödev listesi beklenen yapıda değil.');
   const items = [];
   for (const homework of info.Homeworks || []) {
-    if (!homework || homework.IsDeleted || !homework.Name) continue;
+    if (homework?.IsDeleted) continue;
+    if (!text(homework?.Name)) { markIncomplete(); continue; }
     // ÜBYS'nin kendi ekranı da görünürlük aralığı dışındaki ödevleri öğrenciye göstermez.
     const from = localDate(homework.VisionStartDate), until = localDate(homework.VisionEndDate);
     if ((from && from > now) || (until && until < now)) continue;
@@ -628,15 +642,19 @@ export function parseUbysHomeworks(info, url, page, course = '', now = Date.now(
 }
 
 /** "Duyurular" sekmesindeki tablo: tarih, başlık, içerik ve ek adları. Ekler indirilmez. */
-export function parseUbysAnnouncements(html, url, page, course = '') {
+export function parseUbysAnnouncements(html, url, page, course = '', markIncomplete = () => {}) {
   const $ = load(html), table = $('#announcementTable');
   if (!table.length) throw new MonitorError('site', 'ÜBYS duyuru tablosu bulunamadı; eski kayıtlar korundu.');
   const items = [];
-  table.find('tbody tr').each((_, row) => {
+  table.children('tbody').children('tr').each((_, row) => {
     const cells = $(row).children('td');
-    if (cells.length < 4) return; // "kayıt bulunamadı" gibi birleşik satırlar
+    if (cells.length < 4) {
+      if (text(cells.text()) && !(cells.length === 1 && Number(cells.attr('colspan')) >= 4 &&
+          /(?:kayıt|duyuru|veri).*?(?:bulunama|bulunma|yok)|no (?:data|records)/iu.test(text(cells.text())))) markIncomplete();
+      return;
+    }
     const date = text(cells.eq(1).text()), title = text(cells.eq(2).text());
-    if (!date && !title) return;
+    if (!date && !title) { if (text(cells.text())) markIncomplete(); return; }
     const attachments = cells.eq(4).find('a').map((_, anchor) => text($(anchor).text())).get().filter(Boolean);
     items.push(makeItem(`announcements/${page.id}`, `announcement/${hash(`${date}|${title}`)}`, 'announcement', title || 'Ders duyurusu', {
       course, url, body: text(cells.eq(3).text()).slice(0, 5000),
@@ -650,14 +668,14 @@ export function parseUbysAnnouncements(html, url, page, course = '') {
  * "Online Sınav" sekmesi: yalnızca ÜBYS üzerinden yapılan çevrimiçi sınavların adı ve tarihleri gelir.
  * Yüz yüze vize/final tarihleri bu sekmede yayımlanmaz (tabloda yalnızca sınav türünün adı vardır).
  */
-export function parseUbysExams(html, url, page, course = '') {
+export function parseUbysExams(html, url, page, course = '', markIncomplete = () => {}) {
   const exams = ubysEmbedded(html, '_jsAllOnlineExams');
   if (exams === undefined && !/id="student-class-exam"/.test(html)) throw new MonitorError('site', 'ÜBYS sınav sekmesi beklenen yapıda değil.');
   if (exams != null && !Array.isArray(exams)) throw new MonitorError('site', 'ÜBYS çevrimiçi sınav listesi beklenen yapıda değil.');
   const items = [];
   for (const entry of exams || []) {
     const exam = entry?.Exam;
-    if (!exam?.Name) continue;
+    if (!text(exam?.Name)) { markIncomplete(); continue; }
     const startAt = localDate(exam.StartDate), finishAt = localDate(exam.FinishDate);
     items.push(makeItem(`exams/${page.id}`, `online/${exam.Id ?? entry.Id ?? hash(`${exam.Name}|${exam.StartDate}`)}`, 'event', `${exam.Name}${entry.IsTestExam ? ' (deneme)' : ''}`, {
       course, url, dueAt: startAt, fields: { Başlangıç: istanbulTime(startAt), Bitiş: istanbulTime(finishAt), Tür: 'Çevrimiçi sınav' },
@@ -941,29 +959,32 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     snapshot.errors = snapshot.errors.filter((error) => error.scope !== scope);
     snapshot.errors.push({ scope, code: 'gate' });
   }
-  for (const scope of snapshot.complete) {
+  const incompleteScopes = new Set(snapshot.errors.filter(error => error.readable).map(error => error.scope));
+  for (const scope of new Set([...snapshot.complete, ...incompleteScopes])) {
+    const incomplete = incompleteScopes.has(scope);
     // Ara ekran gösteren sayfanın hiçbir bölümü (içerik listesi dahil) birleştirilmez.
     if (gated.has(scope) || gated.has(scope.replace(/^learning\//, ''))) continue;
     // Ayrıştırıcı geçişi: aynı eski ödevler topluca "yeni" diye gönderilmez; boş liste de yeni biçimi başlatır.
     const format = snapshot.formats?.[scope];
     if (format && platform.formats?.[scope] !== format) {
+      if (incomplete) continue;
       for (const [id, record] of Object.entries(platform.items)) if (record.scope === scope) delete platform.items[id];
       delete platform.scopes[scope]; delete platform.guards[scope];
       (platform.formats ||= {})[scope] = format;
     }
-    rebaselineLegacyLearning(platform, scope);
+    if (!incomplete) rebaselineLegacyLearning(platform, scope);
     const incoming = snapshot.items.filter((item) => item.scope === scope).map(withoutClassRank);
-    const history = format === BARTIN_ARCHIVE_FORMAT ? preserveBartinHistory(platform, scope, incoming, now) : null;
+    const history = !incomplete && format === BARTIN_ARCHIVE_FORMAT ? preserveBartinHistory(platform, scope, incoming, now) : null;
     const previous = Object.values(platform.items).filter(record =>
       record.scope === scope && !record.missingSince && !history?.has(record.item.id));
-    let confirmRemovals = true;
-    if (previous.length >= 5 && incoming.length < previous.length * 0.5) {
+    let confirmRemovals = !incomplete;
+    if (!incomplete && previous.length >= 5 && incoming.length < previous.length * 0.5) {
       const signature = hash(incoming.map((item) => item.id).sort());
       const guard = platform.guards[scope];
       platform.guards[scope] = { signature, count: guard?.signature === signature ? guard.count + 1 : 1 };
       confirmRemovals = platform.guards[scope].count >= 3;
       if (confirmRemovals) queueNotice(state, `drop/${name}/${scope}`, name, 'İçerik beklenmedik şekilde azaldı', `${scope} bölümü üç ardışık kontrolde azaldı.`, now);
-    } else delete platform.guards[scope];
+    } else if (!incomplete) delete platform.guards[scope];
     // Older snapshots recorded only summary IDs when access was blocked.
     const baseline = !platform.scopes[scope] && !incoming.some(item => item.summaryId && previousSurveyGrades.has(item.summaryId));
     const found = new Set();

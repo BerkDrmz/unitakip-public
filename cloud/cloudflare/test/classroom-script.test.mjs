@@ -169,3 +169,20 @@ test('Classroom preserves failed sections, imports other classes, and notifies o
   assert.match(notice.subject, /Yeni dosya: Hafta 13/);
   assert.ok(notice.html.includes('href="https://classroom.google.com/c/1/m/24/details"'));
 });
+
+test('the first PDF added to an existing Classroom announcement sends exactly one update', () => {
+  const state = emptyState(), bridge = {};
+  const site = saveSite(state, { base_url: 'https://classroom.google.com/' });
+  const notice = { id: '20', text: 'Ödev yönergesi' };
+  const course = { id: '1', name: 'A', announcements: [notice], courseWork: [] };
+  const sync = now => importClassroomScriptSnapshot(state, site, bridge, readClassroomScriptSnapshot({
+    source: '11111111-1111-4111-8111-111111111111', capturedAt: now, courses: [course], attachmentVersion: 2,
+  }, now), now);
+  sync(1000);
+  assert.equal(Object.keys(state.pending).length, 0);
+  notice.materials = [{ link: { title: 'Ödev.pdf', url: 'https://example.edu/odev.pdf' } }];
+  sync(2000);
+  sync(3000);
+  assert.deepEqual(Object.values(state.pending).map(change => change.type), ['updated']);
+  assert.equal(Object.values(state.pending)[0].item.files[0].name, 'Ödev.pdf');
+});

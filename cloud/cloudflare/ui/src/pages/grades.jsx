@@ -11,7 +11,7 @@ import { PageHeader, Toolbar } from "./page-header.jsx";
 
 const isBlank = (v) => /^[-–—]*$/.test(clean(v).trim());
 
-const scoreStyle = "font-display text-lg leading-none font-semibold tabular";
+const scoreStyle = "text-xs font-semibold tabular";
 
 function ExamScore({ value, status }) {
   const score = examDisplayValue(clean(value), status);

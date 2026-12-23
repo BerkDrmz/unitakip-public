@@ -43,3 +43,21 @@ export async function api(path, options = {}) {
 }
 
 export const post = (path, body = {}) => api(path, { method: "POST", body: JSON.stringify(body) });
+
+// Yalnızca okuma isteğini sınırla. Yazma işlemleri ve e-posta gönderimi otomatik tekrarlanmaz.
+export async function loadDashboard(signal, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await api("/api/dashboard", { signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) throw new Error("Panel yanıt vermedi. Bağlantı yeniden denenecek.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}

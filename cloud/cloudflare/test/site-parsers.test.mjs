@@ -465,3 +465,33 @@ test('Gmail labels a make-up score in the regular exam row separately', () => {
   assert.match(mail.body, /Vize · 85\nMazeret · 74/);
   assert.equal((mail.body.match(/Vize · 85/g) || []).length, 1);
 });
+
+test('ÜBYS keeps unreadable rows while importing readable homework, notices and online exams', async () => {
+  const state = emptyState();
+  const run = async (broken, now) => {
+    const tabs = {
+      course: ubysCourse({ homeworks: [homework(1, { Name: broken ? 'Yeni ad' : 'İlk ad' }),
+        broken ? { Id: 2 } : homework(2)], announcements: 2 }),
+      11: announcementTab([['10.12.2026', 'Program', broken ? 'Yeni' : 'Eski'],
+        ['11.12.2026', 'İkinci', 'Bilgi']]),
+      7: examTab([{ Exam: { Id: 1, Name: broken ? 'Yeni sınav' : 'İlk sınav' } },
+        { Exam: { Id: 2, Name: broken ? '' : 'Diğer sınav' } }]),
+    };
+    if (broken) tabs[11] = tabs[11].replace(/<tr><td>2<\/td>.*?<\/tr>/, '<tr><td>2</td><td>Bozuk satır</td></tr>');
+    const out = { items: [], complete: [], errors: [] };
+    await ubysCourseTabs(ubysPlatform(), fakeUbys(tabs).client, { url: ubysURL, text: tabs.course }, { id: 'd' }, out, now);
+    mergeSnapshot(state, 'ubys', out, now, { notifyRemoved: true });
+    return out;
+  };
+  await run(false, 1000);
+  const partial = await run(true, 2000);
+  const records = () => Object.values(state.platforms.ubys.items).filter(row => !row.missingSince);
+  assert.equal(records().length, 6);
+  assert.equal(partial.errors.filter(error => error.readable).length, 3);
+  assert.deepEqual(Object.values(state.pending).map(change => change.type), ['updated', 'updated', 'updated']);
+  await run(true, 3000);
+  assert.equal(Object.keys(state.pending).length, 3);
+  assert.equal(records().length, 6);
+  assert.deepEqual((await run(false, 4000)).errors, []);
+  assert.equal(records().length, 6);
+});

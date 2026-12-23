@@ -6,7 +6,7 @@ import { useReducedMotion } from "motion/react";
 import { EASE_OUT, Intro, PAGE_COVER_MS, PageCurtain, ScrollRail, scrollToTop, useSmoothScroll } from "./components/motion.jsx";
 import { Shell } from "./components/shell.jsx";
 import { TaskSheet, TestMailSheet } from "./components/sheets.jsx";
-import { api, post } from "./lib/api.js";
+import { loadDashboard, post } from "./lib/api.js";
 import { ROUTES, setSites, siteList } from "./lib/meta.js";
 import { useHashRoute } from "./lib/router.js";
 import { cn } from "./lib/utils.js";
@@ -284,14 +284,14 @@ export default function App() {
     const requestId = ++sequence.current;
     lastFetch.current = Date.now();
     try {
-      const result = await api("/api/dashboard", { signal });
+      const result = await loadDashboard(signal);
       if (mounted.current && requestId === sequence.current) {
         setData(result);
         setPhase("ready");
         setError("");
       }
     } catch (e) {
-      if (e.name === "AbortError" || !mounted.current || requestId !== sequence.current) return;
+      if (signal?.aborted || e.name === "AbortError" || !mounted.current || requestId !== sequence.current) return;
       if (e.code === "unauthorized") {
         setData(null);
         setLogoutFailed(false);
@@ -308,8 +308,16 @@ export default function App() {
   // Panel açılırken sunucuya ulaşılamadıysa birkaç saniyede bir kendiliğinden yeniden denenir.
   useEffect(() => {
     if (phase !== "offline") return;
-    const timer = setInterval(() => document.visibilityState === "visible" && refresh(), 8000);
-    return () => clearInterval(timer);
+    const controller = new AbortController();
+    const retry = async () => {
+      if (document.visibilityState === "visible") await refresh(controller.signal);
+      if (!controller.signal.aborted) timer = setTimeout(retry, 8000);
+    };
+    let timer = setTimeout(retry, 8000);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [phase, refresh]);
 
   useEffect(() => {
@@ -390,7 +398,7 @@ export default function App() {
             <CloudOff className="size-8 text-warm" aria-hidden />
             <h1 className="font-display text-lg font-semibold">Panele şu anda ulaşılamıyor</h1>
             <p className="text-sm leading-relaxed text-ink-2">
-              Oturumun kapanmadı; bağlantı gelince panel kendiliğinden açılır. Yeniden giriş yapman gerekmiyor.
+              Bağlantıyı otomatik olarak yeniden deneyeceğiz. Oturumun açıksa panel kendiliğinden açılacak.
             </p>
             <button
               onClick={() => refresh()}
