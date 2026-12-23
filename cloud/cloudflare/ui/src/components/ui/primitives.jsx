@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useId, useRef } from "react";
 import { cva } from "class-variance-authority";
 import { motion } from "motion/react";
-import { LoaderCircle, Search, X } from "lucide-react";
+import { ChevronDown, LoaderCircle, Search, X } from "lucide-react";
 import { cn } from "../../lib/utils.js";
 import { platformColor } from "../../lib/meta.js";
 import { DrawRule } from "../motion.jsx";
@@ -89,8 +89,14 @@ export function PlatformDot({ platform, className }) {
 
 /* ---------------------------------------------------------------- Segmented */
 export function Segmented({ value, onChange, options, label, className, layoutId }) {
+  const many = options.length >= 4;
+  const stacked = many && options.some(([, , count]) => count !== undefined);
   return (
-    <div role="radiogroup" aria-label={label} className={cn("inline-flex rounded-full bg-wash p-1", className)}>
+    <div role="radiogroup" aria-label={label} className={cn(
+      "inline-flex max-w-full rounded-full bg-wash p-1",
+      many && "max-sm:w-full",
+      className,
+    )}>
       {options.map(([id, text, count]) => {
         const selected = value === id;
         return (
@@ -100,7 +106,10 @@ export function Segmented({ value, onChange, options, label, className, layoutId
             aria-checked={selected}
             onClick={() => onChange(id)}
             className={cn(
-              "relative h-8 rounded-full px-3.5 text-[0.8125rem] font-medium transition-colors duration-300 pointer-coarse:h-10",
+              "relative h-8 rounded-full px-3.5 text-[0.8125rem] font-medium whitespace-nowrap transition-colors duration-300 pointer-coarse:h-10",
+              many && "max-sm:flex-auto max-sm:px-1 max-sm:text-xs",
+              stacked && "max-sm:h-10",
+              !many && "max-sm:flex-auto max-sm:px-2",
               selected ? "text-ink" : "text-ink-3 hover:text-ink-2",
             )}
           >
@@ -111,7 +120,7 @@ export function Segmented({ value, onChange, options, label, className, layoutId
                 transition={{ type: "spring", stiffness: 520, damping: 40 }}
               />
             )}
-            <span className="relative flex items-center gap-1.5">
+            <span className={cn("relative flex items-center justify-center gap-1.5", stacked && "max-sm:flex-col max-sm:gap-0")}>
               {text}
               {count !== undefined && <span className="tabular text-ink-3">{count}</span>}
             </span>
@@ -157,26 +166,43 @@ export function SearchField({ value, onChange, placeholder, className }) {
 /* ---------------------------------------------------------------- FilterChips (platform) */
 export function FilterChips({ value, onChange, options, label }) {
   if (options.length <= 2) return null; // tek site: platform süzgecine gerek yok
+  const compact = options.length > 3 || options.some(([, text]) => text.length > 16);
   return (
-    <div role="group" aria-label={label} className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1">
-      {options.map(([id, text, dotPlatform]) => {
-        const selected = value === id;
-        return (
-          <button
-            key={id}
-            aria-pressed={selected}
-            onClick={() => onChange(id)}
-            className={cn(
-              "flex h-9 shrink-0 items-center gap-2 rounded-full border px-3.5 text-[0.8125rem] font-medium transition-colors duration-300 pointer-coarse:h-10",
-              selected ? "border-ink bg-ink text-paper" : "border-rule bg-card text-ink-2 hover:bg-wash hover:text-ink",
-            )}
+    <>
+      {compact && (
+        <label className="flex h-10 min-w-0 items-center gap-2 rounded-full border border-rule bg-card px-3.5 text-sm focus-within:border-ink-3 sm:hidden">
+          <span className="shrink-0 text-ink-3">{label}</span>
+          <select
+            aria-label={label}
+            value={value}
+            onChange={event => onChange(event.target.value)}
+            className="h-full min-w-0 flex-1 appearance-none truncate bg-card text-ink outline-none"
           >
-            {dotPlatform && <PlatformDot platform={dotPlatform} className={selected ? "ring-2 ring-paper/40" : ""} />}
-            {text}
-          </button>
-        );
-      })}
-    </div>
+            {options.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+          </select>
+          <ChevronDown className="pointer-events-none size-4 shrink-0 text-ink-3" aria-hidden />
+        </label>
+      )}
+      <div role="group" aria-label={label} className={cn("no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1", compact && "max-sm:hidden")}>
+        {options.map(([id, text, dotPlatform]) => {
+          const selected = value === id;
+          return (
+            <button
+              key={id}
+              aria-pressed={selected}
+              onClick={() => onChange(id)}
+              className={cn(
+                "flex min-h-9 max-w-full shrink-0 items-center gap-2 rounded-full border px-3.5 py-1 wrap-anywhere text-[0.8125rem] font-medium transition-colors duration-300 pointer-coarse:min-h-10",
+                selected ? "border-ink bg-ink text-paper" : "border-rule bg-card text-ink-2 hover:bg-wash hover:text-ink",
+              )}
+            >
+              {dotPlatform && <PlatformDot platform={dotPlatform} className={selected ? "ring-2 ring-paper/40" : ""} />}
+              {text}
+            </button>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -283,24 +309,26 @@ export function Sheet({ title, eyebrow, onClose, children, footer }) {
         className="flex max-h-[92dvh] flex-col overflow-hidden rounded-t-[1.75rem] border border-rule bg-card shadow-float sm:rounded-[1.75rem]"
       >
         <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-rule-strong sm:hidden" aria-hidden />
-        <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3 sm:px-7 sm:pt-7">
-          <div className="min-w-0">
-            {eyebrow && <div className="mb-2">{eyebrow}</div>}
-            <h2 id={titleId} className="font-display text-lg leading-tight font-semibold text-balance">
-              {title}
-            </h2>
+        <div className="min-h-0 overflow-y-auto">
+          <div className="flex items-start justify-between gap-4 px-6 pt-5 pb-3 sm:px-7 sm:pt-7">
+            <div className="min-w-0">
+              {eyebrow && <div className="mb-2">{eyebrow}</div>}
+              <h2 id={titleId} className="font-display text-lg leading-tight font-semibold text-balance">
+                {title}
+              </h2>
+            </div>
+            <button
+              onClick={onClose}
+              aria-label="Kapat"
+              className="-mr-2 grid size-10 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-wash hover:text-ink"
+            >
+              <X className="size-5" />
+            </button>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Kapat"
-            className="-mr-2 grid size-10 shrink-0 place-items-center rounded-full text-ink-3 hover:bg-wash hover:text-ink"
-          >
-            <X className="size-5" />
-          </button>
+          <div className="px-6 pb-6 sm:px-7">{children}</div>
         </div>
-        <div className="min-h-0 overflow-y-auto px-6 pb-6 sm:px-7">{children}</div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-rule px-6 py-4 pb-safe sm:px-7">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-rule px-6 py-4 pb-safe sm:px-7">
             {footer}
           </div>
         )}

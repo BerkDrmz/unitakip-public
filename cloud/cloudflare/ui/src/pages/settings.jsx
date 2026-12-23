@@ -10,19 +10,19 @@ const megabytes = (bytes) => `${(bytes / 1024 ** 2).toLocaleString("tr-TR", { ma
 
 function Row({ title, children, control, stack = false }) {
   return (
-    <div className={stack ? "flex flex-col gap-3 py-5" : "flex flex-col gap-3 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8"}>
+    <div className={stack ? "flex flex-col gap-3 py-5" : "flex flex-col gap-3 py-5 @min-[27rem]:flex-row @min-[27rem]:items-center @min-[27rem]:justify-between @min-[27rem]:gap-6"}>
       <div className="min-w-0">
         <p className="text-[0.9375rem] font-semibold">{title}</p>
-        {children && <p className="mt-1 text-sm leading-relaxed text-ink-3">{children}</p>}
+        {children && <p className="mt-1 text-sm leading-relaxed wrap-anywhere text-ink-3">{children}</p>}
       </div>
-      {control && <div className="shrink-0">{control}</div>}
+      {control && <div className="max-w-full shrink-0">{control}</div>}
     </div>
   );
 }
 
 function Block({ icon: Icon, title, children }) {
   return (
-    <Card className="px-5 pt-5 pb-1 sm:px-7 sm:pt-6">
+    <Card className="@container px-5 pt-5 pb-1 sm:px-7 sm:pt-6">
       <h2 className="flex items-center gap-3 font-display text-lg font-semibold">
         <Icon className="size-5 text-ink-3" strokeWidth={1.7} aria-hidden />
         {title}
@@ -165,7 +165,7 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
               <PlatformList platforms={data.platforms} active={active} />
               {!data.platforms.length && <p className="py-3 text-sm text-ink-3">Henüz site eklenmedi.</p>}
             </div>
-            <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 py-4 @min-[24rem]:flex-row @min-[24rem]:items-center @min-[24rem]:justify-between">
               <p className="text-sm leading-relaxed text-ink-3">
                 Site ekle, bağlantıyı test et veya “Giriş gerekli” görünen bir sitenin oturumunu yenile. Okul şifren bu panelde saklanmaz.
               </p>

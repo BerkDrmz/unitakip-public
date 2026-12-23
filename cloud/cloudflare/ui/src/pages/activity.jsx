@@ -43,7 +43,7 @@ export function ActivityPage({ data, onTestMail, now }) {
       <PageHeader eyebrow="Gelen kutun" title="Bildirimler">
         E-postana gönderilen her değişiklik burada, gün gün. Aynı içerik iki kez gönderilmez.
       </PageHeader>
-      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+      <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
         <div>
           <div className="no-scrollbar -mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
             <Segmented label="Bildirim türü" layoutId="activity-filter" value={filter} onChange={setFilter} options={FILTERS} />
@@ -65,7 +65,7 @@ export function ActivityPage({ data, onTestMail, now }) {
             <ActivityFeed activity={[]} />
           )}
         </div>
-        <Card as="aside" className="p-6 lg:sticky lg:top-8">
+        <Card as="aside" className="p-6 xl:sticky xl:top-8">
           <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent">
             <MailCheck className="size-5" strokeWidth={1.7} />
           </span>
@@ -73,7 +73,7 @@ export function ActivityPage({ data, onTestMail, now }) {
           <p className="mt-2 text-sm leading-relaxed text-ink-2">
             Yeni ödevler, dosyalar, not değişiklikleri ve bağlantı uyarıları şu adrese gelir:
           </p>
-          <p className="mt-3 truncate rounded-2xl bg-wash px-3 py-2.5 text-sm font-semibold" title={data.profile.email}>
+          <p className="mt-3 wrap-anywhere rounded-2xl bg-wash px-3 py-2.5 text-sm font-semibold" title={data.profile.email}>
             {data.profile.email}
           </p>
           <p className="mt-4 flex items-center gap-2 text-xs text-ink-3">

@@ -109,7 +109,7 @@ export function TodayPage({ data, tasks, active, working, checkBusy, onCheck, on
           )}
         >
           {!active ? <PauseCircle className="size-5 shrink-0 text-ink-2" /> : <AlertTriangle className={cn("size-5 shrink-0", issues.some((p) => p.error === "auth") ? "text-hot" : "text-warm")} />}
-          <p className="text-sm leading-relaxed">
+          <p className="min-w-0 text-sm leading-relaxed wrap-anywhere">
             {!active
               ? "Siteler şu an kontrol edilmiyor. Yeni ödev ve notlardan haberin olmaz."
               : issues.map((p) => `${p.name}: ${platformHealth(p, active).label.toLocaleLowerCase("tr")}`).join(" · ") +

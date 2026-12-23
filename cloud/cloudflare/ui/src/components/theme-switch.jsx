@@ -13,7 +13,7 @@ const OPTIONS = [
 export function ThemeSwitch({ withLabels = false, className, layoutId = "theme-switch" }) {
   const { mode } = useTheme();
   return (
-    <div role="radiogroup" aria-label="Görünüm" className={cn("inline-flex rounded-full bg-wash p-1", className)}>
+    <div role="radiogroup" aria-label="Görünüm" className={cn("inline-flex rounded-full bg-wash p-1", withLabels && "max-w-full @max-[20rem]:w-full", className)}>
       {OPTIONS.map(([id, label, Icon]) => {
         const selected = mode === id;
         return (
@@ -26,7 +26,7 @@ export function ThemeSwitch({ withLabels = false, className, layoutId = "theme-s
             onClick={(e) => setTheme(id, e.currentTarget)}
             className={cn(
               "relative flex h-8 items-center justify-center gap-1.5 rounded-full text-[0.8125rem] font-medium transition-colors",
-              withLabels ? "px-3.5" : "w-9",
+              withLabels ? "px-3.5 @max-[20rem]:flex-1 @max-[20rem]:px-1 @max-[20rem]:h-10 @max-[20rem]:[&>svg]:hidden" : "w-9",
               selected ? "text-ink" : "text-ink-3 hover:text-ink-2",
             )}
           >

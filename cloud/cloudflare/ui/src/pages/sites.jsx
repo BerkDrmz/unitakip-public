@@ -87,15 +87,15 @@ function CapabilityGrid({ capabilities, wants = [] }) {
   return (
     <div>
     <p className="mb-2 text-xs leading-relaxed text-ink-3">Destek düzeyi, içerik takibi ve bildirim kapsamını gösterir. Dosyaların nereden açıldığı ve teslim durumu aşağıda ayrıca belirtilir.</p>
-    <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule sm:grid-cols-3" aria-label="Desteklenen özellikler">
+    <ul className="@container grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule sm:grid-cols-3" aria-label="Desteklenen özellikler">
       {keys.map((key) => {
         const cap = capabilities?.[key] || { level: "none", note: "" };
         const level = LEVEL[cap.level] || LEVEL.none;
         const Icon = level.icon;
         const wanted = wants.includes(key);
         return (
-          <li key={key} className="flex flex-col gap-1.5 bg-card px-3.5 py-3">
-            <span className="flex items-center justify-between gap-2">
+          <li key={key} className="flex min-w-0 flex-col gap-1.5 bg-card px-3 py-3 wrap-anywhere">
+            <span className="flex flex-wrap items-center justify-between gap-2 @max-[30rem]:flex-col @max-[30rem]:items-start">
               <span className="flex items-center gap-1.5 text-sm font-semibold">
                 {FEATURE_NAMES[key]}
                 {wanted && (
@@ -223,8 +223,8 @@ function TestResult({ test, historical = false, initialized = false }) {
               <li key={i} className="flex items-baseline gap-3 px-3 py-2">
                 <span className="w-16 shrink-0 text-xs text-ink-3">{FEATURE_NAMES[item.kind] || "Öğe"}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm">{clean(item.title) || "Başlıksız"}</span>
-                  {item.course && <span className="block truncate text-xs text-ink-3">{clean(item.course)}</span>}
+                  <span className="block text-sm wrap-anywhere">{clean(item.title) || "Başlıksız"}</span>
+                  {item.course && <span className="block text-xs wrap-anywhere text-ink-3">{clean(item.course)}</span>}
                 </span>
               </li>
             ))}
@@ -265,7 +265,7 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
       <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <PlatformDot platform={site.id} className="mt-2.5 size-2.5" />
         <div className="min-w-0 flex-1">
-          <h2 id={`site-${site.id}`} className="font-display text-lg leading-snug font-semibold text-balance">
+          <h2 id={`site-${site.id}`} className="font-display text-lg leading-snug font-semibold wrap-anywhere text-balance">
             {site.name}
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
@@ -274,7 +274,7 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
                 href={site.url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-ink-2 underline-offset-4 hover:underline"
+                className="inline-flex min-w-0 items-center gap-1 font-medium wrap-anywhere text-ink-2 underline-offset-4 hover:underline"
               >
                 {site.hostname}
                 <ArrowUpRight className="size-3" aria-hidden />

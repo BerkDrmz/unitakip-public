@@ -137,10 +137,10 @@ export function DeadlineRow({ task, onOpen, now = Date.now() }) {
           )}
         </span>
         <span className="min-w-0">
-          <span className="line-clamp-2 block font-medium break-words text-ink transition-transform duration-300 ease-[var(--ease-out)] group-hover:translate-x-1 sm:line-clamp-1">{clean(task.title)}</span>
+          <span className="block font-medium wrap-anywhere text-ink transition-transform duration-300 ease-[var(--ease-out)] group-hover:translate-x-1">{clean(task.title)}</span>
           <span className="mt-1 flex min-w-0 items-center gap-2 text-[0.8125rem] text-ink-3">
             <PlatformDot platform={task.platform} />
-            <span className="truncate">{clean(task.course) || platformLabel(task.platform)}</span>
+            <span className="min-w-0 wrap-anywhere">{clean(task.course) || platformLabel(task.platform)}</span>
             <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
               <span aria-hidden>·</span>
               <KindIcon kind={task.kind} className="size-3.5" />
@@ -263,20 +263,20 @@ export function ActivityFeed({ activity, compact = false }) {
           <ActivityIcon entry={e} />
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-3">
-              <p className="text-sm leading-snug font-medium">{clean(e.title)}</p>
+              <p className="min-w-0 text-sm leading-snug font-medium wrap-anywhere">{clean(e.title)}</p>
               <time className="shrink-0 text-xs text-ink-3 tabular" dateTime={e.sentAt ? new Date(e.sentAt).toISOString() : undefined}>
                 {compact ? relative(e.sentAt) : time(e.sentAt)}
               </time>
             </div>
             <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-3">
               {e.platform && e.platform !== "system" && <PlatformDot platform={e.platform} />}
-              <span className="truncate">
+              <span className="min-w-0 wrap-anywhere">
                 {platformLabel(e.platform)}
                 {e.course ? ` · ${clean(e.course)}` : ""}
               </span>
             </p>
             {e.detail && !compact && (
-              <p className="mt-2 rounded-2xl border-l-2 border-rule-strong bg-wash/60 px-3 py-2 text-[0.8125rem] leading-relaxed whitespace-pre-line text-ink-2 tabular">
+              <p className="mt-2 rounded-2xl border-l-2 border-rule-strong bg-wash/60 px-3 py-2 text-[0.8125rem] leading-relaxed whitespace-pre-line wrap-anywhere text-ink-2 tabular">
                 {clean(e.detail)}
               </p>
             )}
@@ -290,20 +290,20 @@ export function ActivityFeed({ activity, compact = false }) {
 /* ------------------------------------------------------------------ Platform listesi */
 export function PlatformList({ platforms, active }) {
   return (
-    <ul className="divide-y divide-rule/70">
+    <ul className="@container divide-y divide-rule/70">
       {platforms.map((p) => {
         const h = platformHealth(p, active);
         return (
-          <li key={p.id} className="flex items-center gap-3 py-3.5">
+          <li key={p.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-3.5 @min-[22rem]:grid-cols-[auto_minmax(0,1fr)_auto_auto]">
             <PlatformDot platform={p.id} className="size-2.5" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{p.name}</p>
+              <p className="text-sm font-semibold wrap-anywhere">{p.name}</p>
               <p className="text-xs text-ink-3">
                 {p.lastSuccess ? `Son kontrol ${relative(p.lastSuccess)}` : "Henüz kontrol edilmedi"}
                 {p.retrying ? " · Tekrar kontrol planlandı" : p.partialCount ? ` · ${p.partialCount} bölüm eksik` : ""}
               </p>
             </div>
-            <Chip tone={h.tone} dot>
+            <Chip tone={h.tone} dot className="justify-self-start @max-[22rem]:col-start-2">
               {h.label}
             </Chip>
             <a
@@ -311,7 +311,7 @@ export function PlatformList({ platforms, active }) {
               target="_blank"
               rel="noreferrer"
               aria-label={`${p.name} sitesini aç`}
-              className="grid size-9 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-wash hover:text-ink"
+              className="grid size-9 shrink-0 place-items-center rounded-full text-ink-3 transition-colors hover:bg-wash hover:text-ink @max-[22rem]:col-start-3 @max-[22rem]:row-start-1"
             >
               <ArrowUpRight className="size-4" />
             </a>

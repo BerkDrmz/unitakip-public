@@ -121,7 +121,7 @@ export function Shell({ route, navigate, data, active, working, onCheck, checkBu
         {/* Mobil üst çubuk */}
         <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-rule/70 bg-paper/85 px-4 backdrop-blur-md lg:hidden">
           <Brand />
-          {preview && <span className="ml-1 rounded-full bg-warm-soft px-2 py-0.5 text-[0.625rem] font-bold text-warm">ÖNİZLEME</span>}
+          {preview && <span className="ml-1 rounded-full bg-warm-soft max-[400px]:hidden px-2 py-0.5 text-[0.625rem] font-bold text-warm">ÖNİZLEME</span>}
           <div className="ml-auto flex items-center gap-0.5">
             <ThemeToggle />
             <Button

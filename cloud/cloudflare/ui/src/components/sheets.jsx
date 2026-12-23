@@ -17,11 +17,11 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
   const gridFields = fields.filter(field => field !== feedback);
   return (
     <Sheet
-      title={isGrade ? <span className="wrap-anywhere">{clean(task.title)}</span> : clean(task.title)}
+      title={<span className="wrap-anywhere">{clean(task.title)}</span>}
       onClose={onClose}
       eyebrow={
         <div className="flex flex-wrap items-center gap-2">
-          <Chip tone="calm">
+          <Chip tone="calm" className="h-auto min-h-6 max-w-full rounded-xl py-1 whitespace-normal wrap-anywhere">
             <PlatformDot platform={task.platform} />
             {platformLabel(task.platform)}
           </Chip>
@@ -126,7 +126,7 @@ export function TestMailSheet({ email, onClose, onSend }) {
       <p className="mb-5 text-[0.9375rem] leading-relaxed text-ink-2">
         Konusu <strong className="font-semibold text-ink">[DENEME]</strong> ile başlayan bir e-posta gelir. Gerçek kayıtların değişmez.
       </p>
-      <fieldset>
+      <fieldset className="min-w-0">
         <legend className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">Hangi siteden?</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {options.map(([id, label, hint]) => (
@@ -147,7 +147,7 @@ export function TestMailSheet({ email, onClose, onSend }) {
               ) : (
                 <PlatformDot platform={id} />
               )}
-              <span>
+              <span className="min-w-0 wrap-anywhere">
                 <span className="block text-sm font-semibold">{label}</span>
                 <span className="block text-xs text-ink-3">{hint}</span>
               </span>
@@ -155,9 +155,9 @@ export function TestMailSheet({ email, onClose, onSend }) {
           ))}
         </div>
       </fieldset>
-      <p className="mt-5 flex items-center gap-2 truncate rounded-2xl bg-wash px-3 py-2.5 text-sm">
+      <p className="mt-5 flex items-center gap-2 rounded-2xl bg-wash px-3 py-2.5 text-sm">
         <Mail className="size-4 shrink-0 text-ink-3" />
-        <span className="truncate">{email}</span>
+        <span className="min-w-0 wrap-anywhere">{email}</span>
       </p>
     </Sheet>
   );

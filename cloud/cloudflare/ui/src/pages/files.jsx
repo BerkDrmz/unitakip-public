@@ -33,7 +33,7 @@ function CourseGroup({ course, items, now }) {
   return (
     <section aria-label={course}>
       <div className="mb-1 flex items-baseline gap-3 px-1">
-        <h2 className="font-display text-base font-semibold">{course}</h2>
+        <h2 className="min-w-0 font-display text-base font-semibold wrap-anywhere">{course}</h2>
         <span className="text-sm text-ink-3 tabular">{items.length}</span>
         <span className="rule-dashed h-px flex-1 self-center" aria-hidden />
       </div>
@@ -46,21 +46,21 @@ function CourseGroup({ course, items, now }) {
                 // Doğrudan inen dosyalar (Moodle) bulut üzerinden gelir; diğerleri kaynak sitede açılır.
                 href={m.download || m.url}
                 {...(m.download ? { download: clean(m.title) } : { target: "_blank", rel: "noreferrer" })}
-                className="group flex items-center gap-4 rounded-2xl px-2 py-3 transition-colors hover:bg-wash/70 sm:px-3"
+                className="group flex items-center gap-2.5 rounded-2xl px-1 py-3 transition-colors hover:bg-wash/70 sm:gap-4 sm:px-3"
               >
                 <FileTile ext={m.extension} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{clean(m.title)}</span>
-                  {m.assignmentTitle && m.assignmentTitle !== m.title && <span className="mt-0.5 block truncate text-xs text-ink-2">{clean(m.assignmentTitle)}</span>}
-                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
+                  <span className="block text-sm font-medium wrap-anywhere">{clean(m.title)}</span>
+                  {m.assignmentTitle && m.assignmentTitle !== m.title && <span className="mt-0.5 block text-xs wrap-anywhere text-ink-2">{clean(m.assignmentTitle)}</span>}
+                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs wrap-anywhere text-ink-3">
                     <PlatformDot platform={m.platform} />
                     {platformLabel(m.platform)}
                     {fileSize(m.size) && <span>· {fileSize(m.size)}</span>}
+                    {m.assignmentTitle ? <Chip tone="calm">Ödev</Chip> : fresh && <Chip tone="accent">Yeni</Chip>}
                     {m.opensSource && <span className="hidden sm:inline">· platformda açılır</span>}
                     {m.download && <span className="hidden sm:inline">· doğrudan iner</span>}
                   </span>
                 </span>
-                {m.assignmentTitle ? <Chip tone="calm">Ödev</Chip> : fresh && <Chip tone="accent">Yeni</Chip>}
                 {m.download ? (
                   <Download className="size-4 shrink-0 text-ink-3 transition-transform group-hover:translate-y-0.5" aria-label="İndir" />
                 ) : (
@@ -129,7 +129,7 @@ export function FilesPage({ data, now }) {
           <SearchField value={query} onChange={setQuery} placeholder="Dosya veya ders ara" className="md:max-w-sm md:flex-1" />
           <Segmented
             label="Dosya türü"
-            className="max-w-full overflow-x-auto"
+            className="no-scrollbar overflow-x-auto"
             layoutId="file-type"
             value={type}
             onChange={setType}
