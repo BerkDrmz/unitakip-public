@@ -11,6 +11,16 @@ import { PageHeader, Toolbar } from "./page-header.jsx";
 
 const isBlank = (v) => !v || ["-", "—", "–"].includes(String(v).trim());
 
+const scoreStyle = "font-display text-lg leading-none font-semibold tabular";
+
+function ExamScore({ value }) {
+  const score = clean(value).trim();
+  if (isBlank(score)) return "—";
+  if (/^(?:girmedi|gr)$/i.test(score)) return "Girmedi (GR)";
+  if (!/^\d+(?:[,.]\d+)?$/.test(score)) return score;
+  return <span className={scoreStyle}>{score}</span>;
+}
+
 function GradeEntry({ entry, onOpen }) {
   const blank = isBlank(entry.value);
   return (
@@ -24,7 +34,7 @@ function GradeEntry({ entry, onOpen }) {
         {blank ? (
           <Chip tone={entry.status === "record" ? "calm" : "idle"}>{entry.status === "record" ? "Kayıt" : "Bekleniyor"}</Chip>
         ) : entry.value ? (
-          <span className="font-display text-lg leading-none font-semibold tabular">{clean(entry.value)}</span>
+          <span className={scoreStyle}>{clean(entry.value)}</span>
         ) : (
           <span className="text-[0.8125rem] font-medium text-ink-3">Ayrıntı</span>
         )}
@@ -60,8 +70,9 @@ function UbysExamTable({ entries, onOpen }) {
                   {status === "published" ? "İlan Edildi" : record.surveyRequired ? "İlan bilgisi kapalı" : "İlan bekleniyor"}
                 </span>
               </th>
-              <td className="px-2 py-3 font-semibold">{/^(?:girmedi|gr)$/i.test(value || "") ? "Girmedi (GR)" : clean(value) || "—"}</td>
-              {["Mazeret", "Sınıf Ortalaması", ...extra].map(key => (
+              <td className="px-2 py-3 font-semibold"><ExamScore value={value} /></td>
+              <td className="px-2 py-3"><ExamScore value={record.fields.Mazeret} /></td>
+              {["Sınıf Ortalaması", ...extra].map(key => (
                 <td key={key} className="px-2 py-3">{isBlank(record.fields[key]) ? "—" : clean(record.fields[key])}</td>
               ))}
             </tr>
