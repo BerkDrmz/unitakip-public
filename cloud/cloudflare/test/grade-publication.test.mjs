@@ -173,3 +173,43 @@ test('a queued result cannot be sent while the entire exam row is missing', asyn
   scan(state, [detail('70', date)], 6000);
   assert.deepEqual(await deliver(state, 6000), []);
 });
+
+test('ÜBYS refreshes a pending result with the latest statistics without a second email', async () => {
+  const state = emptyState();
+  scan(state, [detail('-')], 1000);
+  scan(state, [detail('70', date)], 2000);
+  const [first] = Object.values(state.pending);
+  first.attempts = 1;
+  first.nextAttempt = 6000;
+  scan(state, [detail('70,00', date, { 'Sınıf Ortalaması': '69' })], 3000);
+  assert.equal(state.pending[first.id].item.fields['Sınıf Ortalaması'], '69');
+  assert.equal(state.pending[first.id].attempts, 1);
+  assert.deepEqual(await deliver(state, 4000), []);
+  assert.equal((await deliver(state, 6000)).length, 1);
+});
+
+test('a corrected or withdrawn ÜBYS Not value replaces an undelivered result', async () => {
+  const state = emptyState();
+  const row = (score, average = '') => makeItem('term', 'exam', 'grade', 'Final', {
+    course: 'Ders', fields: { Not: score, 'Sınıf Ortalaması': average },
+  });
+  const read = (score, now, average) => mergeSnapshot(state, 'ubys', {
+    items: [row(score, average)], complete: ['term'], errors: [],
+  }, now);
+  read('-', 1000);
+  read('51', 2000);
+  read('-', 3000);
+  assert.deepEqual(await deliver(state, 4000), []);
+  read('51', 5000);
+  read('61', 6000);
+  assert.equal(Object.keys(state.pending).length, 1);
+  const [mail] = await deliver(state, 7000);
+  assert.match(mail.subject, /Final: 61/);
+  read('61,00', 8000, '52');
+  assert.deepEqual(await deliver(state, 9000), []);
+  read('-', 10000);
+  read('61', 11000);
+  assert.deepEqual(await deliver(state, 12000), []);
+  read('0', 13000);
+  assert.match((await deliver(state, 14000))[0].subject, /Final: 61 → 0/);
+});

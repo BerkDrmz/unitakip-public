@@ -1017,7 +1017,8 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       const stale = repeat || Boolean(old?.gate);
       const previous = previousExamResult(state, name, item, old);
       const change = { item, previous, type: old ? 'updated' : 'new' };
-      const notify = !baseline && !stale &&
+      const unchangedResult = name === 'ubys' && trackedScore(name, item) && sameResult(item.fields, previous?.fields);
+      const notify = !baseline && !stale && !unchangedResult &&
         !overviewIds.has(item.id) && !unpublishedGradeChange(change);
       if (notify) {
         const id = `${name}/${++state.sequence}`;
@@ -1033,6 +1034,8 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
           platform.items[item.id].lastPublishedFields = { ...previous.fields,
             'Sınav Notu': current.score || before.score, Mazeret: current.makeup || before.makeup };
         }
+      } else if (trackedScore(name, item) && !publishedGradeValue(item.fields) && publishedGradeValue(previous?.fields)) {
+        platform.items[item.id].lastPublishedFields = previous.fields;
       }
       if (!old && !baseline && !repeat) recent[content] = now;
       if ((!baseline && !stale) || options.downloadExisting) for (const file of item.files || []) {
@@ -1109,9 +1112,27 @@ function sameMark(left, right) {
   return normalize(left) === normalize(right);
 }
 
+function trackedScore(name, item) {
+  const fields = item?.fields || {};
+  if (item?.kind !== 'grade') return false;
+  if (Object.hasOwn(fields, 'Sınav Notu')) return true;
+  if (name !== 'ubys') return false;
+  if (examType(fields['Sütun 1']) && Object.hasOwn(fields, 'Sütun 2')) return true;
+  // A generic Not column also appears on course summaries. Keep their ordinary bulk updates.
+  if (!Object.hasOwn(fields, 'Not')) return false;
+  return Boolean(gradeExamType(fields, item.title));
+}
+
+function sameResult(left, right) {
+  const marks = fields => Object.hasOwn(fields || {}, 'Sınav Notu') ? examMarks(fields)
+    : { score: publishedGradeValue(fields), makeup: '' };
+  const a = marks(left), b = marks(right);
+  return sameMark(a.score, b.score) && sameMark(a.makeup, b.makeup);
+}
+
 // If the whole row disappears before delivery, compare its return with the last delivered score.
 function cancelMissingGrade(state, name, record) {
-  if (record.item.kind !== 'grade' || !Object.hasOwn(record.item.fields || {}, 'Sınav Notu')) return false;
+  if (!trackedScore(name, record.item)) return false;
   let cancelled = false;
   for (const [id, change] of Object.entries(state.pending)) {
     if (change.platform !== name || change.item?.id !== record.item.id || !['new', 'updated'].includes(change.type)) continue;
@@ -1127,13 +1148,15 @@ function cancelMissingGrade(state, name, record) {
 // Compare against the last result the student could have received, not the stale retry.
 function previousExamResult(state, name, item, old) {
   const previous = old?.item || null;
-  if (item.kind !== 'grade' || !Object.hasOwn(item.fields || {}, 'Sınav Notu')) return previous;
-  const current = examMarks(item.fields);
+  if (!trackedScore(name, item)) return previous;
   let prior = old?.lastPublishedFields ? { ...previous, fields: old.lastPublishedFields } : previous;
   for (const [key, queued] of Object.entries(state.pending)) {
     if (queued.platform !== name || queued.item?.id !== item.id || !['new', 'updated'].includes(queued.type)) continue;
-    const pending = examMarks(queued.item.fields);
-    if (sameMark(current.score, pending.score) && sameMark(current.makeup, pending.makeup)) continue;
+    if (sameResult(item.fields, queued.item.fields)) {
+      // Refresh the email details without losing the delivery time or retry counter.
+      queued.item = item;
+      continue;
+    }
     prior = queued.previous || null;
     delete state.pending[key];
   }

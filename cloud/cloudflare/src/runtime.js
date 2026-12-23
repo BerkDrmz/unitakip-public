@@ -1,7 +1,7 @@
 import { classroomSnapshot, isClassroomURL } from './classroom.js';
 import { brokerSnapshot } from './classroom-broker-client.js';
 import { PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
-import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, mergeSnapshot, queueNotice, flushQueue, digest, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL } from './core.js';
+import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, itemFingerprint, mergeSnapshot, queueNotice, flushQueue, digest, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL } from './core.js';
 import { courseCreditLookup } from './academic.js';
 import { SiteClient } from './http.js';
 import { moodleSnapshot, moodleCall } from './moodle.js';
@@ -130,7 +130,7 @@ export function oldestDeliverable(state) {
 }
 
 export function status(state, store = null) {
-  return { ...reportStatus(state), usage: usageStatus(state, Date.now(), store?.usage?.() ?? null), armed: Boolean(state.armed), lastTick: state.lastTick || null, lastScheduledAt: state.lastScheduledAt || null, lastScheduledSource: state.lastScheduledSource || null, scheduledRuns: state.scheduledRuns || 0, pending: Object.keys(state.pending).length, oldestPendingAt: oldestDeliverable(state),
+  return { ...reportStatus(state), usage: usageStatus(state, Date.now(), store?.usage?.() ?? null), armed: Boolean(state.armed), intervalMinutes: intervalMinutes(state), lastTick: state.lastTick || null, lastScheduledAt: state.lastScheduledAt || null, lastScheduledSource: state.lastScheduledSource || null, scheduledRuns: state.scheduledRuns || 0, pending: Object.keys(state.pending).length, oldestPendingAt: oldestDeliverable(state),
     files: Object.keys(state.archive).length, platforms: Object.fromEntries(Object.entries(state.platforms).map(([name, record]) => [name,
       { lastSuccess: record.lastSuccess || null, error: record.error || null, items: Object.keys(record.items).length, partial: record.partial || [],
         ...(record.lastGradeCheckAt ? { lastGradeCheckAt: record.lastGradeCheckAt } : {}) }])) };
@@ -331,7 +331,12 @@ export async function keepUbysSession(config, store, options = {}) {
 
   const record = state.platforms.ubys;
   const now = Date.now();
-  const gradeGap = intervalMinutes(state) === 10 ? 9 : 4;
+  // Use the existing halfway visit for a single early retry after SMTP failure.
+  const retries = Object.values(state.pending).filter(change => change.platform === 'ubys' &&
+    change.item?.kind === 'grade' && ['new', 'updated'].includes(change.type) &&
+    change.attempts === 1 && change.nextAttempt > now && change.nextAttempt - now <= 6 * 60000);
+  const gradeGap = intervalMinutes(state) === 10 && !retries.length ? 9 : 4;
+  const verified = new Set();
   const readGrades = record?.lastSuccess && !state.manualRequestedAt && !state.fullRound &&
     now - Math.max(record.lastSuccess, record.lastGradeCheckAt || 0) >= gradeGap * 60000 &&
     platform.features?.grades !== false && platform.pages.some(({ kind }) => kind === 'grade');
@@ -342,7 +347,17 @@ export async function keepUbysSession(config, store, options = {}) {
     if (readGrades) {
       const data = await webSnapshot({ ...platform, features: { ...platform.features, assignments: false } },
         client, (page) => page.kind === 'grade', record.formats, record);
-      if (data.complete.length) mergeSnapshot(state, 'ubys', data, now, { scoped: true });
+      const scopes = new Set(data.complete);
+      if (scopes.size) {
+        mergeSnapshot(state, 'ubys', data, now, { scoped: true });
+        const fresh = new Map(data.items.filter(item => item.kind === 'grade' && scopes.has(item.scope))
+          .map(item => [item.id, itemFingerprint(item)]));
+        for (const change of Object.values(state.pending)) {
+          if (change.platform === 'ubys' && fresh.has(change.item.id) &&
+              fresh.get(change.item.id) === itemFingerprint(change.item)) verified.add(change.id);
+        }
+        for (const change of retries) if (verified.has(change.id)) change.nextAttempt = now;
+      }
       if (data.complete.length && !data.errors.length) {
         record.lastGradeCheckAt = now;
       } else if (!client.ubysSessionConfirmed) {
@@ -368,7 +383,7 @@ export async function keepUbysSession(config, store, options = {}) {
     await flushQueue(state, {
       save: (value) => store.save(value),
       filter: (change) => change.platform === 'ubys' &&
-        ((readGrades && change.item.kind === 'grade') || (sendAuthAlert && change.noticeKey?.startsWith('incident/'))),
+        (verified.has(change.id) || (sendAuthAlert && change.noticeKey?.startsWith('incident/'))),
       quota: () => sent < 2 && Date.now() < now + 60000 ? 1 : 0,
       send: async (name, group) => {
         sent++;
@@ -390,7 +405,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   const interval = intervalMinutes(state);
   // The main cron runs every ten minutes. Allow a faster arrival than the previous
   // invocation by a few seconds without re-reading after a recent manual check.
-  const fastCron = scheduled === 'cron' && interval === 10 && now - (state.lastFullAt || 0) >= 5 * 60000;
+  const fastCron = scheduled === 'cron' && interval === 10 && now - (state.lastFullStartedAt || state.lastFullAt || 0) >= 5 * 60000;
   const full = force || Boolean(state.manualRequestedAt) || !state.nextFullAt || now >= state.nextFullAt || Boolean(resumed) || fastCron;
   const manual = force || Boolean(state.manualRequestedAt);
   const retryOnly = !full && scheduled === 'alarm';
@@ -598,6 +613,8 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       return record?.partial?.length || RETRY_SOON.has(record?.healthIncident?.code);
     });
     state.nextFullAt = now + Math.min(interval, troubled ? RETRY_MINUTES : Infinity) * 60000;
+    // A slow continuation must not postpone the next scheduled grade check.
+    state.lastFullStartedAt = round.startedAt;
     state.lastFullAt = now; state.manualRequestedAt = null; delete state.fullRound;
   }
   else if (full) state.fullRound = round;

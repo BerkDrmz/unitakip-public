@@ -680,7 +680,7 @@ function splitGradeScan() {
     if (url.endsWith('/GetMyNewMessagesCount')) return Response.json(0);
     return new Response(`<main><p>İçerik ${new URL(url).pathname}</p></main>`);
   } });
-  return { state, events, run, grade };
+  return { state, events, run, grade, config };
 }
 
 test('ÜBYS sends a confirmed mark before other sites and a quick continuation reads only outstanding pages', async () => {
@@ -717,4 +717,75 @@ test('a delayed continuation still checks the session and preserves the grade re
   assert.ok(events.some(url => url.endsWith('/GetMyNewMessagesCount')));
   assert.equal(state.pending[queued.id].attempts, 1);
   assert.equal(events.filter(url => url === 'mail').length, 1);
+});
+
+test('ÜBYS rechecks the first failed grade email at the existing halfway check, once and only with fresh evidence', async () => {
+  for (const outcome of ['verified', 'offline', 'withdrawn', 'again']) {
+    const { state, run, grade, config } = splitGradeScan();
+    await run('cron', true);
+    await run('alarm');
+    const failed = Object.values(state.pending).find(change => change.platform === 'ubys');
+    assert.equal(failed.attempts, 1);
+    const store = { load: async () => state, save: async () => {} };
+    const requests = [];
+    let sends = 0;
+    const check = () => keepUbysSession(config, store, {
+      pause: async () => {},
+      connect: (...args) => { sends++; return smtpMock({ rejectMail: outcome === 'again' }).connect(...args); },
+      fetcher: async url => {
+        requests.push(url);
+        if (url !== grade.url) return Response.json(0);
+        if (outcome === 'offline') return new Response('<main>Bekleyin</main>');
+        return new Response(`<table id="grades"><tr><th>Sınav</th><th>Not</th></tr><tr><td>Vize</td><td>${outcome === 'withdrawn' ? '-' : '82'}</td></tr></table>`);
+      },
+    });
+    await check();
+    assert.equal(sends, 0);
+    assert.equal(requests.includes(grade.url), false);
+    state.platforms.ubys.lastSuccess -= 5 * 60000;
+    state.platforms.ubys.lastGradeCheckAt -= 5 * 60000;
+    failed.detectedAt -= 5 * 60000;
+    failed.nextAttempt -= 5 * 60000;
+    await check();
+    assert.ok(requests.includes(grade.url));
+    assert.equal(sends, ['verified', 'again'].includes(outcome) ? 1 : 0);
+    if (outcome === 'offline') assert.equal(state.pending[failed.id].attempts, 1);
+    else if (outcome === 'again') assert.equal(state.pending[failed.id].attempts, 2);
+    else assert.equal(state.pending[failed.id], undefined);
+    const count = sends;
+    await check();
+    assert.equal(sends, count);
+  }
+});
+
+test('a late split completion cannot hide a due ten-minute ÜBYS scan', async () => {
+  const { state, run, grade, events } = splitGradeScan();
+  await run('cron');
+  state.fullRound.startedAt -= 6 * 60000;
+  state.platforms.ubys.lastSuccess -= 6 * 60000;
+  state.platforms.ubys.lastGradeCheckAt -= 6 * 60000;
+  await run('alarm');
+  state.lastFullAt -= 4 * 60000;
+  if (state.lastFullStartedAt) state.lastFullStartedAt -= 4 * 60000;
+  state.platforms.ubys.lastSuccess -= 4 * 60000;
+  state.platforms.ubys.lastGradeCheckAt -= 4 * 60000;
+  events.length = 0;
+  await run('cron');
+  assert.equal(events[0], grade.url);
+  assert.equal(events.filter(e => e === 'mail').length, 0);
+});
+
+test('a healthy halfway visit with no failed mail still uses a single session request', async () => {
+  const { state, run, config } = splitGradeScan();
+  await run('cron');
+  await run('alarm');
+  state.platforms.ubys.lastSuccess -= 5 * 60000;
+  state.platforms.ubys.lastGradeCheckAt -= 5 * 60000;
+  const requests = [];
+  await keepUbysSession(config, { load: async () => state, save: async () => {} }, {
+    pause: async () => {},
+    fetcher: async url => { requests.push(url); return Response.json(0); },
+  });
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].endsWith('/GetMyNewMessagesCount'));
 });
