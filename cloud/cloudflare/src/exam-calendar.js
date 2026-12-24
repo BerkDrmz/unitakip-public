@@ -215,7 +215,12 @@ function scheduleDifference(before, after) {
 
 function queueScheduleRevisions(state, program, schedule, known, now, selected = null) {
   const prefix = `${selected ? 'retake-mail' : 'final-mail'}/${program.key}/changed/`;
-  const pending = Object.values(state.pending).find(change => change.noticeKey?.startsWith(prefix));
+  const confirmationKey = `final-mail/${program.key}/confirmed`;
+  const pending = Object.values(state.pending).find(change => change.noticeKey?.startsWith(prefix) ||
+    (!selected && change.noticeKey === confirmationKey));
+  // A retry keeps the confirmation and any outstanding slot changes in one message.
+  const confirming = !selected && program.draft === false && !state.notices[confirmationKey] &&
+    (known.draft === true || pending?.noticeKey === confirmationKey);
   const rows = Object.fromEntries(schedule.map(item => [item.code, examSlot(item)]));
   const previous = { ...known.rows, ...pending?.finalBefore };
   const before = {}, after = {};
@@ -233,19 +238,31 @@ function queueScheduleRevisions(state, program, schedule, known, now, selected =
     lines.push(`• ${item.course}: ${diff}`);
   }
   known.rows = { ...known.rows, ...rows };
-  if (!lines.length) {
+  if (!lines.length && !confirming) {
     if (pending && Object.keys(pending.finalBefore || {}).every(code =>
       Object.hasOwn(rows, code) || (selected && !selected.has(code)))) delete state.pending[pending.id];
     return;
   }
-  const title = selected ? 'Bütünleme programın güncellendi' : 'Final programın güncellendi';
+  if (confirming) {
+    const publication = Object.values(state.pending).find(change => change.noticeKey === `final-mail/${program.key}/published`);
+    if (publication) delete state.pending[publication.id];
+  }
+  const title = confirming ? 'Final programı kesinleşti' :
+    selected ? 'Bütünleme programın güncellendi' : 'Final programın güncellendi';
   const panel = state.panelURL ? new URL('/#/teslimler', state.panelURL).href : program.url;
-  const body = lines.slice(0, 10).join('\n') + (lines.length > 10 ? `\n… ve ${lines.length - 10} ders daha` : '') + `\nTakvim: ${panel}`;
+  const summary = lines.slice(0, 10);
+  if (lines.length > 10) summary.push(`… ve ${lines.length - 10} ders daha`);
+  if (confirming) summary.unshift(`${program.term} dönemi final programı kesinleşti.`);
+  summary.push(`Takvim: ${panel}`);
+  if (confirming && program.url && program.url !== panel) summary.push(`Bölüm duyurusu: ${program.url}`);
+  const body = summary.join('\n');
   if (pending) {
-    pending.item.body = body;
+    if (confirming) pending.noticeKey = confirmationKey;
+    else if (pending.noticeKey === confirmationKey) pending.noticeKey = prefix + pending.id;
+    Object.assign(pending.item, { title, body });
     Object.assign(pending, { finalBefore: before, finalAfter: after });
   } else {
-    const key = prefix + (state.sequence + 1);
+    const key = confirming ? confirmationKey : prefix + (state.sequence + 1);
     queueNotice(state, key, 'system', title, body, now, { once: true });
     const notice = state.pending[`notice/${state.sequence}`];
     if (notice?.noticeKey === key) Object.assign(notice, { finalBefore: before, finalAfter: after });
@@ -308,6 +325,7 @@ export function queueExamNotifications(state, now) {
   }
 
   for (const program of current.values()) {
+    const draft = !program.blocked && program.items?.length ? program.draft : undefined;
     const schedule = ownExams(state, program).filter(item => item.endAt >= now - DAY);
     const rows = Object.fromEntries(schedule.map(item => [item.code, examSlot(item)]));
     const known = tracked[program.key];
@@ -317,10 +335,13 @@ export function queueExamNotifications(state, now) {
         `${program.term} dönemi final programı yayımlandı.${program.draft ? ' Program taslaktır, tarihler ve derslikler değişebilir.' : ''}
 Takvim: ${panel}
 Bölüm duyurusu: ${program.url}`, now, { once: true });
-      tracked[program.key] = { rows };
+      tracked[program.key] = { rows, draft };
       continue;
     }
-    if (schedule.length) queueScheduleRevisions(state, program, schedule, known, now);
+    if (schedule.length || (typeof draft === 'boolean' && known.draft !== draft)) {
+      queueScheduleRevisions(state, program, schedule, known, now);
+    }
+    if (typeof draft === 'boolean') known.draft = draft;
   }
 
   const retakes = calendar.retakeNotifications ||= {};
@@ -446,7 +467,12 @@ export async function refreshExamCalendar(state, now, { fetcher, pause, deadline
       }
       for (const code of ambiguous) unique.delete(code);
       if (old && ownExams(state, old).some(item => !unique.has(item.code))) continue;
-      if (unique.size) programs[details.key] = { ...details, url: url.href, checkedAt: now, checksum, draft, items: [...unique.values()] };
+      if (unique.size) {
+        // Older installations only tracked slots. Preserve the draft on the first refresh after upgrade.
+        const known = calendar.finalNotifications?.[details.key];
+        if (known && known.draft === undefined && old?.draft === true && !old.blocked && old.items?.length) known.draft = true;
+        programs[details.key] = { ...details, url: url.href, checkedAt: now, checksum, draft, items: [...unique.values()] };
+      }
     }
     for (const [key, program] of Object.entries(programs)) if (Number(program.year) < startYear - 1) delete programs[key];
   } catch {

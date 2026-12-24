@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyState, mergeSnapshot, makeItem } from '../src/core.js';
+import { emptyState, mergeSnapshot, makeItem, digest, flushQueue } from '../src/core.js';
 import { dashboard } from '../src/panel.js';
 import { deadlines, queueDeadlineReminders } from '../src/health.js';
 import { buildCalendar } from '../src/calendar.js';
@@ -65,6 +65,75 @@ async function refresh(state,html,heading=title,at=now) {
     fetcher:async url => new Response(url===link?html:'<main><a href="/duyurular/program.html">'+heading+'</a></main>',
       {headers:{'content-type':'text/html; charset=utf-8'}})});
 }
+test('unchanged finals send one confirmation even if the first refresh upgrades a legacy draft', async () => {
+  const state = setup();
+  const sent = [];
+  const send = at => flushQueue(state, { save: async () => {}, quota: () => 5,
+    send: async (name, group) => { sent.push(digest(name, group, String)); } }, at);
+  await refresh(state,page());
+  queueExamNotifications(state,now);
+  await send(now);
+  assert.equal(sent[0].subject,'[UniTakip] Final programı açıklandı');
+  delete state.examCalendar.finalNotifications['2026/Güz/Final'].draft;
+  await refresh(state,page('103, 115',false),title,now+1);
+  queueExamNotifications(state,now+1);
+  queueExamNotifications(state,now+2);
+  await send(now+2);
+  assert.equal(sent.length,2);
+  assert.equal(sent[1].subject,'[UniTakip] Final programı kesinleşti');
+  assert.match(sent[1].body,/Güz dönemi final programı kesinleşti/);
+  assert.doesNotMatch(sent[1].body,/→|taslak/i);
+  assert.doesNotMatch(buildCalendar(state,now),/STATUS:TENTATIVE/);
+  for (const draft of [false,true,false]) {
+    await refresh(state,page('103, 115',draft),title,now+3);
+    queueExamNotifications(state,now+3);
+    await send(now+3);
+  }
+  assert.equal(sent.length,2);
+  await refresh(state,page('C06',false),title,now+4);
+  queueExamNotifications(state,now+4);
+  await send(now+4);
+  assert.equal(sent[2].subject,'[UniTakip] Final programın güncellendi');
+  assert.match(sent[2].body,/Derslik 103, 115 → C06/);
+});
+
+test('confirmation retries keep the original delivery time and merge later changes without duplication', async () => {
+  let state = setup();
+  await refresh(state,page('103'));
+  queueExamNotifications(state,now);
+  const io = { save: async () => {}, quota: () => 5, send: async () => {} };
+  await flushQueue(state,io,now);
+  await refresh(state,page('103',false),title,now+1);
+  queueExamNotifications(state,now+1);
+  await flushQueue(state,{ ...io, send: async () => { throw new Error('SMTP unavailable'); } },now+1);
+  state = JSON.parse(JSON.stringify(state));
+  const [retry] = Object.values(state.pending);
+  assert.equal(retry.attempts,1);
+  const due = retry.nextAttempt;
+  await refresh(state,page('C06',false),title,now+2);
+  queueExamNotifications(state,now+2);
+  const sent = [];
+  io.send = async (name,group) => { sent.push(digest(name,group,String)); };
+  assert.equal(await flushQueue(state,io,due-1),0);
+  assert.equal(await flushQueue(state,io,due),1);
+  assert.equal(sent[0].subject,'[UniTakip] Final programı kesinleşti');
+  assert.match(sent[0].body,/Derslik 103 → C06/);
+  queueExamNotifications(state,due+1);
+  assert.deepEqual(state.pending,{});
+});
+
+test('initial confirmed schedules and incomplete re-reads do not trigger confirmation', async () => {
+  for (const draft of [false,true]) {
+    const state = setup();
+    await refresh(state,page('103',draft));
+    queueExamNotifications(state,now);
+    await refresh(state,page('103',false).replace('BTS305','BTS999'),title,now+1);
+    queueExamNotifications(state,now+1);
+    assert.equal(panel(state).exams[0].draft,draft);
+    assert.deepEqual(Object.values(state.pending).map(c=>c.item.title),['Final programı açıklandı']);
+  }
+});
+
 test('inline draft finals match registered courses only, update in place and preserve a good schedule on failed re-read', async () => {
   const state = setup();
   await refresh(state,page());
@@ -82,6 +151,7 @@ test('inline draft finals match registered courses only, update in place and pre
   queueExamNotifications(state,now);
   await refresh(state,page('C06',false),title,now+1);
   queueExamNotifications(state,now+1);
+  assert.deepEqual(Object.values(state.pending).map(c=>c.item.title),['Final programı kesinleşti']);
   const second = panel(state).exams;
   assert.equal(second[0].id,first[0].id);
   assert.equal(second[0].location,'C06');
