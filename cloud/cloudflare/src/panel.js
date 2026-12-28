@@ -1,3 +1,4 @@
+import { ogrenNotice } from './ogren-notices.js';
 import { nextCalendarProgram } from './calendar.js';
 import { examCalendarGroups, retakeChoices, saveRetakeSelection, unreadExamPrograms } from './exam-calendar.js';
 import { isClassroomURL } from './classroom.js';
@@ -194,7 +195,8 @@ export function dashboard(
     const bulletin = bulletinSite(site);
     const record = state.platforms[id],
       // Kaybolmuş (missingSince) kayıtlar yalnızca yeniden bildirimi önlemek için tutulur; panelde gösterilmez.
-      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => withoutClassRank(bulletin ? bulletinItem(entry.item) : entry.item));
+      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince)
+        .map((entry) => ogrenNotice(withoutClassRank(bulletin ? bulletinItem(entry.item) : entry.item))).filter(Boolean);
     const classroom = isClassroomURL(site.base_url);
     const ubys = site.preset === "bartin-ubys" || presetForURL(site.base_url) === "bartin-ubys";
     const courseNotice = item => (item.kind === "announcement" || item.announcementId) &&
@@ -458,7 +460,17 @@ export function dashboard(
     exams.push({ ...item, platform: siteId, course: site });
   }
   const activeLoginWarnings = new Set(sites.filter(site => site.error === "auth").map(site => site.id));
+  // Eski Moodle kayıtlarında kaynak kimliği yok. Aynı taramada gönderilmiş,
+  // ayrıntısız ve ekranda birebir aynı satırları bir kez göster. Geçmişi silme.
+  const moodleSites = new Set(sites.filter(site => site.type === 'moodle').map(site => site.id));
+  const visible = new Set();
   const activity = (state.activity || []).filter(entry => {
+    if (moodleSites.has(entry.platform) && entry.type === 'new' && entry.category === 'other' &&
+        entry.title && entry.course && !entry.detail && entry.detectedAt && entry.sentAt) {
+      const key = JSON.stringify([entry.platform, entry.course, entry.title, entry.detectedAt, entry.sentAt, entry.sourceKey]);
+      if (visible.has(key)) return false;
+      visible.add(key);
+    }
     if (entry.type !== "notice" || entry.title !== "Yeniden giriş gerekiyor") return true;
     const incident = state.platforms[entry.platform]?.healthIncident;
     return activeLoginWarnings.has(entry.platform) && incident?.code === "auth" &&

@@ -11,7 +11,7 @@ export function NoticeList({ announcements }) {
           <p className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs wrap-anywhere text-ink-3">
             <PlatformDot platform={platform} />
             {platformLabel(platform)}{course && <span>· {clean(course)}</span>}
-            {date && <span className="ml-auto tabular">{date}</span>}
+            <span className="ml-auto tabular">{date || "Tarih belirtilmemiş"}</span>
             {category === "exam" && <span className="rounded-full bg-accent-soft px-2 py-0.5 font-medium text-accent">Sınav duyurusu</span>}
           </p>
           <h3 className="text-sm font-semibold wrap-anywhere">

@@ -140,7 +140,7 @@ function moduleLinks(module, root) {
 }
 
 export async function moodleSnapshot(platform, client, now) {
-  const items = [], complete = [], errors = [];
+  const items = [], complete = [], errors = [], sectionLabels = [];
   const info = await moodleCall(client, 'core_webservice_get_site_info');
   if (!info.userid) throw new MonitorError('site', 'Moodle kullanıcı bilgisi beklenen yapıda değil.');
   const available = new Set((info.functions || []).map((entry) => entry.name));
@@ -190,6 +190,9 @@ export async function moodleSnapshot(platform, client, now) {
       add(`section/${content.id}`, 'section', content.name || `Bölüm ${content.section}`, { course: course.fullname, body: htmlText(content.summary), url: `${platform.base_url}/course/view.php?id=${course.id}#section-${content.section}` });
       for (const module of content.modules || []) {
         if (module.uservisible === false || module.visible === 0) continue;
+        if (module.id && typeof content.name === 'string' && content.name.trim() && content.name.trim() === String(module.name || '').trim() && !htmlText(content.summary)) {
+          sectionLabels.push({ section: `contents/${course.id}/section/${content.id}`, module: `contents/${course.id}/module/${module.id}` });
+        }
         if (module.modname !== 'assign' && module.modname !== 'quiz') add(`module/${module.id}`, 'module', module.name, {
           ...(features.files !== false ? moduleLinks(module, platform.base_url) : {}),
           course: course.fullname, body: htmlText(module.description), url: cleanURL(module.url || `${platform.base_url}/course/view.php?id=${course.id}`),
@@ -247,5 +250,5 @@ export async function moodleSnapshot(platform, client, now) {
     });
     } catch (error) { if (['auth', 'deadline', 'quota'].includes(error.code)) throw error; errors.push({scope: 'forums', code: error.code || 'site'}); }
   }
-  return { items, complete, errors };
+  return { items, complete, errors, ...(sectionLabels.length ? { sectionLabels } : {}) };
 }

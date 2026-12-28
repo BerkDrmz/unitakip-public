@@ -43,7 +43,8 @@ test('Öğreniyorum platform duyurusu: yalnızca duyuru kartı izlenir', () => {
   const [item, ...rest] = parsePage(html, `${OGREN}?do=anasayfa`, ogrenPage('platform-duyurusu'));
   assert.equal(rest.length, 0);
   assert.equal(item.kind, 'announcement');
-  assert.equal(item.title, 'Öğreniyorum.net duyurusu');
+  assert.equal(item.title, 'Örnek duyuru metni: yeni dönem içerikleri yayımlandı.');
+  assert.equal(item.fields.Tarih, '01.09.2026');
   assert.match(item.body, /yeni dönem içerikleri/);
   assert.doesNotMatch(item.body, /Ekranı çevirin/);
 });

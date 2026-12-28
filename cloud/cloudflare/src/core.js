@@ -1,3 +1,4 @@
+import { isNoticeFilter, ogrenNotice, publicationDate } from './ogren-notices.js';
 import { load } from 'cheerio/slim';
 import * as URI from 'uri-js';
 import { SECRET_QUERY, decodedPath, plainTextLinks, publicResourceHost, resourceFragment, safeResourceTarget } from './text-links.js';
@@ -980,6 +981,7 @@ function announcementResources($, content, base, includeLinks = false, publicPag
     if (!target || target.href.length > 2048 || files.size >= 20 || publicPage && !validPublicTarget(target)) return;
     if (/^(?:www\.)?(?:wa\.me|facebook\.com|twitter\.com|linkedin\.com|sosyal\.teknofest\.app)$/i.test(target.hostname) &&
         /(?:^\/$|shar|intent)/i.test(target.pathname)) return;
+    if (origin === 'https://ogreniyorum.net' && isNoticeFilter(target.href)) return;
     const browserOnly = target.origin !== origin;
     const url = browserResourceURL(target.href);
     if (!url || url === self) return;
@@ -1075,6 +1077,9 @@ export function parsePage(html, url, page, previous = null, markIncomplete = () 
   if (page.publicPage) selected.find('head,title,form,[hidden],[aria-hidden="true"],.advertisement,.cookie-banner,.cookie-consent,[role="navigation"],[role="timer"]').remove();
   for (const selector of page.ignore_selectors || []) selected.find(selector).remove();
   const items = [], tables = selected.find('table').add(selected.filter('table'));
+  const published = page.kind === 'announcement' && selected.is('.announcement-card') &&
+    new URL(url).hostname === 'ogreniyorum.net' ? selected.find('.announcement-date, time[datetime]').first() : null;
+  const publication = published && publicationDate(published.attr('datetime') || published.text());
   const linkRows = page.track_links !== false && ['assignment', 'quiz', 'announcement'].includes(page.kind);
   const ownCells = (row) => $(row).children('th,td').map((_, cell) => {
     const copy = $(cell).clone(); copy.find('table').remove(); return text(copy.text());
@@ -1155,6 +1160,7 @@ export function parsePage(html, url, page, previous = null, markIncomplete = () 
     const body = selected.text().split(/\r?\n/).map(text).filter((line) => line && !VOLATILE.test(line) && !ignores.some((rule) => rule.test(line))).join('\n').slice(0, 30000);
     if (body && !(linkRows && items.length && selected.is('table'))) items.push(makeItem(page.id, 'text', page.kind || 'page', page.title || page.course_name || documentTitle || page.id, {
       body, url: cleanURL(url), course: page.course_name || '',
+      ...(publication ? { fields: { Tarih: publication } } : {}),
       ...(linkRows && !resources ? browserLinks(announcementResources($, remaining, url, true)) : {}),
     }));
   }
@@ -1174,7 +1180,8 @@ export function parsePage(html, url, page, previous = null, markIncomplete = () 
       if (item.title === page.id) item.title = text($('h1').first().text()).slice(0, 160) || new URL(url).hostname;
     }
   }
-  return [...new Map(items.map((item) => [item.id, item])).values()];
+  const unique = [...new Map(items.map((item) => [item.id, item])).values()];
+  return page.kind === 'announcement' ? unique.map(ogrenNotice).filter(Boolean) : unique;
 }
 
 // Yalnızca aynı adresteki tek tablo, aynı sütunlar ve en az bir tanıdık satır anahtarı.
@@ -1412,6 +1419,18 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       const base = contentKey(item), n = (seenContent.get(base) || 0) + 1;
       seenContent.set(base, n);
       const content = n > 1 ? hash([base, n]) : base;
+      // Eski kartın yalnızca başlığı veya yayın tarihi tamamlandıysa tekrar e-posta gönderme.
+      if (old && old.fingerprint !== fingerprint && item.kind === 'announcement') {
+        const normalized = ogrenNotice(old.item);
+        if (normalized && normalized !== old.item) {
+          const upgraded = !normalized.fields?.Tarih && item.fields?.Tarih
+            ? { ...normalized, fields: { ...normalized.fields, Tarih: item.fields.Tarih } } : normalized;
+          if (itemFingerprint(upgraded) === fingerprint) {
+            old.item = item;
+            old.fingerprint = fingerprint;
+          }
+        }
+      }
       if (old?.fingerprint === fingerprint) {
         delete old.missingSince;
         old.content = content;
@@ -1469,7 +1488,17 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     }
     // A rolling news feed can legitimately rotate the whole list. Keep its links
     // in the regular digest rather than treating it as a suspicious bulk import.
-    const ordinary = batch.filter(entry => entry.item.kind !== 'news' && !gradeResults(entry).length);
+    // Moodle bazen bir bölümü ve aynı adlı içeriğini birlikte ekler.
+    // İki kayıt da izlenir. Yalnız kendi içeriği aynı turda bildirilen boş başlığı atla.
+    if (snapshot.sectionLabels?.length && batch.length) {
+      const added = new Set(batch.filter(entry => entry.type === 'new').map(entry => entry.item.id));
+      const labels = new Set(snapshot.sectionLabels.filter(pair => added.has(pair.module)).map(pair => pair.section));
+      for (const entry of batch) if (entry.type === 'new' && labels.has(entry.item.id)) {
+        delete state.pending[entry.id];
+        changes--;
+      }
+    }
+    const ordinary = batch.filter(entry => state.pending[entry.id] && entry.item.kind !== 'news' && !gradeResults(entry).length);
     if (ordinary.length >= BULK_NEW) {
       for (const entry of ordinary) { delete state.pending[entry.id]; for (const key of entry.jobs) delete state.fileJobs[key]; }
       changes -= ordinary.length;
@@ -1487,6 +1516,10 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     for (const [id, record] of Object.entries(platform.items)) if (record.scope === scope && !found.has(id) && !history?.has(id)) {
       // Kaybolan kayıt hemen silinmez: geri gelirse (site geçici olarak eksik döndüyse) yeniden bildirilmez.
       if (record.missingSince) { if (now - record.missingSince > MISSING_KEEP) delete platform.items[id]; continue; }
+      if (!ogrenNotice(record.item)) {
+        record.missingSince = now;
+        continue;
+      }
       const withdrawn = cancelMissingGrade(state, name, record);
       if (record.item.kind !== 'news' && mailEnabled(record.item) && !baseline && options.notifyRemoved && !withdrawn && !overviewIds.has(id) &&
           !unpublishedGradeChange({ item: record.item, type: 'removed' })) {
@@ -1549,6 +1582,7 @@ export function addActivity(state, entries) {
 }
 export function activityEntry(change, sentAt) {
   return { id: change.id, platform: change.platform, type: change.type,
+    ...(change.item?.id ? { sourceKey: hash(change.item.id) } : {}),
     ...(change.noticeKey?.startsWith('bulk/') ? { bulk: true } : {}),
     title: String(change.item?.title || '').slice(0, 300), course: String(change.item?.course || '').slice(0, 300),
     category: academicCategory(change.item), detail: fieldDiff(change.previous, change.item).slice(0, 1800),
@@ -1678,7 +1712,7 @@ function* mailBatches(changes) {
 export async function flushQueue(state, io, now) {
   // Revalidate retries created by earlier Worker versions before any SMTP call.
   for (const [id, change] of Object.entries(state.pending)) {
-    if (unpublishedGradeChange(change)) delete state.pending[id];
+    if (unpublishedGradeChange(change) || (change.item && !ogrenNotice(change.item))) delete state.pending[id];
   }
   const paused = new Set((state.sites || []).filter(site => site.paused).map(site => site.id));
   const due = Object.values(state.pending).filter((change) => change.nextAttempt <= now &&
