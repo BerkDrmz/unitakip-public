@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { SectionBody, SectionToggle, useSectionOpen } from "./section-collapse.jsx";
 import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowUpRight,
@@ -427,11 +428,13 @@ function DayPanel({ id, selected, items, onOpen, nextDays, select }) {
 
 export function AgendaCalendar({ tasks, now = Date.now(), onOpen, monthRequest = 0 }) {
   const id = useId();
+  const [open, setOpen] = useSectionOpen("agenda");
   const [mode, setMode] = useState(monthRequest ? "month" : "strip");
   const titleButton = useRef(null);
   const lastMode = useRef(mode);
   useEffect(() => {
     if (!monthRequest) return;
+    setOpen(true);
     setMode("month");
     const frame = requestAnimationFrame(() => {
       const button = titleButton.current;
@@ -440,7 +443,7 @@ export function AgendaCalendar({ tasks, now = Date.now(), onOpen, monthRequest =
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
     });
     return () => cancelAnimationFrame(frame);
-  }, [monthRequest]);
+  }, [monthRequest, setOpen]);
   // Başlık ekranın altında kalmışsa yeni görünümü menülerin arasına getir.
   // Ok tuşlarıyla görünüm değiştirirken odak seçili düğmede kalır.
   useLayoutEffect(() => {
@@ -493,58 +496,66 @@ export function AgendaCalendar({ tasks, now = Date.now(), onOpen, monthRequest =
   const navStyle = "grid size-11 place-items-center rounded-full text-ink-2 transition-colors hover:bg-wash hover:text-ink";
   const views = (
     <Segmented label="Takvim görünümü" value={mode} layoutId={id} onChange={(value) => {
+      setOpen(true);
       if (value === "strip" && !inStrip(selected)) setChoice(firstAgendaDay(entries, now));
       setMode(value);
     }} options={[["month", "Ay"], ["strip", "14 gün"]]} />
   );
   return (
     <>
-      <SectionTitle id="agenda-title" index="01" className="mb-2 sm:mb-4" aside={views} title={
+      <SectionTitle id="agenda-title" index="01" className="mb-0 gap-x-1 sm:gap-x-3" aside={
+        <div className="flex items-center sm:gap-2">
+          {views}
+          <SectionToggle title="Ajanda" controls={id + "-calendar"} open={open} setOpen={setOpen} />
+        </div>
+      } title={
         <button ref={titleButton} type="button" aria-controls={id + "-calendar"} aria-pressed={monthly}
-          onClick={() => setMode("month")} className="hit-area group inline-flex items-center gap-2 hover:text-accent">
-          Ajanda <CalendarDays aria-hidden className="size-4 text-ink-3 group-hover:text-accent" />
+          onClick={() => { setOpen(true); setMode("month"); }} className="hit-area group inline-flex items-center gap-2 hover:text-accent">
+          Ajanda <CalendarDays aria-hidden className="size-4 text-ink-3 group-hover:text-accent max-[365px]:hidden" />
         </button>
       } />
-      <div id={id + "-calendar"} className={cn("@container", monthly && "rounded-[1.25rem] border border-rule bg-card shadow-lift")}>
-        {monthly && (
-          <div className="flex flex-wrap items-center justify-between gap-1 border-b border-rule p-2 @min-[28rem]:px-5">
-            <h3 className="pl-1 font-display text-base font-semibold @min-[28rem]:text-lg" aria-live="polite">
-              {monthHeading.format(dateForDay(selected))}
-            </h3>
-            <div className="flex items-center">
-              <button type="button" aria-label="Önceki ay" onClick={() => select(moveMonth(selected, -1))} className={navStyle}>
-                <ChevronLeft className="size-4" aria-hidden />
-              </button>
-              <button type="button" aria-label="Bugünü göster" aria-controls={id} onClick={() => select(today)}
-                className="min-h-11 rounded-full px-2 text-sm font-medium text-ink-2 transition-colors hover:bg-wash">Bugün</button>
-              <button type="button" aria-label="Sonraki ay" onClick={() => select(moveMonth(selected, 1))} className={navStyle}>
-                <ChevronRight className="size-4" aria-hidden />
-              </button>
+      <SectionBody id={id + "-calendar"} open={open}>
+        <div className={cn("@container mt-2 sm:mt-4", monthly && "rounded-[1.25rem] border border-rule bg-card shadow-lift")}>
+          {monthly && (
+            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-rule p-2 @min-[28rem]:px-5">
+              <h3 className="pl-1 font-display text-base font-semibold @min-[28rem]:text-lg" aria-live="polite">
+                {monthHeading.format(dateForDay(selected))}
+              </h3>
+              <div className="flex items-center">
+                <button type="button" aria-label="Önceki ay" onClick={() => select(moveMonth(selected, -1))} className={navStyle}>
+                  <ChevronLeft className="size-4" aria-hidden />
+                </button>
+                <button type="button" aria-label="Bugünü göster" aria-controls={id} onClick={() => select(today)}
+                  className="min-h-11 rounded-full px-2 text-sm font-medium text-ink-2 transition-colors hover:bg-wash">Bugün</button>
+                <button type="button" aria-label="Sonraki ay" onClick={() => select(moveMonth(selected, 1))} className={navStyle}>
+                  <ChevronRight className="size-4" aria-hidden />
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-        <div className={cn("grid min-w-0", monthly && "@min-[43rem]:grid-cols-[1.1fr_1fr]")}>
-          <div className={cn(
-            "min-w-0", monthly && "border-b border-rule px-2 pt-5 pb-4 @min-[28rem]:px-5",
-            monthly && "@min-[43rem]:border-r @min-[43rem]:border-b-0",
-          )}>
-            <p id={`${id}-keys`} className="sr-only">
-              {monthly ? "Ok tuşlarıyla günü, Page Up ve Page Down ile ayı değiştir." : "Sağ ve sol ok tuşlarıyla günü değiştir."}
-            </p>
-            {monthly
-              ? <MonthGrid days={days} first={first} end={end} selected={selected} today={today} select={select} controls={id} />
-              : <AgendaStrip days={days} entries={entries} selected={selected} select={select} now={now} controls={id} />}
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-ink-3">
-              {agendaKinds.map(([kind, style]) => (
-                <span className="inline-flex items-center gap-2" key={kind}>
-                  <span aria-hidden className={cn("size-1.5", style)} />{kind}
-                </span>
-              ))}
+          )}
+          <div className={cn("grid min-w-0", monthly && "@min-[43rem]:grid-cols-[1.1fr_1fr]")}>
+            <div className={cn(
+              "min-w-0", monthly && "border-b border-rule px-2 pt-5 pb-4 @min-[28rem]:px-5",
+              monthly && "@min-[43rem]:border-r @min-[43rem]:border-b-0",
+            )}>
+              <p id={`${id}-keys`} className="sr-only">
+                {monthly ? "Ok tuşlarıyla günü, Page Up ve Page Down ile ayı değiştir." : "Sağ ve sol ok tuşlarıyla günü değiştir."}
+              </p>
+              {monthly
+                ? <MonthGrid days={days} first={first} end={end} selected={selected} today={today} select={select} controls={id} />
+                : <AgendaStrip days={days} entries={entries} selected={selected} select={select} now={now} controls={id} />}
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-ink-3">
+                {agendaKinds.map(([kind, style]) => (
+                  <span className="inline-flex items-center gap-2" key={kind}>
+                    <span aria-hidden className={cn("size-1.5", style)} />{kind}
+                  </span>
+                ))}
+              </div>
             </div>
+            <DayPanel id={id} selected={selected} items={items} onOpen={onOpen} nextDays={nextDays} select={select} />
           </div>
-          <DayPanel id={id} selected={selected} items={items} onOpen={onOpen} nextDays={nextDays} select={select} />
         </div>
-      </div>
+      </SectionBody>
     </>
   );
 }

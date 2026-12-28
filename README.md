@@ -14,7 +14,7 @@ Daha önce UniTakip adıyla kurduysan aynı adresi ve takvim bağlantılarını 
 
 - **Bugün** ekranında yaklaşan teslimleri ve takvimi gör. **Duyurular** bölümünde ders veya başlık ara. **Tümü**, **Duyuru**, **Ödev** ve **Sınav** filtreleriyle kayıtları ayır.
 - **Bugün → Ajanda** başlığına veya **Ay** düğmesine dokunup bir tarih seç. **14 gün** ile şeride dön. Ödevleri, sınav saatlerini ve varsa derslikleri gör. Ayrıntı için kayda dokun.
-- **Akış → Site ekle** ile haber sitesi, RSS veya Atom akışı ya da herkese açık bir sayfa izle. Kaynağın e-postalarını ayrı kapatabilirsin. [Haber ve sayfa takibi](docs/panel-kullanimi.md)
+- **Siteler → Site ekle** ile haber sitesi, RSS veya Atom akışı ya da herkese açık bir sayfa izle. Kaynağın e-postalarını ayrı kapatabilirsin. [Haber ve sayfa takibi](docs/panel-kullanimi.md)
 - **Notlar** ekranında **Açıklanan** ve **Bekleyen** filtreleriyle sonuçları ayır. Sayaçlar aramana ve seçtiğin siteye göre güncellenir. Ayrıntılar için sınav satırına dokun.
 - **ÜBYS** ders kartlarında vize, mazeret, final ve bütünleme sonuçlarını takip et. Sınav ve mazeret puanları aynı yazı boyutunda görünür. ÜBYS paylaşıyorsa dersin AKTS’sini ve sınavın sınıf ortalamasını da görürsün. **Girmedi (GR)** yalnızca sonuç ilan edildiğinde gösterilir.
 - **Duyurular → Duyuru** altında ÜBYS duyurusunun eklerini ve bağlantılarını aç. Duyuruda son tarih yazsa bile bu paylaşım Dosyalar’a eklenmez ve teslim hatırlatması oluşturmaz. ÜBYS’de ayrıca açılan ödevler **Duyurular → Ödev** altında görünür.
@@ -27,7 +27,7 @@ Görüntüler örnek dersler, notlar, dosyalar ve haberlerle hazırlandı. Gör�
 
 [![Bugün ekranında yaklaşan ödevler ve takvim](docs/gorseller/bugun.png)](docs/gorseller/bugun.png)
 
-| Ajanda | Akış |
+| Ajanda | Haberler |
 | --- | --- |
 | [![Aylık takvim ve günün ayrıntıları](docs/gorseller/takvim.png)](docs/gorseller/takvim.png) | [![Haberler ve sayfa değişiklikleri](docs/gorseller/akis.png)](docs/gorseller/akis.png) |
 
@@ -37,7 +37,7 @@ Görüntüler örnek dersler, notlar, dosyalar ve haberlerle hazırlandı. Gör�
 
 ### Telefonda
 
-| Bugün | Ajanda | Akış | Siteler |
+| Bugün | Ajanda | Haberler | Siteler |
 | --- | --- | --- | --- |
 | [![Günün özeti](docs/gorseller/mobil-bugun.png)](docs/gorseller/mobil-bugun.png) | [![Seçili gün](docs/gorseller/mobil-takvim.png)](docs/gorseller/mobil-takvim.png) | [![Telefonda haber akışı](docs/gorseller/mobil-akis.png)](docs/gorseller/mobil-akis.png) | [![Kaynaklar ve takip durumu](docs/gorseller/mobil-siteler.png)](docs/gorseller/mobil-siteler.png) |
 
@@ -72,7 +72,7 @@ Kadran eklediğin adresi test eder. Herkese açık sitelerde duyuru arşivi veya
 
 | Kaynak | Takip edilenler | Giriş yenileme |
 | --- | --- | --- |
-| **Haber ve web sayfaları** | Haber, RSS/Atom veya sayfa değişikliği | Giriş gerektirmeyen adresler. [Akış rehberi](docs/panel-kullanimi.md) |
+| **Haber ve web sayfaları** | Haber, RSS/Atom veya sayfa değişikliği | Giriş gerektirmeyen adresler. [Haber takibi rehberi](docs/panel-kullanimi.md) |
 | **Sanal Öğrenme** | Ödevler, sınavlar, notlar, dosyalar ve duyurular | Kullanıcı adı/şifre veya kayıtlı oturum |
 | **Öğreniyorum.net** | Ders etkinlikleri ve teslimler | Kullanıcı adı/şifre veya kayıtlı oturum |
 | **Bartın BTBS ve Fen Fakültesi** | Arşivdeki duyuruların başlığı, tarihi ve bağlantısı | Giriş gerekmez |

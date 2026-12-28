@@ -18,7 +18,8 @@ export function AnnouncementTitle({ title, url, files = [], links = [] }) {
 }
 
 function linkLabel(link) {
-  const host = new URL(link.url).hostname;
+  let host = "";
+  try { host = new URL(link.url).hostname; } catch { /* Göreli bağlantıda alan adı yok. */ }
   const title = clean(link.title);
   const label = !title || title === link.url || title === host ? "" : title;
   return [link.type, label, host].filter(Boolean).join(" · ");

@@ -4,7 +4,7 @@
 
 | Adres | İçerik |
 | --- | --- |
-| `#/bugun` | Yaklaşan etkinlik, geri sayım, özetler, takvim, Akış önizlemesi, teslimler ve site durumu |
+| `#/bugun` | Özetlerin altında sırasıyla Ajanda, Bildirimler, Duyurular, Son gelişmeler ve Siteler. Her bölüm bağımsız daraltılır. |
 | `#/takvim` | Eski bağlantı. Bugün sayfasını açıp Ajanda bölümünde ay görünümüne gider. |
 | `#/duyurular` | Tümü görünümünde duyurular, gerçek ödevler ve sınavlar. ÜBYS duyurularında paylaşılan kaynaklar ilgili duyurudan açılır. |
 | `#/duyurular/duyuru`, `#/duyurular/odev`, `#/duyurular/sinav` | Duyuru, Ödev ve Sınav filtreleri |
@@ -12,13 +12,13 @@
 | `#/teslimler` | Eski bağlantılar Duyurular’a gider. Varsa arama metni korunur. |
 | `#/notlar` | Derslere göre sınav sonuçları |
 | `#/dosyalar` | Ders materyalleri ve ödev ekleri |
-| `#/akis` | Herkese açık haberler ve sayfa değişiklikleri. Kaynak seçimi için `#/akis/<site>` |
+| `#/siteler/haberler` | Haberler ve sayfa değişiklikleri. Kaynak seçimi için `#/siteler/haberler/<site>`. Eski `#/akis` bağlantıları da buraya gider. |
 | `#/siteler` | Bağlantı durumu ve testler. `#/siteler/ekle` ekleme formunu açar |
 | `#/bildirimler` | Bildirim geçmişi ve e-posta durumu |
 | `#/ayarlar` | Tema, takip, bildirimler, dış takvim abonelikleri, sürüm ve hesap |
 | `#/baglan/<site>` | Oturumu yenileme |
 
-Masaüstünde sol menü, mobilde Bugün, Duyurular, Notlar, Akış ve Menü bulunur. Arama düğmesi, ⌘K, Ctrl K veya / komut paletini açar. Bir site seçildiğinde adres güncellenir. Tarayıcının geri ve ileri düğmeleri çalışır.
+Masaüstünde sol menü, mobilde Bugün, Duyurular, Notlar, Siteler ve Menü bulunur. Arama düğmesi, ⌘K, Ctrl K veya / komut paletini açar. Bir site seçildiğinde adres güncellenir. Tarayıcının geri ve ileri düğmeleri çalışır.
 
 ## Görsel dil ve hareket
 

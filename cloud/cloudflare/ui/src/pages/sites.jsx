@@ -31,7 +31,7 @@ import { FEATURE_KEYS, FEATURE_NAMES, platformHealth, siteTestFailure } from "..
 import { buildAdaptationPrompt } from "../lib/prompt.js";
 import { cn } from "../lib/utils.js";
 import { PageHeader } from "./page-header.jsx";
-import { isWebSource } from "./updates.jsx";
+import { isWebSource, SiteUpdates } from "./updates.jsx";
 
 /*
   Takip edilen siteler. Burada gösterilen her şey panel projeksiyonundan gelir: gizli alan
@@ -50,7 +50,7 @@ const TYPE_LABEL = { moodle: "Moodle", webpages: "Web sayfası", classroom: "Goo
 
 const TEST_LABEL = { ...FEATURE_NAMES, news: "Haber" };
 const TRACKING_OPTIONS = [
-  ["auto", "Otomatik", ScanSearch, "Okul siteleri tanınır. Diğer sitelerde haber akışı, başlıklar veya sayfa metni izlenir."],
+  ["auto", "Otomatik", ScanSearch, "Okul siteleri tanınır. Diğer sitelerde RSS, Atom, başlıklar veya sayfa metni izlenir."],
   ["news", "Haberler", Newspaper, "RSS, Atom veya haber başlıkları aranır. Başlıklar ayrı okunamazsa sayfa metni izlenir."],
   ["page", "Sayfa", FileText, "Sayfadaki metin ve tablolar izlenir. Haber başlıkları ayrı kayıtlara bölünmez."],
 ];
@@ -313,7 +313,7 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
                 <span>Adres yok</span>
               )}
               <span aria-hidden>·</span>
-              <span>{web ? (news ? "Haber akışı" : site.trackingMode === "news" ? "Haber takibi" : "Sayfa takibi") : TYPE_LABEL[site.type] || site.type}</span>
+              <span>{web ? (news || site.trackingMode === "news" ? "Haber takibi" : "Sayfa takibi") : TYPE_LABEL[site.type] || site.type}</span>
               {site.preset && (
                 <>
                   <span aria-hidden>·</span>
@@ -350,12 +350,12 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
             <Rss className="size-4 shrink-0 text-accent" aria-hidden />
             <p className="min-w-0 flex-1 text-sm text-ink-2">
               {site.updates?.length
-                ? `${site.updates.length} kayıt akışta`
-                : "İlk başarılı taramadan sonra Akış’ta görünür."}
-              {site.updatesMail === false && <span className="block text-xs text-ink-3">Akış e-postaları kapalı</span>}
+                ? `${site.updates.length} kayıt`
+                : "İlk başarılı taramadan sonra kayıtlar burada görünür."}
+              {site.updatesMail === false && <span className="block text-xs text-ink-3">Haber ve değişiklik e-postaları kapalı</span>}
             </p>
             {site.updates?.length > 0 && (
-              <Button size="sm" variant="ghost" onClick={() => navigate("akis/" + encodeURIComponent(site.id))}>Akışı aç</Button>
+              <Button size="sm" variant="ghost" onClick={() => navigate("siteler/haberler/" + encodeURIComponent(site.id))}>Haberleri aç</Button>
             )}
           </div>
         ) : (
@@ -675,7 +675,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
             <p id="updates-mail-hint" aria-live="polite" className="mt-1 pl-8 text-xs leading-relaxed text-ink-3">
               {updatesMail
                 ? "İlk tarama sessizdir. Sonraki değişiklikler için e-posta alırsın."
-                : "Bu sitenin yeni haberleri ve sayfa değişiklikleri yalnızca Akış’ta görünür. Sıradaki e-postalar yine gelebilir. Akademik ve diğer bildirimler etkilenmez."}
+                : "Bu sitenin yeni haberleri ve sayfa değişiklikleri yalnızca Haberler bölümünde görünür. Sıradaki e-postalar yine gelebilir. Akademik ve diğer bildirimler etkilenmez."}
             </p>
           </fieldset>
         )}
@@ -700,7 +700,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                         <input type="radio" name="preset" checked={selected} onChange={() => choosePreset(p)} className="sr-only" />
                         <span className="text-sm font-semibold">{p ? p.name : "Kendi sitem"}</span>
                         <span className="text-xs leading-snug text-ink-3">
-                          {p ? p.description : "Ders sitesi, haber akışı veya herkese açık bir sayfa."}
+                          {p ? p.description : "Ders sitesi, haber sitesi veya herkese açık bir sayfa."}
                         </span>
                       </label>
                     );
@@ -881,7 +881,7 @@ const GOOGLE_RESULTS = {
 };
 
 /* ------------------------------------------------------------------ Sayfa */
-export function SitesPage({ data, active, onSiteAction, navigate, routeParam, onCheck, working }) {
+export function SitesPage({ data, now, active, onSiteAction, navigate, routeParam, onCheck, working }) {
   const sites = data.sites || [];
   const presets = data.presets || [];
   const [selected, setEditing] = useState(null);
@@ -915,31 +915,44 @@ export function SitesPage({ data, active, onSiteAction, navigate, routeParam, on
     if (filter === "issues" && (site.paused || !(site.error || siteTestFailure(site) || site.retrying || site.partialCount))) return false;
     return !term || [site.name, site.hostname].join(" ").toLocaleLowerCase("tr").includes(term);
   }).sort((a, b) => Number(needsReconnect(b)) - Number(needsReconnect(a)));
-  const webCount = sites.filter(isWebSource).length;
+  const showNews = routeParam === "haberler" || routeParam?.startsWith("haberler/");
+  const sourceId = showNews ? routeParam.slice("haberler/".length) : "";
   const healthy = sites.filter((s) => active && s.lastSuccess && !s.paused && !s.error && !s.retrying && !s.partialCount && !siteTestFailure(s)).length;
   return (
     <>
       <PageHeader
         eyebrow="Bağlantılar"
         title="Takip edilen siteler"
+        className="mb-5 lg:mb-6"
         actions={
-          sites.length > 0 && (
+          (sites.length > 0 || showNews) && (
             <>
-              {onCheck && (
+              {sites.length > 0 && onCheck && (
                 <Button className="hidden lg:inline-flex" icon={RefreshCw} variant="outline" busy={working}
                   disabled={!active || Object.values(busy).some(Boolean)} onClick={onCheck}>
                   {working ? "Kontrol ediliyor" : "Şimdi kontrol et"}
                 </Button>
               )}
-              {webCount > 0 && <Button icon={Rss} variant="outline" onClick={() => navigate("akis")}>Akış</Button>}
-              <Button icon={Plus} onClick={() => setEditing("new")}>Site ekle</Button>
+              <Button icon={Plus} onClick={() => showNews ? navigate("siteler/ekle") : setEditing("new")}>Site ekle</Button>
             </>
           )
         }
       >
-        {sites.length > 0 && (active ? `${sites.length} siteden ${healthy} tanesi bağlı. ` : "Takip şu an kapalı. ")}
-        Ders sitesi, haber akışı veya herkese açık bir sayfa eklediğinde bağlantı otomatik test edilir.
+        {showNews
+          ? "Takip ettiğin sitelerin son haberleri ve sayfa değişiklikleri. Kaynağı açmak için bir başlık seç."
+          : <>
+              {sites.length > 0 && (active ? `${sites.length} siteden ${healthy} tanesi bağlı. ` : "Takip şu an kapalı. ")}
+              Eklediğin ders siteleri, haber kaynakları ve web sayfaları otomatik test edilir.
+            </>}
       </PageHeader>
+
+      <Segmented
+        label="Siteler görünümü"
+        value={showNews ? "haberler" : "siteler"}
+        options={[["siteler", "Site yönetimi"], ["haberler", "Haberler"]]}
+        onChange={view => navigate(view === "haberler" ? "siteler/haberler" : "siteler")}
+        className="mb-4 max-sm:w-full"
+      />
 
       {Object.hasOwn(GOOGLE_RESULTS, googleResult) && (
         <p role="status" className="mb-4 rounded-2xl border border-rule bg-card px-4 py-3 text-sm text-ink-2">
@@ -947,74 +960,80 @@ export function SitesPage({ data, active, onSiteAction, navigate, routeParam, on
         </p>
       )}
 
-      {sites.length > 0 && (
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Segmented value={filter} onChange={setFilter} label="Site süzgeci"
-            options={[["all", "Tümü"], ["web", "Akış"], ["issues", "Uyarılar"]]} />
-          <SearchField value={query} onChange={setQuery} placeholder="Site veya adres ara" className="sm:w-72" />
-        </div>
-      )}
-      {visible.length ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
-          {visible.map((site) => (
-            <SiteCard
-              key={site.id}
-              site={site}
-              active={active}
-              navigate={navigate}
-              highlight={highlight === site.id}
-              projectDirectory={data.macProjectDirectory}
-              busy={busy[site.id]}
-              onTest={(s) => {
-                setHighlight(s.id);
-                return run(s, "test", "test", { id: s.id });
-              }}
-              onEdit={(s) => setEditing(s)}
-              onTogglePause={(s) => run(s, "pause", s.paused ? "resume" : "pause", { id: s.id })}
-              onRemove={(s) => setRemoving(s)}
-            />
-          ))}
-        </div>
-      ) : sites.length ? (
-        <Card reveal={false}>
-          <Empty icon={Globe} title={filter === "issues" && !term ? "Güncel bağlantı uyarısı yok" : "Bu seçimle eşleşen site yok"}>
-            {filter === "web" && !term ? "Haberler ve sayfa değişiklikleri ilk başarılı taramadan sonra Akış’ta görünür." : "Diğer siteleri görmek için Tümü’nü seçip aramayı temizleyebilirsin."}
-          </Empty>
-        </Card>
+      {showNews ? (
+        <SiteUpdates sites={sites.filter(isWebSource)} sourceId={sourceId} now={now} navigate={navigate} />
       ) : (
-        <Card className="p-2">
-          <Empty icon={Globe} title="İlk siteni ekle">
-            Ders takibinin yanında haber sitelerini, RSS ve Atom akışlarını veya herkese açık sayfaları da izleyebilirsin.
-          </Empty>
-          <div className="-mt-6 flex justify-center pb-10">
-            <Button icon={Plus} onClick={() => setEditing("new")}>
-              Site ekle
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      <Card className="mt-8 p-5 sm:p-7">
-        <h2 className="font-display text-lg font-semibold">Nasıl çalışır?</h2>
-        <dl className="mt-4 grid gap-5 sm:grid-cols-3">
-          {[
-            ["Haberler ve web sayfaları", "Herkese açık bir HTTPS adresi ekle. Haberleri ve sayfa değişikliklerini Akış’ta bulabilirsin. İlk tarama bildirim göndermez."],
-            [
-              "Giriş isteyen siteler",
-              "Girişi bilgisayarında kendi tarayıcınla yaparsın; oturum şifreli olarak kendi Cloudflare hesabına aktarılır. Bulut tarayıcı açmaz, CAPTCHA veya SMS doğrulamasını aşmaz.",
-            ],
-            [
-              "Okunamayan siteler",
-              "İçerik yalnızca JavaScript ile yükleniyorsa sitenin doğrudan RSS veya Atom adresini dene. Gerekirse karttaki uyarlama aracını kullanabilirsin.",
-            ],
-          ].map(([title, text]) => (
-            <div key={title}>
-              <dt className="text-sm font-semibold">{title}</dt>
-              <dd className="mt-1 text-sm leading-relaxed text-ink-3">{text}</dd>
+        <>
+          {sites.length > 0 && (
+            <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <Segmented value={filter} onChange={setFilter} label="Site süzgeci"
+                options={[["all", "Tümü"], ["web", "Web"], ["issues", "Uyarılar"]]} />
+              <SearchField value={query} onChange={setQuery} placeholder="Site veya adres ara" className="sm:w-72" />
             </div>
-          ))}
-        </dl>
-      </Card>
+          )}
+          {visible.length ? (
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
+              {visible.map((site) => (
+                <SiteCard
+                  key={site.id}
+                  site={site}
+                  active={active}
+                  navigate={navigate}
+                  highlight={highlight === site.id}
+                  projectDirectory={data.macProjectDirectory}
+                  busy={busy[site.id]}
+                  onTest={(s) => {
+                    setHighlight(s.id);
+                    return run(s, "test", "test", { id: s.id });
+                  }}
+                  onEdit={(s) => setEditing(s)}
+                  onTogglePause={(s) => run(s, "pause", s.paused ? "resume" : "pause", { id: s.id })}
+                  onRemove={(s) => setRemoving(s)}
+                />
+              ))}
+            </div>
+          ) : sites.length ? (
+            <Card reveal={false}>
+              <Empty icon={Globe} title={filter === "issues" && !term ? "Güncel bağlantı uyarısı yok" : "Bu seçimle eşleşen site yok"}>
+                {filter === "web" && !term ? "Haber sitesi, RSS veya Atom adresi ya da herkese açık bir sayfa ekleyebilirsin." : "Diğer siteleri görmek için Tümü’nü seçip aramayı temizleyebilirsin."}
+              </Empty>
+            </Card>
+          ) : (
+            <Card className="p-2">
+              <Empty icon={Globe} title="İlk siteni ekle">
+                Derslerinin yanında haber sitelerini, RSS ve Atom kaynaklarını veya herkese açık sayfaları da izleyebilirsin.
+              </Empty>
+              <div className="-mt-6 flex justify-center pb-10">
+                <Button icon={Plus} onClick={() => setEditing("new")}>
+                  Site ekle
+                </Button>
+              </div>
+            </Card>
+          )}
+
+          <Card className="mt-8 p-5 sm:p-7">
+            <h2 className="font-display text-lg font-semibold">Nasıl çalışır?</h2>
+            <dl className="mt-4 grid gap-5 sm:grid-cols-3">
+              {[
+                ["Haberler ve web sayfaları", "Herkese açık bir HTTPS adresi ekle. Haberleri ve sayfa değişikliklerini Haberler bölümünde bulabilirsin. İlk tarama bildirim göndermez."],
+                [
+                  "Giriş isteyen siteler",
+                  "Girişi bilgisayarında kendi tarayıcınla yaparsın; oturum şifreli olarak kendi Cloudflare hesabına aktarılır. Bulut tarayıcı açmaz, CAPTCHA veya SMS doğrulamasını aşmaz.",
+                ],
+                [
+                  "Okunamayan siteler",
+                  "İçerik yalnızca JavaScript ile yükleniyorsa sitenin doğrudan RSS veya Atom adresini dene. Gerekirse karttaki uyarlama aracını kullanabilirsin.",
+                ],
+              ].map(([title, text]) => (
+                <div key={title}>
+                  <dt className="text-sm font-semibold">{title}</dt>
+                  <dd className="mt-1 text-sm leading-relaxed text-ink-3">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        </>
+      )}
 
       {editing && (
         <SiteSheet

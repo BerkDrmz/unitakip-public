@@ -1,5 +1,11 @@
 # Panel kullanımı
 
+## Bugün ekranı
+
+Ajanda, Bildirimler, Duyurular, Son gelişmeler ve Siteler alt alta görünür. Başlığın sağındaki okla her bölümü ayrı ayrı daraltıp genişletebilirsin. Tarayıcı depolaması açıksa aynı sekmede sayfayı yenilediğinde de seçimin korunur.
+
+Bildirimler son beş bildirimi, Duyurular son beş duyuruyu bağlantıları ve ekleriyle gösterir. **Tümünü gör** ilgili listeyi açar. Ödev ve sınav tarihleri için **Ajanda**’yı, haber ve sayfa değişiklikleri için **Siteler → Haberler**’i aç.
+
 ## Site ekleme
 
 **Siteler → Site ekle** bölümünde site adresini yapıştır ve **Ekle**’ye bas. Kadran bilinen adreslerde uygun şablonu seçer. Herkese açık sitelerde aynı alan adındaki duyuru arşivini veya RSS/Atom akışını arar. Yapı tanınamazsa eklediğin adres genel sayfa olarak izlenir. Bağlantı testi otomatik çalışır ve kartta nelerin okunabildiğini gösterir.
@@ -10,17 +16,17 @@ Yerel yapılandırmadan da site ekleyebilirsin. `config/config.yaml` dosyasında
 
 ## Haberleri ve web sayfalarını takip etme
 
-**Akış → Site ekle** yolunu aç. Herkese açık HTTPS adresini yapıştır, takip biçimini seçip **Ekle**’ye bas. Adresin sonuna hesap anahtarı veya kişisel erişim kodu ekleme.
+**Siteler → Site ekle** yolunu aç. Herkese açık HTTPS adresini yapıştır, takip biçimini seçip **Ekle**’ye bas. Adresin sonuna hesap anahtarı veya kişisel erişim kodu ekleme.
 
 | Seçim | Ne zaman kullanılır? |
 | --- | --- |
 | Otomatik | Çoğu adres için buradan başla. Kadran okul şablonlarını, duyuruları, RSS ve Atom akışlarını ve haber başlıklarını arar. |
 | Haberler | Bir gazetenin, bölümün veya blogun haberlerini ayrı ayrı okumak istiyorsan seç. Doğrudan RSS ya da Atom adresini de verebilirsin. |
-| Sayfa | Örneğin bir kütüphanenin açılış saatlerini veya bir tablonun içeriğini izle. Metin değiştiğinde Akış’ta kısa bir fark özeti görürsün. |
+| Sayfa | Örneğin bir kütüphanenin açılış saatlerini veya bir tablonun içeriğini izle. Metin değiştiğinde **Siteler → Haberler** bölümünde kısa bir fark özeti görürsün. |
 
 - Siteyi ekledikten sonra otomatik bağlantı testi çalışır. İlk başarılı tarama içerikleri sessizce kaydeder. Beklemek istemiyorsan **Siteler → Şimdi kontrol et** düğmesini kullan. Telefonda üstteki yenileme simgesine dokun.
-- **Akış** ekranında kaynak, içerik türü ve metne göre filtreleyebilirsin. Bir haberi açtığında yayıncının sayfasına gidersin. Okul duyurularını **Duyurular** sekmesinde bulursun.
-- E-posta varsayılan olarak açıktır. Çok sık güncellenen bir kaynak için **Siteler → Düzenle** altında **Haber ve sayfa değişikliklerini e-postayla bildir** seçimini kaldırabilirsin. Sonraki haberleri yine Akış’ta görürsün. Önceden sıraya giren postalar ve akademik bildirimler etkilenmez.
+- **Siteler → Haberler** ekranında kaynak, içerik türü ve metne göre filtreleyebilirsin. Bir haberi açtığında yayıncının sayfasına gidersin. Okul duyurularını **Duyurular** sekmesinde bulursun.
+- E-posta varsayılan olarak açıktır. Çok sık güncellenen bir kaynak için **Siteler → Düzenle** altında **Haber ve sayfa değişikliklerini e-postayla bildir** seçimini kaldırabilirsin. Sonraki haberleri yine **Siteler → Haberler** bölümünde görürsün. Önceden sıraya giren postalar ve akademik bildirimler etkilenmez.
 - Akış başına bir taramada en fazla 30 haber alınır. Kontroller arasında çok hızlı yenilenen bir sitede eski haberler kaçabilir. Takip biçimini değiştirirsen ilk tarama yeni bir başlangıç kaydı oluşturur.
 - Site erişimi engelliyorsa veya içerik yalnızca JavaScript ile yükleniyorsa doğrudan yayıncının RSS veya Atom adresini dene. Oturum gerektiren bir sayfa için herkese açık haber takibi kullanılamaz.
 

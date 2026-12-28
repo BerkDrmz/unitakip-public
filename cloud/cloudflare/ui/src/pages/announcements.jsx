@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, ChevronDown, Megaphone, SlidersHorizontal, X } from "lucide-react";
-import { AnnouncementLinks, AnnouncementTitle } from "../components/announcement-links.jsx";
+import { NoticeList } from "../components/notice-list.jsx";
 import { DeadlineGroups } from "../components/agenda.jsx";
-import { Button, Card, Empty, PlatformDot, SearchField, Segmented } from "../components/ui/primitives.jsx";
-import { clean } from "../lib/format.js";
+import { Button, Card, Empty, SearchField, Segmented } from "../components/ui/primitives.jsx";
 import { combinedRecords, deadlineKind, deadlineView } from "../lib/deadlines.js";
 import { platformLabel } from "../lib/meta.js";
 import { ExamNotices } from "./deadlines.jsx";
@@ -11,30 +10,6 @@ import { PageHeader, Toolbar } from "./page-header.jsx";
 
 const PATHS = { all: "", announcement: "duyuru", assignment: "odev", exam: "sinav" };
 const initialSearch = param => param.startsWith("ara/") ? param.slice(4) : "";
-
-function NoticeList({ announcements }) {
-  return (
-    <Card as="div" reveal={false}>
-      <ul className="divide-y divide-rule/60 px-4 sm:px-6">
-        {announcements.map(({ id, title, course, date, url, files, links, platform, category, deadline }) => (
-          <li key={id} className="py-4">
-            <p className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs wrap-anywhere text-ink-3">
-              <PlatformDot platform={platform} />
-              {platformLabel(platform)}{course && <span>· {clean(course)}</span>}
-              {date && <span className="ml-auto tabular">{date}</span>}
-              {category === "exam" && <span className="rounded-full bg-accent-soft px-2 py-0.5 font-medium text-accent">Sınav duyurusu</span>}
-            </p>
-            <h3 className="text-sm font-semibold wrap-anywhere">
-              <AnnouncementTitle title={title} url={url} files={files} links={links} />
-            </h3>
-            {deadline && <p className="mt-1 text-[0.8125rem] text-ink-2">Duyuruda belirtilen son tarih · {deadline}</p>}
-            <AnnouncementLinks url={url} files={files} links={links} />
-          </li>
-        ))}
-      </ul>
-    </Card>
-  );
-}
 
 const STATUSES = [
   ["all", "Tüm durumlar"], ["unmarked", "İşaretsiz"], ["open", "Yapılmadı"], ["done", "Yapıldı"],
@@ -175,7 +150,9 @@ export function AnnouncementsPage({ data, tasks: calendarTasks, onOpen, now, rou
               )}
             </div>
           )}
-          <NoticeList announcements={kind === "all" ? notices.slice(0, 3) : notices} />
+          <Card as="div" reveal={false} className="px-4 sm:px-6">
+            <NoticeList announcements={kind === "all" ? notices.slice(0, 3) : notices} />
+          </Card>
         </section>
       )}
       {deadlines.length > 0 && (

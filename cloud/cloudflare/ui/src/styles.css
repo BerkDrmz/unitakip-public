@@ -312,36 +312,48 @@
   }
 }
 
-@keyframes page-curtain {
+/*
+  Sayfa geçiş perdesi (components/motion.jsx PageCurtain): beş dilim, her biri %30'da ekranı kaplar.
+  Son dilimin kaplama anı (246 ms + 80 ms gecikme) App'teki PAGE_COVER_MS (330 ms) değerinden önce gelir.
+*/
+@keyframes curtain-slat {
   0% {
-    clip-path: inset(100% 0 0 0 round 2rem 2rem 0 0);
+    clip-path: inset(100% 0 0 0 round 1.5rem 1.5rem 0 0);
   }
-  40%,
+  30%,
   52% {
     clip-path: inset(0 0 0 0 round 0);
   }
   100% {
-    clip-path: inset(0 0 100% 0 round 0 0 2rem 2rem);
+    clip-path: inset(0 0 100% 0 round 0 0 1.5rem 1.5rem);
   }
 }
-@keyframes page-curtain-text {
+@keyframes curtain-letter {
   0% {
-    transform: translateY(105%);
+    transform: translateY(150%);
   }
-  42%,
-  56% {
+  34%,
+  100% {
     transform: translateY(0);
   }
-  95%,
+}
+@keyframes curtain-line {
+  0% {
+    transform: scaleX(0);
+  }
+  60%,
   100% {
-    transform: translateY(-105%);
+    transform: scaleX(1);
   }
 }
-.page-curtain {
-  animation: page-curtain 0.82s cubic-bezier(0.65, 0, 0.35, 1) both;
+.curtain-slat {
+  animation: curtain-slat 0.82s cubic-bezier(0.65, 0, 0.35, 1) both;
 }
-.page-curtain-text {
-  animation: page-curtain-text 0.82s cubic-bezier(0.23, 1, 0.32, 1) both;
+.curtain-letter {
+  animation: curtain-letter 0.82s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.curtain-line {
+  animation: curtain-line 0.82s cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 /*

@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowRight, CalendarDays, CornerDownLeft, Monitor, Moon, RefreshCw, Search, Sun } from "lucide-react";
+import { ArrowRight, Newspaper, CalendarDays, CornerDownLeft, Monitor, Moon, RefreshCw, Search, Sun } from "lucide-react";
 import { PlatformDot } from "./ui/primitives.jsx";
 import { kindLabel } from "./agenda.jsx";
 import { EASE_OUT } from "./motion.jsx";
@@ -67,6 +67,7 @@ export function CommandPalette({ tasks, now, active, working, onClose, onAgenda,
         run: () => onOpenTask(t),
       }));
     const actions = [
+      { id: "act-news", icon: Newspaper, label: "Siteler › Haberler", run: () => onNavigate("siteler/haberler"), keep: match("akış haberler rss web sayfa değişiklikleri") },
       { id: "act-agenda", icon: CalendarDays, label: "Ajandada takvimi aç", run: onAgenda, keep: match("ajanda takvim ay sınav tarihleri") },
       active && !working && { id: "act-check", icon: RefreshCw, label: "Şimdi kontrol et", run: onCheck, keep: match("şimdi kontrol et tara yenile") },
       { id: "act-light", icon: Sun, label: "Aydınlık görünüm", run: () => setTheme("light"), keep: match("aydınlık açık tema görünüm light") },

@@ -1,4 +1,4 @@
-import { Bell, Newspaper, LayoutDashboard, FolderOpen, Globe, GraduationCap, Megaphone, Settings2 } from "lucide-react";
+import { Bell, LayoutDashboard, FolderOpen, Globe, GraduationCap, Megaphone, Settings2 } from "lucide-react";
 
 /*
   Site kaydı panel verisinden (data.sites) beslenir; site sayısı ve adları kuruluma göre değişir.
@@ -51,13 +51,12 @@ export const ROUTES = [
   { id: "duyurular", label: "Duyurular", icon: Megaphone, title: "Duyurular", keywords: "teslimler ödevler sınavlar" },
   { id: "notlar", label: "Notlar", icon: GraduationCap, title: "Notlar" },
   { id: "dosyalar", label: "Dosyalar", icon: FolderOpen, title: "Ders dosyaları" },
-  { id: "akis", label: "Akış", icon: Newspaper, title: "Haberler ve site değişiklikleri" },
   { id: "siteler", label: "Siteler", icon: Globe, title: "Takip edilen siteler" },
-  { id: "bildirimler", label: "Bildirimler", icon: Bell, title: "Bildirimler" },
+  { id: "bildirimler", label: "Bildirimler", icon: Bell, title: "Bildirimler", keywords: "e-posta uyarı" },
   { id: "ayarlar", label: "Ayarlar", icon: Settings2, title: "Ayarlar" },
 ];
 // Diğer ekranlar mobil menüden açılır.
-export const MOBILE_ROUTES = ROUTES.filter(r => ["bugun", "duyurular", "notlar", "akis"].includes(r.id));
+export const MOBILE_ROUTES = ROUTES.filter(r => ["bugun", "duyurular", "notlar", "siteler"].includes(r.id));
 
 export const FEATURE_KEYS = ["announcements", "files", "assignments", "exams", "grades"];
 export const FEATURE_NAMES = {

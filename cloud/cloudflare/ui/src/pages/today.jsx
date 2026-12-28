@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { AlertTriangle, ArrowRight, PauseCircle, RefreshCw } from "lucide-react";
 import { daysUntil } from "../dates.js";
-import { AgendaCalendar, ActivityFeed, DeadlineList, PlatformList } from "../components/agenda.jsx";
+import { AgendaCalendar, ActivityFeed, PlatformList } from "../components/agenda.jsx";
 import { Button, Card, SectionTitle } from "../components/ui/primitives.jsx";
 import { relative, time, todayHeading } from "../lib/format.js";
 import { platformHealth } from "../lib/meta.js";
@@ -11,8 +11,35 @@ import { CornerMarks, CountUp, DrawRule, Magnetic, Reveal, RevealText, Scramble 
 import { UpdatesPreview } from "./updates.jsx";
 import { NextDeadline } from "../components/next-deadline.jsx";
 import { useDaypart } from "../lib/daypart.js";
+import { NoticeList } from "../components/notice-list.jsx";
+import { SectionBody, SectionToggle, useSectionOpen } from "../components/section-collapse.jsx";
+import { latestAnnouncements, latestNotifications } from "../lib/today.js";
 
 const WEEK = 7;
+
+function TodaySection({ id, index, title, onView, children }) {
+  const [open, setOpen] = useSectionOpen(id);
+  return (
+    <Card className="px-4 py-2 sm:px-7 sm:py-4" aria-labelledby={id + "-title"}>
+      <SectionTitle id={id + "-title"} index={index} title={title} className="mb-0 gap-x-1 sm:gap-x-3"
+        aside={
+          <div className="-mr-2 flex items-center sm:gap-2">
+            <button type="button" onClick={onView} aria-label={title + " · Tümünü gör"}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 text-[0.8125rem] font-semibold text-ink-2 hover:text-ink">
+              <span className="max-[440px]:hidden">Tümünü gör</span>
+              <span className="hidden min-[360px]:max-[440px]:inline">Tümü</span>
+              <ArrowRight className="size-3.5" aria-hidden />
+            </button>
+            <SectionToggle title={title} controls={id} open={open} setOpen={setOpen} />
+          </div>
+        }
+      />
+      <SectionBody id={id} open={open}>
+        <div className="pb-1 sm:pt-1">{children}</div>
+      </SectionBody>
+    </Card>
+  );
+}
 
 function Headline({ active, issues, today, weekCount }) {
   if (!active)
@@ -126,7 +153,8 @@ export function TodayPage({ data, tasks: allTasks, active, working, checkBusy, o
   const published = (data.grades || []).filter((g) => g.status === "published").length;
   const part = useDaypart();
   const recentFiles = (data.materials || []).filter((m) => m.publishedAt && now - m.publishedAt < WEEK * 86400000).length;
-  const hasUpdates = data.sites?.some(site => site.updates?.length);
+  const notifications = useMemo(() => latestNotifications(data.activity), [data.activity]);
+  const announcements = useMemo(() => latestAnnouncements(data.sites, allTasks), [data.sites, allTasks]);
 
   return (
     <div className="space-y-4 sm:space-y-8 xl:space-y-9">
@@ -194,62 +222,23 @@ export function TodayPage({ data, tasks: allTasks, active, working, checkBusy, o
         <AgendaCalendar tasks={allTasks} onOpen={onOpen} now={now} monthRequest={agendaRequest} />
       </section>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <Card className="self-start p-5 sm:p-7" aria-labelledby="next-title">
-          <SectionTitle
-            id="next-title"
-            index="02"
-            title="Sıradaki"
-            aside={
-              <button
-                onClick={() => navigate("duyurular")}
-                className="hit-area inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold text-ink-2 hover:text-ink"
-              >
-                Tümünü gör <ArrowRight className="size-3.5" />
-              </button>
-            }
-          />
-          {upcoming.length ? (
-            <DeadlineList tasks={upcoming.slice(0, 6)} onOpen={onOpen} now={now} />
-          ) : (
-            <p className="py-6 text-sm text-ink-3">Yaklaşan bir teslim görünmüyor.</p>
-          )}
-        </Card>
-        <div className="space-y-6">
-          <Card className="p-5 sm:p-7" aria-labelledby="feed-title">
-            <SectionTitle
-              id="feed-title"
-              index="03"
-              title="Son değişiklikler"
-              aside={
-                <button
-                  onClick={() => navigate("bildirimler")}
-                  className="hit-area inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold text-ink-2 hover:text-ink"
-                >
-                  Tümü <ArrowRight className="size-3.5" />
-                </button>
-              }
-            />
-            <ActivityFeed activity={data.activity.slice(0, 4)} compact />
-          </Card>
-          <UpdatesPreview data={data} now={now} navigate={navigate} />
-        </div>
-      </div>
-      <section aria-labelledby="platforms-title">
-        <SectionTitle
-          id="platforms-title"
-          index={hasUpdates ? "05" : "04"}
-          title="Siteler"
-          aside={
-            <Button size="sm" variant="ghost" onClick={() => navigate("siteler")}>
-              Yönet <ArrowRight className="size-4" aria-hidden />
-            </Button>
-          }
-        />
-        <Card as="div" className="px-4 py-1.5 sm:px-7">
-          <PlatformList platforms={data.platforms} active={active} />
-        </Card>
-      </section>
+      <TodaySection id="feed" index="02" title="Bildirimler" onView={() => navigate("bildirimler")}>
+        <ActivityFeed activity={notifications} compact />
+      </TodaySection>
+
+      <TodaySection id="notices" index="03" title="Duyurular" onView={() => navigate("duyurular/duyuru")}>
+        {announcements.length ? <NoticeList announcements={announcements} /> : (
+          <p className="py-6 text-sm text-ink-3">Henüz duyuru yok.</p>
+        )}
+      </TodaySection>
+
+      <TodaySection id="latest-updates" index="04" title="Son gelişmeler" onView={() => navigate("siteler/haberler")}>
+        <UpdatesPreview data={data} now={now} />
+      </TodaySection>
+
+      <TodaySection id="platforms" index="05" title="Siteler" onView={() => navigate("siteler")}>
+        <PlatformList platforms={data.platforms} active={active} />
+      </TodaySection>
     </div>
   );
 }

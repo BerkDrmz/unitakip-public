@@ -15,7 +15,6 @@ import { useHashRoute } from "./lib/router.js";
 import { cn } from "./lib/utils.js";
 import { ActivityPage } from "./pages/activity.jsx";
 import { RouteContext } from "./pages/page-header.jsx";
-import { UpdatesPage } from "./pages/updates.jsx";
 import { LoginPage } from "./pages/login.jsx";
 import { TodayPage } from "./pages/today.jsx";
 
@@ -350,66 +349,67 @@ function Dashboard({ data, refresh, onLogout }) {
       <PageCurtain curtain={curtain} onDone={closeCurtain} />
       <ScrollRail />
       <UpdateNotice update={update} settings={route === "ayarlar"} />
-      <motion.div
-        key={route}
-        initial={reduce ? false : { opacity: 0.65, y: 7 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: EASE_OUT }}
-      >
-        <RouteContext.Provider value={route}>
-          <PageBoundary>
-            <Suspense fallback={<p role="status" className="py-8 text-sm text-ink-3">Bölüm yükleniyor…</p>}>
-              {route === "bugun" && (
-                <TodayPage
-                  agendaRequest={agendaRequest || (routeParam === "ajanda" ? -1 : 0)}
-                  openAgenda={openAgenda}
-                  {...common}
-                  tasks={tasks}
-                  active={active}
-                  working={working}
-                  checkBusy={busy}
-                  onCheck={() => action("check")}
-                  navigate={navigate}
-                />
-              )}
-              {route === "akis" && <UpdatesPage data={data} now={now} navigate={navigate} routeParam={routeParam} />}
-              {route === "duyurular" && (
-                <AnnouncementsPage {...common} tasks={tasks} routeParam={routeParam} navigate={navigate}
-                  onRetake={(key, codes) => action("exam-selection", { key, codes })} retakeBusy={busy} />
-              )}
-              {route === "notlar" && <GradesPage {...common} />}
-              {route === "dosyalar" && <FilesPage {...common} />}
-              {route === "siteler" && <SitesPage onCheck={() => action("check")} working={working || busy} navigate={navigate} routeParam={routeParam} data={data} active={active} onSiteAction={siteAction} />}
-              {route === "baglan" && (
-                <ReconnectPage key={routeParam} data={data} siteId={routeParam} onDone={() => refresh()} onBack={() => navigate("siteler")} />
-              )}
-              {route === "bildirimler" && <ActivityPage {...common} onTestMail={() => setTestOpen(true)} />}
-              {route === "ayarlar" && (
-                <SettingsPage
-                  update={update}
-                  data={data}
-                  active={active}
-                  working={working}
-                  busy={busy}
-                  onAction={action}
-                  onTestMail={() => setTestOpen(true)}
-                  onLogout={onLogout}
-                  navigate={navigate}
-                />
-              )}
-            </Suspense>
-          </PageBoundary>
-          <footer className="@container mt-16 border-t border-rule pt-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[0.6875rem] tracking-[0.06em] text-ink-3 uppercase">
-              <span>Kadran · İstanbul saati</span>
-              <button className="hit-area uppercase hover:text-accent" onClick={() => scrollToTop(true)}>Başa dön ↑</button>
-            </div>
-            <p aria-hidden data-text="Kadran" className="dot-type dot-glow mt-6 text-[clamp(3rem,22cqw,11rem)] leading-[0.9] font-bold tracking-[-0.02em] text-ink-3/70 select-none">
-              Kadran
-            </p>
-          </footer>
-        </RouteContext.Provider>
-      </motion.div>
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div
+          key={route}
+          initial={reduce ? false : { opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: reduce ? 0 : 0.7, ease: EASE_OUT, delay: reduce ? 0 : 0.12 } }}
+          exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.01 } }}
+        >
+          <RouteContext.Provider value={route}>
+            <PageBoundary>
+              <Suspense fallback={<p role="status" className="py-8 text-sm text-ink-3">Bölüm yükleniyor…</p>}>
+                {route === "bugun" && (
+                  <TodayPage
+                    agendaRequest={agendaRequest || (routeParam === "ajanda" ? -1 : 0)}
+                    openAgenda={openAgenda}
+                    {...common}
+                    tasks={tasks}
+                    active={active}
+                    working={working}
+                    checkBusy={busy}
+                    onCheck={() => action("check")}
+                    navigate={navigate}
+                  />
+                )}
+                {route === "duyurular" && (
+                  <AnnouncementsPage {...common} tasks={tasks} routeParam={routeParam} navigate={navigate}
+                    onRetake={(key, codes) => action("exam-selection", { key, codes })} retakeBusy={busy} />
+                )}
+                {route === "notlar" && <GradesPage {...common} />}
+                {route === "dosyalar" && <FilesPage {...common} />}
+                {route === "siteler" && <SitesPage now={now} onCheck={() => action("check")} working={working || busy} navigate={navigate} routeParam={routeParam} data={data} active={active} onSiteAction={siteAction} />}
+                {route === "baglan" && (
+                  <ReconnectPage key={routeParam} data={data} siteId={routeParam} onDone={() => refresh()} onBack={() => navigate("siteler")} />
+                )}
+                {route === "bildirimler" && <ActivityPage {...common} onTestMail={() => setTestOpen(true)} />}
+                {route === "ayarlar" && (
+                  <SettingsPage
+                    update={update}
+                    data={data}
+                    active={active}
+                    working={working}
+                    busy={busy}
+                    onAction={action}
+                    onTestMail={() => setTestOpen(true)}
+                    onLogout={onLogout}
+                    navigate={navigate}
+                  />
+                )}
+              </Suspense>
+            </PageBoundary>
+            <footer className="@container mt-16 border-t border-rule pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[0.6875rem] tracking-[0.06em] text-ink-3 uppercase">
+                <span>Kadran · İstanbul saati</span>
+                <button className="hit-area uppercase hover:text-accent" onClick={() => scrollToTop(true)}>Başa dön ↑</button>
+              </div>
+              <p aria-hidden data-text="Kadran" className="dot-type dot-glow mt-6 text-[clamp(3rem,22cqw,11rem)] leading-[0.9] font-bold tracking-[-0.02em] text-ink-3/70 select-none">
+                Kadran
+              </p>
+            </footer>
+          </RouteContext.Provider>
+        </motion.div>
+      </AnimatePresence>
 
       {openTask && <TaskSheet task={openTask} onClose={() => setTask(null)} onStatus={markTask} statusBusy={statusBusy} now={now} />}
       {paletteOpen && (

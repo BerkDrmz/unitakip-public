@@ -1,15 +1,15 @@
 import { useState } from "react";
-import { ArrowRight, ArrowUpRight, FileText, Newspaper, Plus, Rss, Search } from "lucide-react";
+import { ArrowUpRight, FileText, Newspaper, Rss, Search } from "lucide-react";
 import { Button, Card, Empty, FilterChips, PlatformDot, SearchField, SectionTitle, Segmented } from "../components/ui/primitives.jsx";
 import { daysUntil } from "../dates.js";
 import { longDay, relative, time } from "../lib/format.js";
 import { cn } from "../lib/utils.js";
-import { PageHeader, Toolbar } from "./page-header.jsx";
+import { Toolbar } from "./page-header.jsx";
 
-const KINDS = [["all", "Tümü"], ["news", "Haberler"], ["page", "Değişiklikler"]];
+const KINDS = [["all", "Tümü"], ["news", "Haber"], ["page", "Değişiklikler"]];
 const STEP = 24;
 
-// Akışın metnini doğrudan metin düğümleriyle göster. Kaynak HTML'sini ve resimlerini yükleme.
+// Haber metnini doğrudan metin düğümleriyle göster. Kaynak HTML'sini ve resimlerini yükleme.
 function articleURL(value) {
   try {
     const url = new URL(value);
@@ -76,26 +76,13 @@ function UpdateRow({ item, now, compact = false }) {
   );
 }
 
-export function UpdatesPreview({ data, now, navigate }) {
+export function UpdatesPreview({ data, now }) {
   const latest = entries(data.sites || []).slice(0, 3);
-  if (!latest.length) return null;
+  if (!latest.length) return <p className="py-6 text-sm text-ink-3">Henüz haber veya sayfa değişikliği yok.</p>;
   return (
-    <Card className="p-5 sm:p-7" aria-labelledby="latest-updates">
-      <SectionTitle
-        id="latest-updates"
-        index="04"
-        title="Son gelişmeler"
-        aside={
-          <button onClick={() => navigate("akis")}
-            className="hit-area inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold text-ink-2 hover:text-ink">
-            Akış <ArrowRight className="size-3.5" aria-hidden />
-          </button>
-        }
-      />
-      <ul className="divide-y divide-rule">
-        {latest.map(item => <UpdateRow key={item.site.id + "/" + item.id} item={item} now={now} compact />)}
-      </ul>
-    </Card>
+    <ul className="divide-y divide-rule">
+      {latest.map(item => <UpdateRow key={item.site.id + "/" + item.id} item={item} now={now} compact />)}
+    </ul>
   );
 }
 
@@ -105,12 +92,11 @@ function groupLabel(at, now) {
   return offset === 0 ? "Bugün" : offset === -1 ? "Dün" : longDay(at);
 }
 
-export function UpdatesPage({ data, now, navigate, routeParam }) {
+export function SiteUpdates({ sites, now, navigate, sourceId }) {
   const [kind, setKind] = useState("all");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(STEP);
-  const sites = (data.sites || []).filter(isWebSource);
-  const source = sites.find(site => site.id === routeParam);
+  const source = sites.find(site => site.id === sourceId);
   const items = entries(sites);
   const term = query.trim().toLocaleLowerCase("tr");
   const results = items.filter(item =>
@@ -127,20 +113,6 @@ export function UpdatesPage({ data, now, navigate, routeParam }) {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Web takibi"
-        title="Akış"
-        actions={
-          <>
-            <Button variant="outline" onClick={() => navigate("siteler")}>Siteleri yönet</Button>
-            <Button icon={Plus} onClick={() => navigate("siteler/ekle")}>Site ekle</Button>
-          </>
-        }
-      >
-        {items.length
-          ? "Takip ettiğin sitelerin son haberleri ve sayfa değişiklikleri. Bir kaydı seçerek kaynağına gidebilirsin."
-          : "Haber sitesi, RSS veya Atom akışı ya da herkese açık bir web sayfası ekle."}
-      </PageHeader>
       {items.length > 0 && (
         <Toolbar>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -150,7 +122,7 @@ export function UpdatesPage({ data, now, navigate, routeParam }) {
           <FilterChips
             label="Kaynak"
             value={source?.id || ""}
-            onChange={id => { setLimit(STEP); navigate(id ? "akis/" + encodeURIComponent(id) : "akis"); }}
+            onChange={id => { setLimit(STEP); navigate(id ? "siteler/haberler/" + encodeURIComponent(id) : "siteler/haberler"); }}
             options={[["", "Tüm kaynaklar"], ...sites.map(site => [site.id, site.name, site.id])]}
           />
         </Toolbar>
@@ -177,7 +149,7 @@ export function UpdatesPage({ data, now, navigate, routeParam }) {
             {items.length ? (
               <Empty icon={Search} title="Bu filtrelerle kayıt bulunamadı">Aramayı veya kaynak seçimini değiştirebilirsin.</Empty>
             ) : sites.length ? (
-              <Empty icon={Rss} title="Henüz kayıt yok">İlk başarılı taramadan sonra içerikler burada görünür. Takip durumunu Siteler’den kontrol edebilirsin.</Empty>
+              <Empty icon={Rss} title="Henüz kayıt yok">İlk başarılı taramadan sonra içerikler burada görünür. Takip durumunu Site yönetimi bölümünden kontrol edebilirsin.</Empty>
             ) : (
               <Empty icon={Newspaper} title="İlk haber kaynağını ekle">Site adresini yapıştır. Başlıklar okunamazsa sayfa metnindeki değişiklikleri takip edebilirsin.</Empty>
             )}
