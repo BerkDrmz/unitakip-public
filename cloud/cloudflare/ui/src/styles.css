@@ -312,44 +312,36 @@
   }
 }
 
-@keyframes curtain-slat {
+@keyframes page-curtain {
   0% {
-    clip-path: inset(100% 0 0 0 round 1.5rem 1.5rem 0 0);
+    clip-path: inset(100% 0 0 0 round 2rem 2rem 0 0);
   }
-  30%,
+  40%,
   52% {
     clip-path: inset(0 0 0 0 round 0);
   }
   100% {
-    clip-path: inset(0 0 100% 0 round 0 0 1.5rem 1.5rem);
+    clip-path: inset(0 0 100% 0 round 0 0 2rem 2rem);
   }
 }
-@keyframes curtain-letter {
+@keyframes page-curtain-text {
   0% {
-    transform: translateY(150%);
+    transform: translateY(105%);
   }
-  34%,
-  100% {
+  42%,
+  56% {
     transform: translateY(0);
   }
-}
-@keyframes curtain-line {
-  0% {
-    transform: scaleX(0);
-  }
-  60%,
+  95%,
   100% {
-    transform: scaleX(1);
+    transform: translateY(-105%);
   }
 }
-.curtain-slat {
-  animation: curtain-slat var(--curtain-duration) cubic-bezier(0.65, 0, 0.35, 1) both;
+.page-curtain {
+  animation: page-curtain 0.82s cubic-bezier(0.65, 0, 0.35, 1) both;
 }
-.curtain-letter {
-  animation: curtain-letter var(--curtain-duration) cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-.curtain-line {
-  animation: curtain-line var(--curtain-duration) cubic-bezier(0.65, 0, 0.35, 1) both;
+.page-curtain-text {
+  animation: page-curtain-text 0.82s cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 
 /*

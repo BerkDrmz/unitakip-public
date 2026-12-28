@@ -190,60 +190,29 @@ export function Scramble({ text, delay = 0, duration = 0.32, className }) {
   );
 }
 
-const SLATS = 5;
-const SLAT_STAGGER_MS = 16;
-const CURTAIN_MS = 620;
-const TOTAL_MS = CURTAIN_MS + (SLATS - 1) * SLAT_STAGGER_MS;
-// curtain-slat son dilimin de %30'una ulaşınca sayfanın tamamını örter.
-export const PAGE_COVER_MS = Math.ceil(CURTAIN_MS * 0.3) + (SLATS - 1) * SLAT_STAGGER_MS;
-
+export const PAGE_COVER_MS = 330;
 export function PageCurtain({ curtain, onDone }) {
   // Animasyon bitiş olayı gelmezse (sekme arka planda vb.) perde ekranda asılı kalmasın.
   useEffect(() => {
     if (!curtain) return undefined;
-    const timer = setTimeout(onDone, TOTAL_MS + 150);
+    const timer = setTimeout(onDone, 1500);
     return () => clearTimeout(timer);
   }, [curtain, onDone]);
   if (!curtain) return null;
-  const letters = Array.from(curtain.label);
   return (
-    <div key={curtain.target} aria-hidden className="pointer-events-none fixed inset-0 z-[90] motion-reduce:hidden"
-      style={{ "--curtain-duration": `${CURTAIN_MS}ms` }}>
-      <div className="absolute inset-0 flex">
-        {Array.from({ length: SLATS }, (_, i) => (
-          <span
-            key={i}
-            className="curtain-slat -mr-px h-full flex-1 bg-[#0b0b0d]"
-            style={{ animationDelay: `${i * SLAT_STAGGER_MS}ms` }}
-            onAnimationEnd={i === SLATS - 1 ? onDone : undefined}
-          />
-        ))}
+    <div
+      key={curtain.target}
+      aria-hidden
+      className="page-curtain motion-reduce:hidden pointer-events-none fixed inset-0 z-[90] flex flex-col justify-between bg-[#0b0b0d] p-5 font-mono text-[#f4f4f5] sm:p-8 lg:pl-[calc(17rem+2rem)]"
+      onAnimationEnd={(event) => event.target === event.currentTarget && onDone()}
+    >
+      <div className="flex justify-between text-[0.6875rem] tracking-[0.12em] uppercase opacity-60">
+        <span>Kadran</span>
+        <span>{curtain.index}</span>
       </div>
-      <div
-        className="curtain-slat absolute inset-0 flex flex-col justify-between p-5 font-mono text-[#f4f4f5] sm:p-8 lg:pl-[calc(17rem+2rem)]"
-        style={{ animationDelay: `${2 * SLAT_STAGGER_MS}ms` }}
-      >
-        <div>
-          <div className="flex justify-between text-[0.6875rem] tracking-[0.12em] uppercase opacity-60">
-            <span>Kadran / takip paneli</span>
-            <span className="tabular">{curtain.index}</span>
-          </div>
-          <span className="curtain-line mt-3 block h-px origin-left bg-white/25" />
-        </div>
-        {/* Maske, Türkçe işaretlere ve alt uzantılara (ğ, ş, ç, y) pay bırakır. */}
-        <p
-          className="-mb-[0.25em] flex pt-[0.15em] pr-[0.1em] pb-[0.25em] font-sans text-[clamp(1.75rem,8vw,6.5rem)] leading-none font-semibold tracking-[-0.05em]"
-          style={{ clipPath: "inset(0)" }}
-        >
-          {letters.map((letter, i) => (
-            <span
-              key={i}
-              className="curtain-letter inline-block whitespace-pre"
-              style={{ animationDelay: `${Math.min(i * 12, 112)}ms` }}
-            >
-              {letter}
-            </span>
-          ))}
+      <div className="overflow-hidden">
+        <p className="page-curtain-text font-sans text-[clamp(2.5rem,8vw,6rem)] leading-[0.95] font-semibold tracking-[-0.05em]">
+          {curtain.label}
         </p>
       </div>
     </div>
