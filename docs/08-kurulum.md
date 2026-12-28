@@ -43,7 +43,7 @@ Kişisel Gmail hesabında 2 Adımlı Doğrulama açık olmalıdır. Hesap türü
 ayarlarına göre uygulama şifresi seçeneği bulunmayabilir.
 
 1. <https://myaccount.google.com/apppasswords> sayfasını aç; gerekirse kimliğini doğrula.
-2. Uygulama adına `UniTakip` yazıp **Oluştur** düğmesine kendin bas.
+2. Uygulama adına `Kadran` yazıp **Oluştur** düğmesine kendin bas.
 3. Şifreyi sohbete, kaynak koda veya `.env` dosyasına yapıştırma. Terminalde çalıştır:
    ```bash
    .venv/bin/unitakip smtp-auth
@@ -61,7 +61,7 @@ ayarlarına göre uygulama şifresi seçeneği bulunmayabilir.
 5. Gönderimi denemek istediğinde `.venv/bin/unitakip test-email` çalıştır.
 
 Uygulama şifresi OAuth'taki `gmail.send` kapsamından daha geniş erişim verir; Google bu nedenle
-desteklenen uygulamalarda OAuth kullanımını önerir. UniTakip SMTP'yi yalnızca e-posta göndermek için kullanır.
+desteklenen uygulamalarda OAuth kullanımını önerir. Kadran SMTP'yi yalnızca e-posta göndermek için kullanır.
 İstediğin zaman Google hesabından bu uygulama şifresini iptal edebilirsin. Hesap şifreni
 değiştirdiğinde Google uygulama şifrelerini de iptal eder; yeniden `smtp-auth` gerekir.
 Bu yöntemde isteğe bağlı Drive yüklemesi kullanılmaz; büyük dosyalar yerelde arşivlenir.
@@ -75,7 +75,7 @@ Bu seçenek için `notify.provider: gmail_api` kullanılır.
 
 1. <https://console.cloud.google.com/> → yeni proje (ör. `unitakip`).
 2. **APIs & Services → Library → Gmail API → Enable.** Drive eki istiyorsan Google Drive API'yi de etkinleştir.
-3. **OAuth consent screen:** User type **External**, uygulama adı `UniTakip`, kendi e-postan.
+3. **OAuth consent screen:** User type **External**, uygulama adı `Kadran`, kendi e-postan.
    Kapsam ekleme adımını atlayabilirsin (kod istiyor). **Test users** bölümüne kendi Gmail adresini ekle.
 4. **Credentials → Create credentials → OAuth client ID → Desktop app** → JSON'u indir.
 5. **Önemli:** OAuth consent screen → **Publish app** ile durumu "In production" yap. Aksi halde token 7 günde düşer.
@@ -84,7 +84,7 @@ Bu seçenek için `notify.provider: gmail_api` kullanılır.
    .venv/bin/unitakip gmail-auth --client-secret ~/Downloads/client_secret_XXXX.json   # Drive için: --drive
    .venv/bin/unitakip test-email
    ```
-   Tarayıcıda "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa **Gelişmiş → UniTakip'e git** de.
+   Tarayıcıda "Google bu uygulamayı doğrulamadı" uyarısı çıkarsa **Gelişmiş → Kadran'a git** de.
    Uygulamanın sahibi sensin. Onaydan sonra indirdiğin JSON dosyasını silebilirsin.
 
 ## 4. Oturumlu keşif (Faz 1'in tamamlanması)

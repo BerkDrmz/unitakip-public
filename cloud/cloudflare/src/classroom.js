@@ -1,4 +1,4 @@
-import { MonitorError, announcementFileExtension, browserResourceURL, contentLinks, isPdfAttachment, makeItem, publicSiteURL, text } from './core.js';
+import { MonitorError, announcementFileExtension, browserResourceURL, contentLinks, isPdfAttachment, makeItem, publicSiteURL, recordScope, text } from './core.js';
 import { hash } from './hash.js';
 
 export const CLASSROOM_HOME = 'https://classroom.google.com/';
@@ -192,8 +192,10 @@ export async function classroomSnapshot(platform, options) {
   const { oauth, connection } = platform;
   const refresh = async () => {
     const credentials = await token(oauth, { grant_type: 'refresh_token', refresh_token: connection.refreshToken }, options);
-    if (!credentials.access_token) throw new MonitorError('auth', 'Google bağlantısını yeniden kur.');
-    if (typeof credentials.refresh_token === 'string' && credentials.refresh_token) connection.refreshToken = credentials.refresh_token;
+    if (typeof credentials.access_token !== 'string' || !credentials.access_token.trim()) {
+      throw new MonitorError('network', 'Google yenileme yanıtı eksik.');
+    }
+    if (typeof credentials.refresh_token === 'string' && credentials.refresh_token.trim()) connection.refreshToken = credentials.refresh_token;
     return credentials.access_token;
   };
   let access = await refresh(), retried = false;
@@ -203,29 +205,36 @@ export async function classroomSnapshot(platform, options) {
     catch (error) {
       if (error.code !== 'auth' || retried) throw error;
       retried = true;
+      // A transient refresh failure must not send the rejected token to the next section.
+      access = null;
       access = await refresh();
       return request();
     }
   };
   const courses = await pages('courses', 'courses', { studentId: 'me', courseStates: 'ACTIVE',
     fields: 'nextPageToken,courses(id,name,alternateLink)' }, read);
-  const items = [], complete = ['classroom/courses'], errors = [];
-  for (const course of courses) {
-    if (!course.id || !course.name) continue;
+  const items = [], complete = [], errors = [];
+  const validCourses = courses.filter(course => course?.id && course.name);
+  if (validCourses.length === courses.length) complete.push('classroom/courses');
+  else errors.push({ scope: 'classroom/courses', code: 'partial' });
+  for (const course of validCourses) {
     const route = `courses/${encodeURIComponent(course.id)}`;
     for (const [resource, kind, stateParam, fields] of [
       ['courseWork', 'assignment', 'courseWorkStates', `id,title,description,alternateLink,dueDate,dueTime,${MATERIAL_FIELDS}`],
       ['announcements', 'announcement', 'announcementStates', `id,text,alternateLink,creationTime,${MATERIAL_FIELDS}`],
     ]) {
       const scope = `classroom/${course.id}/${resource}`;
+      if (!access) {
+        errors.push({ scope, code: 'network', deferred: true });
+        continue;
+      }
       try {
         const entries = await pages(`${route}/${resource}`, resource, { [stateParam]: 'PUBLISHED', fields: `nextPageToken,${resource}(${fields})` }, read);
-        for (const entry of entries) {
-          if (entry.id) items.push(classroomItem(course, kind, scope, entry));
-        }
-        complete.push(scope);
+        const validEntries = entries.filter(entry => entry?.id);
+        recordScope({ items, complete, errors }, scope, validEntries.map(entry => classroomItem(course, kind, scope, entry)),
+          validEntries.length !== entries.length);
       } catch (error) {
-        if (['auth', 'deadline', 'quota'].includes(error.code)) throw error;
+        if (['auth', 'deadline', 'quota'].includes(error.code) || (!access && error.code !== 'network')) throw error;
         errors.push({ scope, code: error.code || 'site' });
       }
     }

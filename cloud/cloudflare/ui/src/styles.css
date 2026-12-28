@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
-  UniTakip · "takip konsolu" (yuvarlak köşeli)
+  Kadran · "takip konsolu" (yuvarlak köşeli)
   Nötr gri zemin üzerinde noktalı ızgara, Inter başlıklar ve JetBrains Mono etiketler, tek vurgu rengi ve aciliyete göre
   üç durum tonu. Köşeler yumuşak: kartlar 20 px, satırlar 16 px, düğmeler 12 px, çip ve etiketler tam yuvarlak.
   Tüm renkler WCAG AA (küçük metin ≥ 4.5:1) hedefiyle seçildi; açık ve koyu tema.
@@ -49,7 +49,7 @@
   --ink-3: #65656e;
   --rule: #e7e7ea;
   --rule-strong: #d4d4d8;
-  --accent: #2b50e0;
+  --accent: #205cd7;
   --on-accent: #ffffff;
   --accent-soft: #e6ebfd;
   --hot: #c2341b;
@@ -59,7 +59,7 @@
   --cool: #217049;
   --cool-soft: #e3f3e9;
   --sanal: #0f7f73;
-  --ogreniyorum: #6d45c4;
+  --ogreniyorum: #b3541f;
   --ubys: #2457d6;
   --shadow-tint: rgb(10 10 11 / 0.08);
   --dot: rgb(10 10 11 / 0.07);
@@ -76,9 +76,9 @@
   --ink-3: #8e8e97;
   --rule: #232327;
   --rule-strong: #303036;
-  --accent: #8ea4ff;
+  --accent: #86baff;
   --on-accent: #09090b;
-  --accent-soft: #1b2142;
+  --accent-soft: #142843;
   --hot: #ff8a6b;
   --hot-soft: #34160f;
   --warm: #eab35a;
@@ -86,7 +86,7 @@
   --cool: #6fcf9f;
   --cool-soft: #102619;
   --sanal: #38c2b1;
-  --ogreniyorum: #a98bff;
+  --ogreniyorum: #ffae7a;
   --ubys: #77a0ff;
   --shadow-tint: rgb(0 0 0 / 0.6);
   --dot: rgb(255 255 255 / 0.06);
@@ -102,9 +102,9 @@
   --ink-3: #8e8e97;
   --rule: #232327;
   --rule-strong: #303036;
-    --accent: #8ea4ff;
+    --accent: #86baff;
     --on-accent: #09090b;
-    --accent-soft: #1b2142;
+    --accent-soft: #142843;
     --hot: #ff8a6b;
     --hot-soft: #34160f;
     --warm: #eab35a;
@@ -112,7 +112,7 @@
     --cool: #6fcf9f;
     --cool-soft: #102619;
     --sanal: #38c2b1;
-    --ogreniyorum: #a98bff;
+    --ogreniyorum: #ffae7a;
     --ubys: #77a0ff;
     --shadow-tint: rgb(0 0 0 / 0.6);
     --dot: rgb(255 255 255 / 0.06);
@@ -137,6 +137,16 @@
   html {
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
+    scroll-padding-block: 5rem 6rem;
+  }
+  @media (min-width: 64rem) {
+    html { scroll-padding-block: 1.5rem; }
+  }
+  button, a, input, select, summary {
+    touch-action: manipulation;
+  }
+  dialog, dialog .overflow-y-auto {
+    overscroll-behavior: contain;
   }
   body {
     @apply bg-paper font-sans text-ink antialiased;
@@ -197,7 +207,7 @@
   }
   /* Yuvarlak mono etiket: "/ teslimler" gibi konsol etiketleri */
   .tag {
-    @apply inline-flex h-6 items-center gap-1 rounded-full border border-rule-strong px-2.5 font-mono text-[0.6875rem] leading-none tracking-[0.06em] text-ink-2 uppercase;
+    @apply inline-flex h-6 items-center gap-1 rounded-full border border-rule-strong px-2.5 whitespace-nowrap font-mono text-[0.6875rem] leading-none tracking-[0.06em] text-ink-2 uppercase;
   }
   /* Ters renkli yuvarlak mono çip: bölüm ve sayfa numaraları */
   .chip-ink {
@@ -241,7 +251,7 @@
   /* Metin bağlantısı: alt çizgi soldan büyür */
   .link-line {
     background: linear-gradient(currentColor, currentColor) 0 100% / 0% 1px no-repeat;
-    transition: background-size 0.45s var(--ease-out);
+    transition: background-size 0.28s var(--ease-out);
   }
   .link-line:hover {
     background-size: 100% 1px;
@@ -302,37 +312,95 @@
   }
 }
 
-/* Sayfa geçiş perdesi (components/motion.jsx PageCurtain). Ekranı kaplama anı (%40) App'teki PAGE_COVER_MS ile eşleşir. */
-@keyframes page-curtain {
+@keyframes curtain-slat {
   0% {
-    clip-path: inset(100% 0 0 0 round 2rem 2rem 0 0);
+    clip-path: inset(100% 0 0 0 round 1.5rem 1.5rem 0 0);
   }
-  40%,
+  30%,
   52% {
     clip-path: inset(0 0 0 0 round 0);
   }
   100% {
-    clip-path: inset(0 0 100% 0 round 0 0 2rem 2rem);
+    clip-path: inset(0 0 100% 0 round 0 0 1.5rem 1.5rem);
   }
 }
-@keyframes page-curtain-text {
+@keyframes curtain-letter {
   0% {
-    transform: translateY(105%);
+    transform: translateY(150%);
   }
-  42%,
-  56% {
+  34%,
+  100% {
     transform: translateY(0);
   }
-  95%,
+}
+@keyframes curtain-line {
+  0% {
+    transform: scaleX(0);
+  }
+  60%,
   100% {
-    transform: translateY(-105%);
+    transform: scaleX(1);
   }
 }
-.page-curtain {
-  animation: page-curtain 0.82s cubic-bezier(0.65, 0, 0.35, 1) both;
+.curtain-slat {
+  animation: curtain-slat var(--curtain-duration) cubic-bezier(0.65, 0, 0.35, 1) both;
 }
-.page-curtain-text {
-  animation: page-curtain-text 0.82s cubic-bezier(0.23, 1, 0.32, 1) both;
+.curtain-letter {
+  animation: curtain-letter var(--curtain-duration) cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.curtain-line {
+  animation: curtain-line var(--curtain-duration) cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+
+/*
+  İmleci izleyen kart ışığı (motion.jsx useSpotlight): iç yüzeyde çok hafif vurgu rengi, kenarda ince parlak çizgi.
+  Yalnızca fareli cihazlarda; dokunmatikte kart düz kalır.
+*/
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .deadline-card {
+    transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out), border-color 150ms;
+  }
+  .deadline-card:hover {
+    transform: perspective(900px) translateY(-2px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+    box-shadow: 0 14px 30px -14px var(--shadow-tint);
+  }
+  .spotlight {
+    position: relative;
+    isolation: isolate;
+  }
+  .spotlight::before,
+  .spotlight::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity 0.5s var(--ease-out);
+  }
+  .spotlight::before {
+    inset: 0;
+    z-index: -1;
+    background: radial-gradient(28rem circle at var(--mx, 50%) var(--my, 0%), color-mix(in oklab, var(--accent) 9%, transparent), transparent 60%);
+  }
+  .spotlight::after {
+    inset: -1px;
+    padding: 1px;
+    background: radial-gradient(16rem circle at var(--mx, 50%) var(--my, 0%), color-mix(in oklab, var(--accent) 75%, transparent), transparent 65%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  .spotlight:hover::before,
+  .spotlight:hover::after {
+    opacity: 1;
+  }
+}
+
+/* Dev, yalnızca kontur çizgili sayfa numarası (PageHeader); süs, ekran okuyucudan gizli. */
+.outline-numeral {
+  color: transparent;
+  -webkit-text-stroke: 1px var(--rule-strong);
+  font-variant-numeric: tabular-nums;
 }
 
 @keyframes pulse-ring {
@@ -344,7 +412,7 @@
   }
 }
 .live-dot {
-  animation: pulse-ring 1.8s var(--ease-soft) infinite;
+  animation: pulse-ring 1.8s var(--ease-soft) 2;
 }
 @keyframes spin-slow {
   to {
@@ -353,6 +421,82 @@
 }
 .spin {
   animation: spin-slow 0.9s linear infinite;
+}
+
+/*
+  Menü etiketinde harf yuvarlanması (shell.jsx RollText): kopya, text-shadow ile 1.5em aşağıda çizilir; üzerine gelince
+  harfler 12 ms arayla bir satır yukarı kayar. Satır kutusu 1.5em: Türkçe işaretler (Ü, ğ kuyruğu) kesilmez.
+*/
+.roll {
+  display: inline-flex;
+  overflow: hidden;
+  height: 1.5em;
+  line-height: 1.5em;
+  vertical-align: middle;
+  padding-inline: 0.06em;
+  margin-inline: -0.06em;
+}
+.roll-ch {
+  display: inline-block;
+  white-space: pre;
+  text-shadow: 0 1.5em 0 currentColor;
+  transition: transform 0.3s var(--ease-out);
+  transition-delay: calc(var(--i) * 12ms);
+}
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .roll-ch {
+    transform: translateY(-1.5em);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .roll-ch {
+    transform: none !important;
+  }
+}
+
+/* Komut paleti: üstten %12 aşağıda, ortada; mobilde kenarlardan 12 px boşluklu */
+dialog.palette {
+  margin: 12dvh auto auto;
+  width: calc(100% - 1.5rem);
+  max-width: 36rem;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+}
+dialog.palette::backdrop {
+  background: rgb(9 9 11 / 0.35);
+  backdrop-filter: blur(3px);
+}
+
+/*
+  Alt bilgideki noktalı dev "Kadran": imlecin yakınındaki noktalar vurgu rengine döner (aynı yazının vurgu renkli
+  kopyası, imleç çevresinde dairesel maskeyle görünür). Yalnızca fareli cihazlarda.
+*/
+.dot-glow {
+  position: relative;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dot-glow::after {
+    content: attr(data-text);
+    position: absolute;
+    inset: 0;
+    color: var(--accent);
+    background-image: radial-gradient(currentColor 46%, transparent 50%);
+    background-size: 0.09em 0.09em;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-mask-image: radial-gradient(14rem circle at var(--mx, -50%) var(--my, -50%), #000 0%, transparent 70%);
+    mask-image: radial-gradient(14rem circle at var(--mx, -50%) var(--my, -50%), #000 0%, transparent 70%);
+    opacity: 0;
+    transition: opacity 0.5s var(--ease-out);
+    pointer-events: none;
+  }
+  .dot-glow:hover::after {
+    opacity: 1;
+  }
 }
 
 @layer utilities {

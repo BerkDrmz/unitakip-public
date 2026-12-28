@@ -18,7 +18,7 @@ export function message(config, mail, attachments = []) {
       `Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(new TextEncoder().encode(mail.html))}\r\n--${inner}--`
     : plain;
   const files = attachments.map((file) => `Content-Type: application/octet-stream\r\nContent-Disposition: attachment; filename="${encoded(file.name.replace(/[\r\n]/g, '_'))}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(file.bytes)}`);
-  return [`From: UniTakip <${from}>`, `To: <${to}>`, `Subject: ${encoded(mail.subject)}`,
+  return [`From: Kadran <${from}>`, `To: <${to}>`, `Subject: ${encoded(mail.subject)}`,
     `Date: ${new Date().toUTCString()}`, `Message-ID: <${hash(mail.id || crypto.randomUUID())}@unitakip.local>`, 'MIME-Version: 1.0',
     `Content-Type: multipart/mixed; boundary="${boundary}"`, '',
     ...[textPart, ...files].map((part) => `--${boundary}\r\n${part}\r\n`), `--${boundary}--`, ''].join('\r\n');

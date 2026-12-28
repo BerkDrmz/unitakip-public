@@ -133,8 +133,8 @@ def render_digest(views: list[ChangeView], platform_name: str, prefix: str, tz: 
             html_parts.append(f'<div style="margin-top:10px"><a href="{html.escape(url)}" style="color:#175cd3">Platformda aç →</a></div>')
         html_parts.append("</div>")
 
-    html_parts.append('<p style="font-size:12px;color:#98a2b3">UniTakip · otomatik bildirim. AI değerlendirmesi yalnızca içerikteki bilgilere dayanır; kesin bilgi için platformu kontrol et.</p></div>')
-    text_parts.append("UniTakip · otomatik bildirim. AI değerlendirmesi yalnızca içerikteki bilgilere dayanır.")
+    html_parts.append('<p style="font-size:12px;color:#98a2b3">Kadran · otomatik bildirim. AI değerlendirmesi yalnızca içerikteki bilgilere dayanır; kesin bilgi için platformu kontrol et.</p></div>')
+    text_parts.append("Kadran · otomatik bildirim. AI değerlendirmesi yalnızca içerikteki bilgilere dayanır.")
     return Email(subject=subject, text="\n".join(text_parts), html="".join(html_parts), attachments=attachments)
 
 

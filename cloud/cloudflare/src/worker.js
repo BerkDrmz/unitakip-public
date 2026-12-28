@@ -1,3 +1,4 @@
+import { updateInfo, UpdateError } from './update.js';
 import { examProgramStatus } from './exam-calendar.js';
 import { CALENDAR_PATH, buildCalendar, issueCalendarToken, matchesCalendarToken, verifyCalendarToken } from './calendar.js';
 import { LIVENESS_KEY, liveness, livenessRecord } from './liveness.js';
@@ -15,6 +16,21 @@ import { PanelAuth, AuthError, sameOrigin, readPanelSession, renewable, issueSes
 import { dashboard, panelAction, siteAction, addActivity, calendarView } from './panel.js';
 
 const json = (data, code = 200) => Response.json(data, { status: code, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+function fileError(request, code, status) {
+  if (!/\btext\/html\b/i.test(request.headers.get('Accept') || '')) return json({ error: code }, status);
+  const message = {
+    unauthorized: 'Kadran oturumun sona erdi. Panele dönüp tekrar giriş yapabilirsin.',
+    auth: 'Kaynak site yeniden giriş istiyor. Panele dönüp site bağlantısını kontrol edebilirsin.',
+    not_found: 'Dosya kaynak sitede bulunamadı. Panele dönüp güncel bağlantıyı kontrol edebilirsin.',
+    network: 'Kaynak site şu anda yanıt vermiyor. Biraz sonra tekrar deneyebilirsin.',
+  }[code] || 'Kaynak site dosyayı indirmeye hazır bir biçimde göndermedi. Dosyalar sayfasından kaynak bağlantısını açabilirsin.';
+  return new Response(`<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kadran · Dosya</title><main><h1>Dosya indirilemedi</h1><p>${message}</p><a href="/#/dosyalar">Kadran’daki Dosyalar sayfasına dön</a></main></html>`, {
+    status, headers: {
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    },
+  });
+}
 function authorized(request, env) {
   const expected = `Bearer ${env.ADMIN_TOKEN || ''}`, actual = request.headers.get('Authorization') || '';
   if (!env.ADMIN_TOKEN || env.ADMIN_TOKEN.length < 32 || expected.length !== actual.length) return false;
@@ -86,9 +102,9 @@ export default {
     if (path.startsWith('/api/')) {
       const requestedAt = Date.now();
       const session = admin ? null : await readPanelSession(request, env.STATE_KEY, requestedAt);
-      if (!admin && !session) return json({ error: 'unauthorized' }, 401);
+      if (!admin && !session) return path === '/api/file' ? fileError(request, 'unauthorized', 401) : json({ error: 'unauthorized' }, 401);
       if (request.method !== 'GET' && !admin && !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
-      const routes = { '/api/calendar': '/panel/calendar', '/api/exam-selection': '/panel/exam-selection', '/api/dashboard': '/panel/dashboard', '/api/check': '/panel/check', '/api/pause': '/panel/pause', '/api/resume': '/panel/resume', '/api/settings': '/panel/settings', '/api/test-email': '/test-email',
+      const routes = { '/api/update': '/panel/update', '/api/assignment-status': '/panel/assignment-status', '/api/calendar': '/panel/calendar', '/api/exam-selection': '/panel/exam-selection', '/api/dashboard': '/panel/dashboard', '/api/check': '/panel/check', '/api/pause': '/panel/pause', '/api/resume': '/panel/resume', '/api/settings': '/panel/settings', '/api/test-email': '/test-email',
         '/api/sites/classroom-script': '/panel/sites/classroom-script', '/api/sites/google': '/panel/sites/google', '/api/sites/google/status': '/panel/sites/google/status', '/api/sites/save': '/panel/sites/save', '/api/sites/pause': '/panel/sites/pause', '/api/sites/resume': '/panel/sites/resume', '/api/sites/remove': '/panel/sites/remove', '/api/sites/test': '/panel/sites/test', '/api/sites/login': '/panel/sites/login', '/api/file': '/panel/file' };
       if (!routes[path]) return json({ error: 'not_found' }, 404);
       url.pathname = routes[path];
@@ -449,6 +465,22 @@ export class Monitor {
         if (!session || this.panelAuth().isSessionRevoked(session.id)) return json({ error: 'unauthorized' }, 401);
       } catch { return json({ error: 'storage' }, 503); }
     }
+    if (path === '/panel/update') {
+      const read = request.method === 'GET';
+      if (!read && request.method !== 'POST') return json({ error: 'method' }, 405);
+      if (!read && !sameOrigin(request)) return json({ error: 'forbidden' }, 403);
+      // Independent of monitoring. Never queue or automatically replay a dispatch.
+      if (this.updating) return json({ error: 'busy' }, 409);
+      this.updating = true;
+      try {
+        const input = read ? { action: 'info' } : await readJSON(request);
+        if (!read && !['check', 'install', 'status'].includes(input?.action)) return json({ error: 'bad_request' }, 400);
+        return json(await updateInfo(this.env, this.ctx.storage, input));
+      } catch (error) {
+        if (error instanceof AuthError || error instanceof UpdateError) return json({ error: error.code }, error.status);
+        return json({ error: 'internal' }, 503);
+      } finally { this.updating = false; }
+    }
     if (path === '/panel/calendar') {
       // Takvim bağlantısını aç, yenile (eskisi hemen geçersiz olur) veya kapat.
       if (request.method !== 'POST') return json({ error: 'method' }, 405);
@@ -477,13 +509,13 @@ export class Monitor {
       } catch { return json({ error: 'storage' }, 503); }
     }
     if (path === '/panel/file') {
-      // Takip edilen bir dosyayı panel oturumuyla indirir. İçerik her zaman ek olarak verilir; panel alan adında çalıştırılamaz.
+      // Takip edilen dosyalar panel oturumuyla ve ek olarak indirilir.
       if (request.method !== 'GET') return json({ error: 'method' }, 405);
       try {
         const config = this.configuration(), store = new Store(this.ctx.storage, this.env.STATE_KEY);
         const file = await fileDownload(config, await store.load(), new URL(request.url).searchParams.get('id'), undefined, store);
         const safeType = /^(?:application\/(?:pdf|zip|msword|octet-stream|vnd\.[\w.+-]+)|text\/plain|image\/(?:png|jpeg|gif))\b/i.test(file.type) ? file.type : 'application/octet-stream';
-        const name = file.name.replace(/[\r\n"\\/]/g, '_').slice(0, 180) || 'dosya';
+        const name = file.name.replace(/[\x00-\x1f"\\/\x7f]/g, '_').slice(0, 180).toWellFormed() || 'dosya';
         return new Response(file.body, { headers: {
           'Content-Type': safeType, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy': "default-src 'none'; sandbox",
@@ -491,7 +523,7 @@ export class Monitor {
           ...(file.length ? { 'Content-Length': file.length } : {}) } });
       } catch (error) {
         const code = ['not_found', 'auth', 'network', 'site', 'config', 'unsafe'].includes(error.code) ? error.code : 'internal';
-        return json({ error: code }, code === 'not_found' ? 404 : code === 'network' ? 503 : 502);
+        return fileError(request, code, code === 'not_found' ? 404 : code === 'network' ? 503 : 502);
       }
     }
     if (path.startsWith('/panel/sites/')) {
@@ -550,7 +582,7 @@ export class Monitor {
       if (path === '/smtp-check') { await smtp(connect, config); return json({ smtp: 'ok', sent: false }); }
       if (path === '/test-email') {
         const platform = new URL(request.url).searchParams.get('platform');
-        let mail = { subject: '[UniTakip] Bulut bağlantı testi', body: 'Bu e-posta Cloudflare üzerinden gönderildi. Zamanlanmış takip durumu ayrı olarak doğrulanmalıdır.' };
+        let mail = { subject: '[Kadran] Bulut bağlantı testi', body: 'Bu e-posta Cloudflare üzerinden gönderildi. Zamanlanmış takip durumu ayrı olarak doğrulanmalıdır.' };
         if (platform !== null) {
           const registry = await store.load(); ensureSites(registry, config);
           mail = assignmentTest({ platforms: Object.fromEntries(registry.sites.map((site) => [site.id, { display_name: site.name }])) }, platform);

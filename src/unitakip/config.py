@@ -105,7 +105,7 @@ class PlatformConfig(BaseModel):
 class NotifyConfig(BaseModel):
     provider: Literal["gmail_api", "gmail_smtp", "console"] = "console"
     to: str = ""
-    subject_prefix: str = "[UniTakip]"
+    subject_prefix: str = "[Kadran]"
     attach_max_total_mb: float = 15.0
     drive_upload: bool = False
     drive_folder_name: str = "UniTakip"

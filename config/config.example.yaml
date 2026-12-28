@@ -1,4 +1,4 @@
-# UniTakip yapılandırması. `unitakip init` bu dosyayı config/config.yaml olarak kopyalar.
+# Kadran yapılandırması. `unitakip init` bu dosyayı config/config.yaml olarak kopyalar.
 # Gizli bilgiler (anahtar, token, parola) BURAYA YAZILMAZ: .env ve data/secrets/ kullanılır.
 #
 # Siteler: kendi üniversitenin sitelerini `platforms:` altına ekle (aşağıdaki genel örneklere bak)
@@ -127,7 +127,7 @@ platforms:
 notify:
   provider: gmail_api       # gmail_api | gmail_smtp (uygulama şifresi) | console (yalnızca .eml)
   to: ""                    # boşsa UNITAKIP_NOTIFY_TO kullanılır
-  subject_prefix: "[UniTakip]"
+  subject_prefix: "[Kadran]"
   attach_max_total_mb: 15   # base64 ile ~20,5 MB: Gmail'in 25 MB sınırına güvenli pay
   drive_upload: false       # true: büyük dosyalar Drive'a (drive.file kapsamı) yüklenir
   drive_folder_name: UniTakip

@@ -97,7 +97,9 @@ export function FilesPage({ data, now }) {
   const materials = data.materials || [];
   const [query, setQuery] = useState("");
   const [type, setType] = useState("all");
-  const [platform, setPlatform] = useState("all");
+  const [source, setPlatform] = useState("all");
+  const sources = platformOptions(materials);
+  const platform = sources.some(([id]) => id === source) ? source : "all";
   const counts = useMemo(
     () => ({
       all: materials.length,
@@ -127,7 +129,7 @@ export function FilesPage({ data, now }) {
   return (
     <>
       <PageHeader eyebrow="Ders materyalleri" title="Dosyalar">
-        Takip edilen sitelerdeki sunumlar ve dokümanlar, derslere göre. İndirme simgeli dosyalar doğrudan buradan iner; diğerleri kaynak platformda açılır ve orada giriş yapman gerekebilir.
+        İndirme simgesi olan dosyaları buradan indirebilirsin. Diğer dosyalar kaynak sitede açılır.
       </PageHeader>
       <Toolbar>
         <div className="flex flex-col gap-3 md:flex-row md:items-center">
@@ -147,7 +149,7 @@ export function FilesPage({ data, now }) {
             ]}
           />
         </div>
-        <FilterChips label="Site" value={platform} onChange={setPlatform} options={platformOptions()} />
+        <FilterChips label="Site" value={platform} onChange={setPlatform} options={sources} />
       </Toolbar>
       {total ? (
         <div className="space-y-10">

@@ -1,4 +1,4 @@
-r"""UniTakip • Windows'ta yalnızca kendi panelindeki Bartın ÜBYS bağlantısını yeniler.
+r"""Kadran • Windows'ta yalnızca kendi panelindeki Bartın ÜBYS bağlantısını yeniler.
 
 PowerShell: py -3 -I .\unitakip-ubys.py
 İki bağımsız geçici tarayıcı açar. Kurulu tarayıcı profillerine erişmez.
@@ -29,7 +29,7 @@ def prepare(automatic=False):
     ).returncode:
         if not automatic and not consent("İlk kullanım için ayrı bir Python ortamı ve Playwright kurulsun mu?"):
             raise SystemExit("Kurulum iptal edildi.")
-        print("UniTakip için Python ortamı ve Playwright hazırlanıyor...")
+        print("Kadran için Python ortamı ve Playwright hazırlanıyor...")
         subprocess.run([sys.executable, "-I", "-m", "venv", str(folder)], check=True)
         subprocess.run([str(python), "-I", "-m", "pip", "--isolated", "install", "--only-binary=:all:", "playwright==1.64.1"], check=True)
     raise SystemExit(subprocess.run([str(python), "-I", str(Path(__file__).resolve()), *sys.argv[1:]]).returncode)
@@ -38,7 +38,7 @@ def prepare(automatic=False):
 def connect(browser):
     panel = browser.new_context(locale="tr-TR")
     page = panel.new_page()
-    print("UniTakip penceresinde Gmail kodunla giriş yap. Kodunu yalnızca panelde kullan.")
+    print("Kadran penceresinde Gmail kodunla giriş yap. Kodunu yalnızca panelde kullan.")
     try:
         with page.expect_response(lambda res: res.url == PANEL + "/api/dashboard" and res.ok,
                                   timeout=600000):
@@ -60,14 +60,14 @@ def connect(browser):
                                       data={"id": "ubys", "ubysBrowser": session},
                                       max_redirects=0, timeout=105000)
         if response.status in (401, 403):
-            raise SystemExit("UniTakip oturumu kapandı. Komutu yeniden çalıştırıp panele giriş yap.")
+            raise SystemExit("Kadran oturumu kapandı. Komutu yeniden çalıştırıp panele giriş yap.")
         if response.status == 409:
             raise SystemExit("Panel şu an tarama yapıyor. Tarama bitince yeniden dene.")
         if response.status == 429:
             raise SystemExit("Çok fazla deneme yapıldı. 15 dakika sonra yeniden dene.")
         if not response.ok or response.json().get("step") != "done":
             raise SystemExit("ÜBYS bağlantısı doğrulanamadı. Girişini ve panel adresini kontrol et.")
-        print("ÜBYS bağlantısı doğrulandı. UniTakip > Siteler bölümünden kontrol edebilirsin.")
+        print("ÜBYS bağlantısı doğrulandı. Kadran > Siteler bölümünden kontrol edebilirsin.")
     finally:
         # Bu yardımcıya özel geçici panel oturumunu kapat.
         try:
@@ -82,11 +82,11 @@ def main():
     if automatic:
         PANEL = sys.argv[2]
     if not re.fullmatch(r"https://[a-zA-Z0-9.-]+", PANEL):
-        raise SystemExit("Dosyayı kendi UniTakip panelindeki Windows seçeneğinden indir.")
+        raise SystemExit("Dosyayı kendi Kadran panelindeki Windows seçeneğinden indir.")
     if sys.version_info < (3, 12):
         raise SystemExit("Python 3.12 veya daha yeni bir sürüm gerekiyor.")
     prepare(automatic)
-    print("UniTakip paneli:", PANEL)
+    print("Kadran paneli:", PANEL)
     if not automatic and not consent("Bu adres kendi panelin mi?"):
         raise SystemExit("İptal edildi.")
     from playwright.sync_api import sync_playwright, Error

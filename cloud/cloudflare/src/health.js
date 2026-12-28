@@ -71,6 +71,9 @@ export const REMINDER_HOURS = [24, 3];
 const PERIOD_REMINDER_HOURS = [168, 24];
 const HOUR = 3600000;
 
+export const isAssignmentDone = (state, siteId, item) =>
+  item?.kind === 'assignment' && state.assignmentStatus?.[`${siteId}/${item.id}`.slice(0, 500)]?.done === true;
+
 /**
  * Son tarihine 24 ve 3 saat kalan ödev ve sınavlar için hatırlatma. Kalıcı posta kuyruğunu kullanır ve
  * her (kayıt, son tarih, aşama) için bir kez gönderilir; son tarih değişirse yeni tarih için yeniden hatırlatılır.
@@ -81,7 +84,8 @@ export function queueDeadlineReminders(state, sites, now) {
   const announced = new Set(Object.values(state.pending).filter((change) => change.type === 'new').map((change) => JSON.stringify([change.platform, change.item?.id])));
   const recent = new Set((state.activity || []).filter((entry) => entry.type === 'new' && now - (entry.sentAt || 0) < 12 * HOUR)
     .map((entry) => JSON.stringify([entry.platform, entry.course || '', entry.title || ''])));
-  const upcoming = deadlines(state, sites, now + 1, now + PERIOD_REMINDER_HOURS[0] * HOUR + 1);
+  const upcoming = deadlines(state, sites, now + 1, now + PERIOD_REMINDER_HOURS[0] * HOUR + 1)
+    .filter(({ siteId, item }) => !isAssignmentDone(state, siteId, item));
   // Sadece güncel aşama kalır. Örneğin gönderilemeyen 24 saat uyarısı, 3 saat uyarısına eklenmez.
   const pending = new Map();
   for (const change of Object.values(state.pending)) {
@@ -169,7 +173,7 @@ export function platformFailure(state, name, code, now, errors = []) {
       'Takip sisteminin oturumu açık; panelden yeniden bağlanman gerekmiyor.\n' +
       'Siteye kendi tarayıcından girip ekrandaki formu tamamla. Tamamlayınca takip en geç 20 dakika içinde kendiliğinden devam eder;\n' +
       'beklemek istemezsen panelde "Şimdi kontrol et"e bas. Eski kayıtlar korunuyor.'
-    : safeCode === 'classroom_sync' ? 'Apps Script projesinde UniTakip aktarım işlevini yeniden çalıştır ve yürütme geçmişini kontrol et.'
+    : safeCode === 'classroom_sync' ? 'Apps Script projesinde Kadran aktarım işlevini yeniden çalıştır ve yürütme geçmişini kontrol et.'
     : 'Bu bir oturum sorunu değil; yeniden giriş yapman gerekmiyor.\nEski kayıtlar korunuyor. Sistem her kontrolde yeniden deniyor.';
   queueNotice(state, incident.key, name, reasons[safeCode],
     `Tespit: ${date(incident.startedAt)} (İstanbul).\nSon başarılı tam kontrol: ${date(record.lastSuccess)}.\n${advice}` +
@@ -279,7 +283,7 @@ export function queueStatusReport(state, config, now) {
     }
     deadlines.add(key(title));
     return true;
-  });
+  }).filter(({ siteId, item }) => !isAssignmentDone(state, siteId, item));
   const troubled = sites.filter((site) => current[site.id].failing).length;
   const unconfirmed = sites.filter((site) => current[site.id].unconfirmed).length;
   const healthy = sites.every((site) => current[site.id].label === OK);
@@ -303,6 +307,6 @@ export function queueStatusReport(state, config, now) {
     '\n\nSİTELERİN DURUMU\n' +
     (healthy ? `${sites.length} sitenin hepsi hatasız okundu.`
       : `${troubled ? `${troubled} sitede sorun var.` : unconfirmed ? `${unconfirmed} sitede kontrol sorunu yeniden doğrulanıyor.` : 'Bazı sitelerin kontrolü güncel değil.'}\n\n${lines()}`) +
-    `\n\nBu özet her akşam ${DAILY_SUMMARY_HOUR}:00'den sonra bir kez gelir. UniTakip, yeni içerik ve bağlantı sorunları için ayrıca e-posta gönderir.`, now);
+    `\n\nBu özet her akşam ${DAILY_SUMMARY_HOUR}:00'den sonra bir kez gelir. Kadran, yeni içerik ve bağlantı sorunları için ayrıca e-posta gönderir.`, now);
   state.lastDailySummary = day;
 }

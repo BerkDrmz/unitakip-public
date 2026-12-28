@@ -47,11 +47,11 @@ function panelClient(origin, adminToken, fetcher) {
       if (result.error === 'classroom_already_paired') {
         throw new Error('Classroom zaten eşleştirilmiş. Bilerek değiştireceksen komutu -- --replace ile çalıştır.');
       }
-      if (result.error === 'not_found') throw new Error('Bu Worker sürümünde otomatik Classroom kurulumu bulunmuyor. UniTakip Worker’ını güncelle.');
+      if (result.error === 'not_found') throw new Error('Bu Worker sürümünde otomatik Classroom kurulumu bulunmuyor. Kadran Worker’ını güncelle.');
       if (result.error === 'config' && typeof result.message === 'string') throw new Error(result.message);
-      throw new Error(`UniTakip kurulum isteğini kabul etmedi (HTTP ${response.status}).`);
+      throw new Error(`Kadran kurulum isteğini kabul etmedi (HTTP ${response.status}).`);
     }
-    throw new Error('UniTakip şu anda tarama yapıyor. Biraz sonra aynı komutu yeniden çalıştır.');
+    throw new Error('Kadran şu anda tarama yapıyor. Biraz sonra aynı komutu yeniden çalıştır.');
   };
 }
 
@@ -110,9 +110,9 @@ export async function installClassroom({ folder = dataFolder, fetcher = fetch, c
 
   const panel = panelClient(origin, local.ADMIN_TOKEN, fetcher);
   const dashboard = await panel('dashboard');
-  if (!dashboard.liveEnabled || !dashboard.armed) throw new Error('Önce UniTakip’te takibi başlat.');
+  if (!dashboard.liveEnabled || !dashboard.armed) throw new Error('Önce Kadran’da takibi başlat.');
   const classroom = dashboard.sites.find((site) => site.hostname === classroomHost);
-  if (classroom?.paused) throw new Error('Önce UniTakip’te Classroom kartından takibi sürdür.');
+  if (classroom?.paused) throw new Error('Önce Kadran’da Classroom kartından takibi sürdür.');
   if (classroom?.classroomSyncAt && classroom.login === 'ok' && !classroom.error && !replace) {
     const url = origin + '/#/siteler';
     log(`Classroom aktarımı zaten çalışıyor.\n${url}`);
@@ -137,7 +137,7 @@ export async function installClassroom({ folder = dataFolder, fetcher = fetch, c
   }
   if (!await optionalJSON(project)) {
     try {
-      await clasp(directory, auth, ['create-script', '--type', 'standalone', '--title', 'UniTakip Classroom', '--rootDir', 'source']);
+      await clasp(directory, auth, ['create-script', '--type', 'standalone', '--title', 'Kadran Classroom', '--rootDir', 'source']);
     } catch {
       throw new Error(`Google projeyi oluşturamadı. Google Apps Script API ayarı kapalıysa ${settingsLink} adresinden bir kez açıp aynı komutu çalıştır.`);
     }
@@ -149,11 +149,11 @@ export async function installClassroom({ folder = dataFolder, fetcher = fetch, c
   const editor = `https://script.google.com/d/${scriptId}/edit`;
 
   const id = classroom?.id || (await panel('sites/save', { base_url: 'https://classroom.google.com/' })).site;
-  if (!validId(id)) throw new Error('UniTakip’teki Classroom kaydı doğrulanamadı.');
+  if (!validId(id)) throw new Error('Kadran’daki Classroom kaydı doğrulanamadı.');
   const expected = `${origin}/sync/classroom/${id}`;
   const connection = reusable ? existing : await panel('sites/classroom-script', { id, replace });
   if (connection.url !== expected || !/^[\w-]{43}\.[\w-]{43}$/.test(connection.token || '')) {
-    throw new Error('UniTakip’ten alınan aktarım bilgisi doğrulanamadı.');
+    throw new Error('Kadran’dan alınan aktarım bilgisi doğrulanamadı.');
   }
   await writeFile(pairing, JSON.stringify({ id, url: connection.url, token: connection.token }), { mode: 0o600 });
   const [code, setupPage, manifest] = await Promise.all(['Code.gs', 'Setup.gs', 'appsscript.json'].map((name) => readFile(new URL(name, template), 'utf8')));

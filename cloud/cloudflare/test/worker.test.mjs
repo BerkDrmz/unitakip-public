@@ -29,7 +29,9 @@ test('actual Worker runtime protects routes and retains SQLite state across rest
     const options = { modules: true, script, compatibilityDate: '2026-11-01', bindings: chunkedBindings,
       durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } }, durableObjectsPersist: directory };
     mf = new Miniflare(convertV4MiniflareOptions(options));
-    assert.equal((await mf.dispatchFetch('https://test/health')).status, 200);
+    const health = await mf.dispatchFetch('https://test/health');
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { ok: true, service: 'UniTakip' });
     const firstCheck = await mf.dispatchFetch('https://test/health/live');
     assert.equal(firstCheck.status, 503);
     assert.deepEqual(await firstCheck.json(), { ok: false, reason: 'no_check' });
@@ -42,6 +44,9 @@ test('actual Worker runtime protects routes and retains SQLite state across rest
     assert.equal(panel.status, 200);
     // Dosya indirme de panel oturumu ister; bilinmeyen dosya kimliği hiçbir adrese istek atmadan reddedilir.
     assert.equal((await mf.dispatchFetch('https://test/api/file?id=x')).status, 401);
+    const filePage = await mf.dispatchFetch('https://test/api/file?id=x', { headers: { Accept: 'text/html' } });
+    assert.equal(filePage.status, 401);
+    assert.match(await filePage.text(), /<title>Kadran · Dosya<\/title>.*Kadran oturumun sona erdi.*Kadran’daki Dosyalar sayfasına dön/);
     const missing = await mf.dispatchFetch('https://test/api/file?id=https%3A%2F%2Fevil.test%2Fx', { headers: { Cookie: `${SESSION_COOKIE}=${session}` } });
     assert.equal(missing.status, 404); assert.deepEqual(await missing.json(), { error: 'not_found' });
     // Yeni oturum yenilenmez; bir günden eski oturum panel açılışında sessizce uzatılır.
@@ -427,6 +432,15 @@ test('Classroom Apps Script pairing, import, replay and rotation are scoped to t
     assert.equal(view.pending, 0);
     assert.ok(view.sites[0].classroomSyncAt);
     assert.ok(!JSON.stringify(view).includes(token));
+    const assignment = view.tasks[0].id;
+    const mark = { id: assignment, done: true };
+    assert.equal((await post('/api/assignment-status', mark, { Origin: base })).status, 401);
+    assert.equal((await post('/api/assignment-status', mark, { ...owner, Origin: 'https://untrusted.test' })).status, 403);
+    assert.equal((await post('/api/assignment-status', { ...mark, id: site + '/missing' })).status, 400);
+    for (const done of [true, false, null]) {
+      assert.equal((await post('/api/assignment-status', { id: assignment, done })).status, 200);
+      assert.equal((await dashboard()).tasks[0].done, done ?? undefined);
+    }
     const startupAlarm = await alarm();
 
     const newWork = [{ id: '2', title: 'Yeni ödev' }];

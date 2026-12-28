@@ -1,6 +1,6 @@
 # Google Classroom bağlantısı
 
-UniTakip Classroom’daki etkin öğrenci derslerini, yayınlanmış ödevleri ve duyuruları izler. İlk aktarım mevcut kayıtları kaydeder. Sonraki değişikliklerin bildirimi UniTakip’teki Gmail ayarlarınla gönderilir. İlk kez kuruyorsan [otomatik kurulumdan](#otomatik-kurulum) başla.
+Kadran Classroom’daki etkin öğrenci derslerini, yayınlanmış ödevleri ve duyuruları izler. İlk aktarım mevcut kayıtları kaydeder. Sonraki değişikliklerin bildirimi Kadran’daki Gmail ayarlarınla gönderilir. İlk kez kuruyorsan [otomatik kurulumdan](#otomatik-kurulum) başla.
 
 <a id="otomatik-kurulum"></a>
 
@@ -13,14 +13,14 @@ UniTakip Classroom’daki etkin öğrenci derslerini, yayınlanmış ödevleri v
    npm --prefix cloud/cloudflare run classroom:setup
    ```
 
-3. Açılan Google ekranında derslerini gördüğün hesabı seç. İlk kurulumda **clasp – The Apps Script CLI** izni istenebilir. Bu izin, komutun hesabında özel Apps Script projesini oluşturmasını sağlar. Ardından **UniTakip Classroom** ekranında Classroom erişimine izin ver. Tarayıcı açılmazsa terminalde gösterilen Google bağlantısını aç.
-4. Google sayfasında **İlk Classroom aktarımı tamamlandı** mesajını gördüğünde paneline dön. **Siteler → Google Classroom** kartındaki **Son Apps Script aktarımı** zamanını ve **Teslimler** bölümündeki ödevlerini kontrol et. Sonraki aktarımlar yaklaşık 5 dakikada bir çalışır.
+3. Açılan Google ekranında derslerini gördüğün hesabı seç. İlk kurulumda **clasp – The Apps Script CLI** izni istenebilir. Bu izin, komutun hesabında özel Apps Script projesini oluşturmasını sağlar. Ardından **Kadran Classroom** ekranında (eski kurulumlarda **UniTakip Classroom**) Classroom erişimine izin ver. Tarayıcı açılmazsa terminalde gösterilen Google bağlantısını aç.
+4. Google sayfasında **İlk Classroom aktarımı tamamlandı** mesajını gördüğünde paneline dön. **Siteler → Google Classroom** kartındaki **Son Apps Script aktarımı** zamanını ve **Duyurular → Ödev** bölümündeki ödevlerini kontrol et. Sonraki aktarımlar yaklaşık 5 dakikada bir çalışır.
 
 ### Materyaller ve ödevler
 
 Apps Script, Google’ın [salt okunur ders materyali iznini](https://developers.google.com/workspace/classroom/reference/rest/v1/courses.courseWorkMaterials/list) kullanır. Aşağıdaki özellikler Apps Script bağlantısı içindir. Google Cloud OAuth ve ortak bağlantı pilotu ayrı kurulumlardır.
 
-- Başlıkta veya ek adında “ödev”, “quiz” veya “kısa sınav” gibi bir ifade varsa **Teslimler** ve **Dosyalar → Ödev** bölümlerine bak. Öğretmen teslim tarihi belirtmediyse paylaşım tarihi teslim tarihi olarak kullanılmaz.
+- Başlıkta veya ek adında “ödev”, “quiz” veya “kısa sınav” gibi bir ifade varsa **Duyurular → Ödev** ve **Dosyalar → Ödev** bölümlerine bak. Öğretmen teslim tarihi belirtmediyse paylaşım tarihi teslim tarihi olarak kullanılmaz.
 - Diğer materyaller **Dosyalar** bölümüne gelir. PDF, Word, sunum ve Google Dokümanlar bağlantıları Google hesabındaki izinlerle açılır. Desteklenen bir ek yoksa paylaşımın kendisi açılır.
 - İlk aktarım eski materyalleri sessizce kaydeder. Daha sonra yeni paylaşımlar için Gmail bildirimi gelir. Bir dersin bir bölümü geçici olarak okunamazsa önceki kayıtları korunur ve diğer bölümler aktarılır.
 
@@ -28,7 +28,7 @@ Apps Script, Google’ın [salt okunur ders materyali iznini](https://developers
 
 ### Mevcut Classroom bağlantısını güncelleme
 
-1. UniTakip’in güncel sürümünü indir. Kendi `data/` klasörünü, `.env` dosyanı ve Worker ayarlarını koru. [Cloudflare kurulumundaki](../README.md#cloudflare-kurulumu) dağıtım adımıyla önce mevcut Worker’ını güncelle.
+1. Kadran’ın güncel sürümünü indir. Kendi `data/` klasörünü, `.env` dosyanı ve Worker ayarlarını koru. [Cloudflare kurulumundaki](../README.md#cloudflare-kurulumu) dağıtım adımıyla önce mevcut Worker’ını güncelle.
 2. **Komutla kurduysan** aynı proje klasöründe `npm --prefix cloud/cloudflare run classroom:setup` komutunu yeniden çalıştır. Mevcut eşleştirmeyi korumak için `--replace` kullanma. Aynı Google hesabında ders materyallerini görüntüleme iznini onayla.
 3. **Elle kurduysan** mevcut Apps Script projesinde `Code.gs` dosyasının sana özel `const UNITAKIP = ...` satırını koru. Altındaki kodu [güncel şablonun](../cloud/cloudflare/ui/src/classroom-script/Code.gs) ilk satırdan sonraki kısmıyla değiştir. [Güncel izin dosyasını](../cloud/cloudflare/ui/src/classroom-script/appsscript.json) aynı projeye kaydet. **startUniTakip → Çalıştır** ile izinleri tamamla.
 4. **Siteler → Google Classroom** kartında aktarım saatinin yenilendiğini doğrula. Apps Script’te **Tetikleyiciler** altında tek bir `syncUniTakip` zamanlayıcısı ve **5 dakikada bir** ayarı görünmeli.
@@ -45,12 +45,12 @@ Yerel kurulum dosyaları `data/cloudflare/classroom-script/` altında, Git dış
 
 Bu yöntemde Google Apps Script, Classroom hizmeti için kendi varsayılan projesini kullanır. Okul yöneticisinin Apps Script veya Classroom API erişimini kısıtladığı hesaplarda bu yol engellenebilir. [Apps Script’in varsayılan projesi](https://developers.google.com/apps-script/guides/services/advanced#enable_advanced_services)
 
-1. UniTakip’te takibin açık olduğunu kontrol et. **Siteler → Site ekle** bölümüne `classroom.google.com` yaz. Mevcut bir Classroom kaydın varsa onu kullan.
+1. Kadran’da takibin açık olduğunu kontrol et. **Siteler → Site ekle** bölümüne `classroom.google.com` yaz. Mevcut bir Classroom kaydın varsa onu kullan.
 2. Classroom kartında **Apps Script ile bağlan → Tarayıcıdan elle kur** düğmesine bas. Bu ekran, sana özel kodu ve manifest dosyasını ayrı ayrı kopyalamanı sağlar.
-3. Classroom derslerini gördüğün Google hesabıyla bir Apps Script projesi aç. **Proje Ayarları** bölümünden `appsscript.json` dosyasını düzenleyicide göstermeyi seç. UniTakip’in hazırladığı metinleri `appsscript.json` ve `Code.gs` dosyalarına yapıştırıp kaydet. [Apps Script ana sayfası](https://script.google.com/home)
+3. Classroom derslerini gördüğün Google hesabıyla bir Apps Script projesi aç. **Proje Ayarları** bölümünden `appsscript.json` dosyasını düzenleyicide göstermeyi seç. Kadran’ın hazırladığı metinleri `appsscript.json` ve `Code.gs` dosyalarına yapıştırıp kaydet. [Apps Script ana sayfası](https://script.google.com/home)
 4. Düzenleyicide **startUniTakip** işlevini seçip **Çalıştır**’a bas. Google’da Classroom erişimine izin ver. İlk aktarım başarılı olunca **Son Apps Script aktarımı** zamanı ve okunan kayıtlar Classroom kartında görünür. Script sonraki aktarımları yaklaşık 5 dakikada bir yapar. [Apps Script zamanlayıcıları](https://developers.google.com/apps-script/guides/triggers/installable#time-driven_triggers)
 
-Aktarım anahtarı `Code.gs` dosyasında yer alır. Projeyi özel tut. İlk aktarım gelmezse Apps Script’te **Yürütmeler** bölümündeki hata mesajına bak. Yeni kod hazırlamak önceki anahtarı geçersiz kılar. Sadece aktarımı yeniden denemek için mevcut projedeki **syncUniTakip** işlevini çalıştır. UniTakip bir aktarımda en fazla 80 etkin ders, 2.000 kayıt ve 1 MB veri alır.
+Aktarım anahtarı `Code.gs` dosyasında yer alır. Projeyi özel tut. İlk aktarım gelmezse Apps Script’te **Yürütmeler** bölümündeki hata mesajına bak. Yeni kod hazırlamak önceki anahtarı geçersiz kılar. Sadece aktarımı yeniden denemek için mevcut projedeki **syncUniTakip** işlevini çalıştır. Kadran bir aktarımda en fazla 80 etkin ders, 2.000 kayıt ve 1 MB veri alır.
 
 ## Google Cloud OAuth ile bağlantı
 
@@ -84,7 +84,7 @@ Kendi Google Cloud projesini kullananlar için alternatif yöntem. Kurulumdan so
 
 **Google Cloud OAuth kullanıyorsan** Classroom kartından **Google ile bağlan**’a bas ve aynı hesabı seç. Farklı bir hesap seçersen panel yeni hesabın verileriyle yeniden başlar. Google test modundaki harici uygulamalarda OAuth yenileme anahtarı genellikle yedi gün geçerlidir. [Google OAuth yenileme anahtarı süreleri](https://developers.google.com/identity/protocols/oauth2#expiration)
 
-Classroom bağlantısını kaldırmak için UniTakip’teki site kartını silebilirsin. Google tarafındaki izni de kaldırmak istiyorsan Google hesabındaki bağlı uygulamalardan UniTakip’i kaldır. [Google Hesabı bağlantıları](https://myaccount.google.com/connections)
+Classroom bağlantısını kaldırmak için Kadran’daki site kartını silebilirsin. Google tarafındaki izni de kaldırmak istiyorsan Google hesabındaki bağlı uygulamalardan Kadran’ı kaldır. [Google Hesabı bağlantıları](https://myaccount.google.com/connections)
 
 ## Ortak Google bağlantısı
 

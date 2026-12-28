@@ -58,7 +58,7 @@ export function bucketOf(dueAt, now = Date.now()) {
 export const BUCKETS = [
   ["today", "Bugün"],
   ["tomorrow", "Yarın"],
-  ["week", "Bu hafta"],
+  ["week", "Önümüzdeki 7 gün"],
   ["later", "Daha sonra"],
   ["undated", "Tarihi belirtilmemiş"],
   ["past", "Tarihi geçenler"],

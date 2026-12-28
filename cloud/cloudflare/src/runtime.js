@@ -2,7 +2,7 @@ import { queueExamNotifications, refreshExamCalendar, retakeChoices } from './ex
 import { classroomSnapshot, isClassroomURL } from './classroom.js';
 import { brokerSnapshot } from './classroom-broker-client.js';
 import { PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
-import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, itemFingerprint, mergeSnapshot, queueNotice, flushQueue, digest, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL, cookieHeader, updateCookies, ubysFileControl, ubysFileDetails, isAnnouncementAttachment, isYandexAnnouncementFile, announcementFileExtension } from './core.js';
+import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, itemFingerprint, mergeSnapshot, queueNotice, flushQueue, digest, examPanelLink, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL, cookieHeader, updateCookies, ubysFileControl, ubysFileDetails, isAnnouncementAttachment, isYandexAnnouncementFile, announcementFileExtension } from './core.js';
 import { courseCreditLookup } from './academic.js';
 import { SiteClient } from './http.js';
 import { moodleSnapshot, moodleCall } from './moodle.js';
@@ -20,7 +20,7 @@ export function assignmentTest(config, platformName, now = Date.now()) {
   const mail = digest(name, [{ type: 'new', detectedAt: now, previous: null,
     item: { title: 'Ödeviniz var', kind: 'assignment', course: 'Deneme Dersi',
       body: 'Bu bir DENEME bildirimidir. Gerçek bir ödev duyurusu değildir. Bu sitenin bildirim gönderimi test ediliyor.', url: '' } }], date);
-  mail.subject = `[DENEME] [UniTakip] ${name} — Ödeviniz var`;
+  mail.subject = `[DENEME] [Kadran] ${name} — Ödeviniz var`;
   return mail;
 }
 
@@ -81,7 +81,7 @@ function clientFor(platform, old, deadline, options) {
         retried = true;
         if (ubys) {
           try { await checkWebSession(platform, client, true); }
-          catch (error) { client.cookies = trusted; throw error; }
+          catch (error) { client.cookies = trusted; client.ubysSessionConfirmed = false; throw error; }
           client.ubysSessionConfirmed = true;
           if (!retryPage) return;
           trusted = structuredClone(client.cookies);
@@ -303,17 +303,17 @@ export async function sendGroup(connect, config, state, store, name, group) {
   const gradeItems = Object.values(state.platforms[name]?.items || {})
     .filter(record => !record.missingSince).map(record => record.item);
   const mail = digest(siteName(state, name), group, date, courseCreditLookup(gradeItems), { panelURL: state.panelURL });
-  if (!mail.gradeNotice && !mail.classroomNotice) delete mail.html;
+  if (!mail.gradeNotice && !mail.classroomNotice && !mail.webNotice && !mail.panelNotice) delete mail.html;
   mail.id = group.map((change) => change.id).sort().join('/');
   const reminders = group.filter((change) => change.noticeKey?.startsWith('reminder/'));
-  if (reminders.length === group.length) mail.subject = reminders.length === 1 ? `[UniTakip] ${reminders[0].item.title}` : `[UniTakip] Yaklaşan sınav ve teslimler · ${reminders.length} hatırlatma`;
+  if (reminders.length === group.length) mail.subject = reminders.length === 1 ? `[Kadran] ${reminders[0].item.title}` : `[Kadran] Yaklaşan sınav ve teslimler · ${reminders.length} hatırlatma`;
   else if (group.every((change) => change.noticeKey?.startsWith('status/') || change.noticeKey?.startsWith('reminder/'))) {
-    mail.subject = `[UniTakip] ${group.find((change) => change.noticeKey.startsWith('status/')).item.title}${reminders.length ? ' · son teslim hatırlatması' : ''}`;
+    mail.subject = `[Kadran] ${group.find((change) => change.noticeKey.startsWith('status/')).item.title}${reminders.length ? ' · son teslim hatırlatması' : ''}`;
   } else {
     // Konu sorunun kendisini söyler: yalnızca gerçekten oturum düştüğünde "Yeniden giriş gerekiyor" yazar.
     const incident = group.find((change) => change.noticeKey?.startsWith('incident/'));
-    if (incident) mail.subject = `[UniTakip] ${siteName(state, name)} · ${incident.item.title}`;
-    else if (group.length === 1 && group[0].noticeKey?.startsWith('retake/')) mail.subject = `[UniTakip] ${group[0].item.title}`;
+    if (incident) mail.subject = `[Kadran] ${siteName(state, name)} · ${incident.item.title}`;
+    else if (group.length === 1 && group[0].noticeKey?.startsWith('retake/')) mail.subject = `[Kadran] ${group[0].item.title}`;
   }
   const attachments = [], seen = new Set(); let total = 0;
   for (const change of group) for (const file of change.item.files || []) {
@@ -378,6 +378,7 @@ const MANUAL_CHAIN = 10 * 60 * 1000;
 /** Tam okunmayan çerezli bir sitenin oturum yoklaması için ayrılan dış istek (yoklama + olası bir yönlendirme). */
 const PING_COST = 2;
 const UBYS_ORIGIN = 'https://ubys.bartin.edu.tr';
+const UBYS_COUNT_PATH = '/conversation/GetMyNewMessagesCount';
 
 // Confirm across separate visits. Several responses from the same visit can come from the same
 // temporarily unavailable node. A new login or a successful protected read clears the suspicion.
@@ -391,18 +392,27 @@ function confirmUbysAuth(record, revision, now) {
   return false;
 }
 
+function validUbysCount(text) {
+  let count;
+  try { count = JSON.parse(text); } catch { return false; }
+  return Number.isSafeInteger(count) && count >= 0 || typeof count === 'string' && /^\d+$/.test(count);
+}
+
 async function checkWebSession(platform, client, forceProtected = false) {
   const configuredCheck = platform.session_check_url;
-  const needsProtectedCheck = new URL(platform.base_url).origin === UBYS_ORIGIN &&
-    (forceProtected || !configuredCheck || new URL(configuredCheck, platform.base_url).href === `${UBYS_ORIGIN}/`);
+  const ubys = new URL(platform.base_url).origin === UBYS_ORIGIN;
+  const configured = ubys && configuredCheck ? new URL(configuredCheck, platform.base_url) : null;
   // The public ÜBYS homepage can return 200 without a student session. This read-only endpoint requires it.
-  const protectedCheck = `${UBYS_ORIGIN}/conversation/GetMyNewMessagesCount`;
-  const response = await client.request(needsProtectedCheck ? protectedCheck : configuredCheck || platform.pages[0].url);
-  assertLoggedIn(response.text, platform);
-  if (needsProtectedCheck && (response.url !== protectedCheck || !/^application\/json\b/i.test(response.headers.get('content-type') || ''))) {
+  const useDefault = ubys && (forceProtected || !configured || configured.href === `${UBYS_ORIGIN}/`);
+  const protectedCheck = useDefault ? UBYS_ORIGIN + UBYS_COUNT_PATH
+    : configured?.pathname === UBYS_COUNT_PATH ? configured.href : null;
+  const response = await client.request(protectedCheck || configuredCheck || platform.pages[0].url,
+    { pdfMetadata: !protectedCheck });
+  if (!response.pdf) assertLoggedIn(response.text, platform);
+  if (protectedCheck && (response.url !== protectedCheck || !/^application\/json\b/i.test(response.headers.get('content-type') || '') ||
+      !validUbysCount(response.text))) {
     throw new MonitorError('site', 'ÜBYS oturumu beklenen yanıtla doğrulanamadı.');
   }
-  return response;
 }
 
 /** ÜBYS notlarını olağan tam taramalar arasında kontrol eder. Not sayfası yoksa oturumu yoklar. */
@@ -586,9 +596,8 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         platformRecovered(state, name, now);
       }
     } catch (error) {
-      // Giriş sayfası yanıtıyla gelen anonim çerezler saklı oturumun üzerine yazılmaz: yanıt tek seferlik bir
-      // aksaklıksa (site yeniden başladı, güvenlik duvarı araya girdi) oturum bir sonraki kontrolde aynen sürer.
-      if (error.code === 'auth') client.cookies = trusted;
+      // Başarısız oturum yoklaması veya giriş ekranı anonim çerez döndürebilir.
+      if (error.code === 'auth' || (!read && platform.type === 'webpages')) client.cookies = trusted;
       remember(state, name, client);
       // Pay başka siteler ya da yoklama ayrımı yüzünden yetmediyse bu site hatalı değildir: uyarı üretmeden sonraki
       // kontrole bırakılır. Site payın tamamını tek başına tüketiyorsa hiçbir zaman okunamaz; o zaman sahibine bildirilir.
@@ -627,7 +636,10 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         delete record.networkAwaitingFull;
         delete record.networkGapSince;
       }
-      const confirmed = !deferredAuth && !deferredNetwork && !validation;
+      // Sonuçsuz bir yoklama daha önce doğrulanan giriş sorununu değiştirmez.
+      const failedCheck = (!read && platform.type === 'webpages') || client.ubysSessionConfirmed === false;
+      const unresolvedAuth = failedCheck && error.code !== 'auth' && record.healthIncident?.code === 'auth';
+      const confirmed = !deferredAuth && !deferredNetwork && !validation && !unresolvedAuth;
       if (confirmed) platformFailure(state, name, error.code || 'site', now);
       await store.save(state);
       if (confirmed) await flush(true);
@@ -712,8 +724,8 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   await files(state, active, getClient, store, now, deadline, budget);
   for (const choice of retakeChoices(state, state.sites, now)) if (!choice.answered) {
     queueNotice(state, `retake/${choice.key}`, 'system', 'Bütünleme programı açıklandı',
-      'Bütünlemeye gireceğin dersleri UniTakip’te Teslimler bölümünden seç. Seçtiğin sınavlar takvime eklenecek.' +
-      (state.panelURL ? `\n${new URL('/#/teslimler', state.panelURL).href}` : ''), now, { once: true });
+      'Bütünlemeye gireceğin dersleri Kadran’da Duyurular → Sınav bölümünden seç. Seçtiğin sınavlar takvime eklenecek.' +
+      (state.panelURL ? `\n${examPanelLink(state.panelURL)}` : ''), now, { once: true });
   }
   queueExamNotifications(state, now);
   queueStatusReport(state, config, now);
@@ -956,7 +968,7 @@ export async function fileDownload(config, state, id, fetcher = (...args) => fet
   return downloadLinkedFile(platform, state.platforms[source.site], source, fetcher);
 }
 
-const TEST_KINDS = { announcement: 'announcements', forum_post: 'announcements', file: 'files', material: 'files', assignment: 'assignments', quiz: 'exams', event: 'exams', grade: 'grades', page: 'pageChanges', table_row: 'pageChanges', module: 'files', section: 'pageChanges', course: 'pageChanges' };
+const TEST_KINDS = { news: 'news', announcement: 'announcements', forum_post: 'announcements', file: 'files', material: 'files', assignment: 'assignments', quiz: 'exams', event: 'exams', grade: 'grades', page: 'pageChanges', table_row: 'pageChanges', module: 'files', section: 'pageChanges', course: 'pageChanges' };
 /**
  * Tek bir sitenin bağlantı testi: okur, hiçbir kaydı birleştirmez ve e-posta göndermez.
  * Yalnızca özet (sayılar ve ilk birkaç başlık) döndürür; ham HTML, çerez veya token dönmez.
@@ -1019,10 +1031,8 @@ async function verifyUbysBrowser(site, payload, fetcher, now) {
   const platform = { ...PRESETS['bartin-ubys'], cookies };
   const client = new SiteClient(platform, { fetcher, deadline: Date.now() + 45000, budget: { used: 0, limit: 1 } });
   try {
-    const response = await checkWebSession(platform, client, true);
-    const count = JSON.parse(response.text);
-    if (!(Number.isSafeInteger(count) && count >= 0 || typeof count === 'string' && /^\d+$/.test(count)) ||
-        !client.cookies.length) throw invalid();
+    await checkWebSession(platform, client, true);
+    if (!client.cookies.length) throw invalid();
   } catch (error) {
     if (error.code === 'network') throw error;
     throw new MonitorError('credentials', 'ÜBYS oturumu doğrulanamadı.');
@@ -1072,5 +1082,6 @@ export async function siteLogin(config, state, id, payload, pending, now = Date.
   if (state.siteTests?.[id]?.code === 'auth') delete state.siteTests[id];
   platformRecovered(state, id, now, { full: false });
   if (record.error === 'auth') record.error = null;
+  if (state.fullRound) state.fullRound.done = state.fullRound.done.filter(name => name !== id);
   return { ok: true, step: 'done' };
 }

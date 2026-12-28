@@ -149,7 +149,7 @@ test('Classroom preserves failed sections, imports other classes, and notifies o
   assert.equal(view().tasks.length, 4);
   assert.equal(view().pending, 2);
   const messages = Object.values(state.pending).map(change => digest('Classroom', [change], String, undefined, { panelURL: 'https://panel.example.org' }));
-  assert.ok(messages.every(mail => mail.classroomNotice && mail.html.includes('https://panel.example.org/#/teslimler')));
+  assert.ok(messages.every(mail => mail.classroomNotice && mail.html.includes('https://panel.example.org/#/duyurular/odev')));
   assert.equal(Object.keys(state.fileJobs).length, 0);
   assert.ok(messages.some(mail => mail.subject.includes('Yeni ödev: Ödev 2')));
   assert.ok(messages.some(mail => mail.subject.includes('Yeni ödev: Yeni ödev')));

@@ -5,8 +5,8 @@ function doGet() {
   try {
     startClassroom_(true);
   } catch {
-    message = 'Classroom kurulumu tamamlanamadı. UniTakip’in açık olduğunu kontrol edip bu sayfayı yenile. Sorun sürerse Apps Script’te Yürütmeler bölümüne bak.';
+    message = 'Classroom kurulumu tamamlanamadı. Kadran’ın açık olduğunu kontrol edip bu sayfayı yenile. Sorun sürerse Apps Script’te Yürütmeler bölümüne bak.';
   }
-  return HtmlService.createHtmlOutput('<!doctype html><html lang="tr"><meta charset="utf-8"><main><h1>UniTakip Classroom</h1><p>' +
-    message + '</p></main></html>').setTitle('UniTakip Classroom');
+  return HtmlService.createHtmlOutput('<!doctype html><html lang="tr"><meta charset="utf-8"><main><h1>Kadran Classroom</h1><p>' +
+    message + '</p></main></html>').setTitle('Kadran Classroom');
 }

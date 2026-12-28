@@ -3,10 +3,11 @@
 // Tanım (ad, adres, tür, sayfalar, istenen özellikler, duraklatma) şifreli takip durumunda (state.sites)
 // tutulur. Kimlik bilgileri (Moodle tokenı, oturum çerezleri) YALNIZCA Cloudflare Secrets'taki
 // yapılandırmadan (config.platforms[id]) gelir; panel bunları asla almaz ve geri döndürmez.
-import { defaultWebPage, isBartinAnnouncementArchive, publicSiteURL, MonitorError } from './core.js';
+import { bulletinSite, defaultWebPage, isBartinAnnouncementArchive, publicSiteURL, MonitorError } from './core.js';
 import { hash } from './hash.js';
 import { CLASSROOM_HOME, isClassroomURL } from './classroom.js';
 import { brokerToken } from './classroom-broker-client.js';
+import { validPublicTarget } from './web-announcements.js';
 
 export const CLASSROOM_SCRIPT_STALE = 3 * 60 * 60 * 1000;
 export const MAX_SITES = 12;
@@ -67,6 +68,7 @@ function panelAddress(value, base) {
   const address = base && input.startsWith('/') && !input.startsWith('//') ? new URL(base).origin + input
     : /^[a-z][a-z\d+.-]*:/i.test(input) ? input : 'https://' + input.replace(/^\/\//, '');
   const url = publicSiteURL(address);
+  if (!validPublicTarget(url)) throw new MonitorError('config', 'Gizli anahtar veya işlem bağlantısı yerine herkese açık bir sayfa adresi gir.');
   url.hash = '';
   return url;
 }
@@ -267,10 +269,14 @@ export function effectiveSites(state, config) {
         }
       }
       if (site.type === 'webpages' && !pages.length) throw new MonitorError('config', 'İzlenecek sayfa yok; yerel keşifle sayfa belirlenmeli.');
+      // Feed discovery is only for public panel pages. Never use a local session or a preset to fetch news.
+      const publicTracking = site.type === 'webpages' && site.origin === 'panel' && !site.preset && !bulletinSite(site) &&
+        !localPages(site, local) && !credentials.cookies?.length && !credentials.token;
       active[site.id] = {
         ...Object.fromEntries(DEFINITION_KEYS.filter((key) => site[key] !== undefined).map((key) => [key, site[key]])),
         base_url: site.base_url, type: site.type, display_name: site.name, pages, ...credentials,
-        auto_announcements: site.origin === 'panel' && !site.preset,
+        ...(publicTracking ? { trackingMode: site.trackingMode || 'auto' } : {}),
+        auto_announcements: site.origin === 'panel' && !site.preset && (!publicTracking || !site.trackingMode || site.trackingMode === 'auto'),
         logged_out_markers: site.logged_out_markers || PRESETS[site.preset]?.logged_out_markers || [],
       };
     } catch (error) {
@@ -304,6 +310,14 @@ export function saveSite(state, payload, now = Date.now()) {
   const baseURL = type === 'moodle' ? canonical.origin + canonical.pathname.replace(/\/+$/, '') : canonical.href;
   // Yerel yapılandırmadan gelen sitelerin sayfaları (seçiciler, sayfa türleri) panelden ezilmez.
   const moved = existing && (existing.type !== type || !sameBase(existing.base_url, baseURL));
+  const requestedMode = payload.trackingMode ?? (!moved && existing?.trackingMode || 'auto');
+  if (!['auto', 'news', 'page'].includes(requestedMode)) throw new MonitorError('config', 'Takip türü geçersiz.');
+  const publicSource = !locked && !preset && type === 'webpages' && !bulletinSite({ base_url: baseURL });
+  const trackingMode = publicSource ? requestedMode : 'auto';
+  if (payload.updatesMail !== undefined && typeof payload.updatesMail !== 'boolean') {
+    throw new MonitorError('config', 'Akış e-posta tercihi geçersiz.');
+  }
+  const updatesMail = !publicSource || (payload.updatesMail ?? (moved ? true : existing?.updatesMail !== false));
   const rawPages = !locked && !classroom && Array.isArray(payload.pages)
     ? payload.pages.filter(value => typeof value === 'string' && value.trim()) : null;
   const previous = moved ? null : existing?.pages;
@@ -321,11 +335,15 @@ export function saveSite(state, payload, now = Date.now()) {
     // Adres veya tür değiştiyse bu artık başka bir kaynaktır: eski sitenin kayıtları yeni içerikle
     // karşılaştırılırsa her şey "yeni/güncellendi" sayılır ve toplu bildirim gider. Kayıtlar sıfırlanır,
     // böylece ilk kontrol yeni eklenen bir sitedeki gibi sessiz başlangıç olur.
-    if (!moved && rawPages && JSON.stringify(existing.pages) !== JSON.stringify(pages)) {
+    if (!moved && (existing.trackingMode || 'auto') !== trackingMode) {
+      // A mode switch is a new baseline even if all URLs stay the same.
+      retirePages(state, existing, [], now);
+      if (state.siteTests) delete state.siteTests[existing.id];
+    } else if (!moved && rawPages && JSON.stringify(existing.pages) !== JSON.stringify(pages)) {
       retirePages(state, existing, pages, now);
       if (state.siteTests) delete state.siteTests[existing.id];
     }
-    Object.assign(existing, { name, base_url: baseURL, type, pages, wants, updatedAt: now });
+    Object.assign(existing, { name, base_url: baseURL, type, pages, wants, trackingMode, updatesMail, updatedAt: now });
     if (moved) {
       for (const key of DEFINITION_KEYS) delete existing[key];
       existing.preset = preset;
@@ -344,7 +362,7 @@ export function saveSite(state, payload, now = Date.now()) {
   const taken = new Set(state.sites.map((site) => site.id));
   if (taken.has(id) && preset) throw new MonitorError('config', 'Bu hazır site zaten ekli.');
   for (let n = 2; taken.has(id); n++) id = `${slug(name).slice(0, 25)}-${n}`;
-  const site = { id, name, base_url: baseURL, type, preset, pages, wants, paused: false, origin: 'panel', createdAt: now, updatedAt: now };
+  const site = { id, name, base_url: baseURL, type, preset, pages, wants, trackingMode, updatesMail, paused: false, origin: 'panel', createdAt: now, updatedAt: now };
   if (template.logged_out_markers) site.logged_out_markers = template.logged_out_markers;
   delete state.removedSites[id];
   state.sites.push(site);
@@ -381,7 +399,7 @@ export function clearSiteRecords(state, id) {
  * Hangi özelliğin GERÇEKTEN desteklendiği. Genel web sayfası bağlantısı yalnızca sayfa
  * değişimini ve sayfadaki dosya bağlantılarını izler; not/ödev anlamı çıkaramaz.
  */
-export function capabilities(site, { detectedAnnouncements = false } = {}) {
+export function capabilities(site, { detectedAnnouncements = false, detectedNews = false } = {}) {
   const level = (state, note) => ({ level: state, note });
   if (isClassroomURL(site.base_url)) {
     const readOnly = level('full', 'Google Classroom üzerinden salt okunur takip');
@@ -432,7 +450,8 @@ export function capabilities(site, { detectedAnnouncements = false } = {}) {
     exams,
     grades: kinds.has('grade') ? level(ubys ? 'full' : 'partial', ubys ? 'Vize, mazeret, final ve bütünleme notları okunur' : 'Not tablosu satır satır; anlamı sınırlı')
       : level('none', ogrenSite ? 'Öğreniyorum.net\'te not sayfası yok ("Performansım" yalnızca video/soru istatistiği gösterir)' : 'Bu bağlantı notu tanıyamaz'),
-    pageChanges: onlyAnnouncements
+    pageChanges: detectedNews ? level('full', 'Haber başlıkları ve bağlantıları ayrı ayrı izlenir.')
+      : onlyAnnouncements
       ? level('none', 'Arşivdeki duyurular ayrı kayıtlar olarak okunur') : level('full', 'Sayfa metni ve tablolardaki değişiklikler'),
   };
 }

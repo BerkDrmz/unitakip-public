@@ -2,11 +2,45 @@
 
 ## Site ekleme
 
-**Siteler → Site ekle** bölümünde site adresini yapıştır ve **Ekle**’ye bas. UniTakip bilinen adreslerde uygun şablonu seçer. Herkese açık sitelerde aynı alan adında duyuru arşivi veya duyuru RSS/Atom akışı arar. Tanınan arşivlerde her duyuru ayrı kaydedilir. Yapı tanınamazsa eklenen adres genel sayfa olarak izlenir. Bağlantı testi otomatik çalışır ve kartta nelerin okunabildiğini gösterir.
+**Siteler → Site ekle** bölümünde site adresini yapıştır ve **Ekle**’ye bas. Kadran bilinen adreslerde uygun şablonu seçer. Herkese açık sitelerde aynı alan adındaki duyuru arşivini veya RSS/Atom akışını arar. Yapı tanınamazsa eklediğin adres genel sayfa olarak izlenir. Bağlantı testi otomatik çalışır ve kartta nelerin okunabildiğini gösterir.
 
-**İsteğe bağlı ayarlar** bölümünde adı, bağlantı türünü ve izlenecek sayfaları düzenleyebilirsin. Sayfa adresleri aynı alan adında olmalı. İlk tam tarama mevcut içeriği kaydeder ve bildirimler sonraki değişikliklerle başlar. Site giriş istiyorsa karttaki [oturum yenileme](#oturum-yenileme) adımlarını izle.
+**İsteğe bağlı ayarlar** bölümünde adı, bağlantı türünü ve izlenecek sayfaları düzenleyebilirsin. Sayfa adresleri aynı alan adında olmalı. İlk tam tarama mevcut içeriği kaydeder ve bildirimler sonraki değişikliklerle başlar. Site giriş istiyorsa kartta gösterilen oturum yenileme yolunu kullan.
 
-Yerel yapılandırmadan da site ekleyebilirsin. `config/config.yaml` dosyasındaki `platforms` bölümüne siteyi tanımla, gerekiyorsa `.venv/bin/unitakip login <site-id>` ile giriş yap ve bulut paketini yeniden yükle. Pakette yer alan yeni siteler panele eklenir. Panelden kaldırdığın bir site kendiliğinden geri eklenmez.
+Yerel yapılandırmadan da site ekleyebilirsin. `config/config.yaml` dosyasındaki `platforms` bölümüne siteyi tanımla, gerekiyorsa `.venv/bin/unitakip login <site-id>` ile giriş yap ve bulut paketini yeniden yükle. Pakette yer alan yeni siteler panele eklenir.
+
+## Haberleri ve web sayfalarını takip etme
+
+**Akış → Site ekle** yolunu aç. Herkese açık HTTPS adresini yapıştır, takip biçimini seçip **Ekle**’ye bas. Adresin sonuna hesap anahtarı veya kişisel erişim kodu ekleme.
+
+| Seçim | Ne zaman kullanılır? |
+| --- | --- |
+| Otomatik | Çoğu adres için buradan başla. Kadran okul şablonlarını, duyuruları, RSS ve Atom akışlarını ve haber başlıklarını arar. |
+| Haberler | Bir gazetenin, bölümün veya blogun haberlerini ayrı ayrı okumak istiyorsan seç. Doğrudan RSS ya da Atom adresini de verebilirsin. |
+| Sayfa | Örneğin bir kütüphanenin açılış saatlerini veya bir tablonun içeriğini izle. Metin değiştiğinde Akış’ta kısa bir fark özeti görürsün. |
+
+- Siteyi ekledikten sonra otomatik bağlantı testi çalışır. İlk başarılı tarama içerikleri sessizce kaydeder. Beklemek istemiyorsan **Siteler → Şimdi kontrol et** düğmesini kullan. Telefonda üstteki yenileme simgesine dokun.
+- **Akış** ekranında kaynak, içerik türü ve metne göre filtreleyebilirsin. Bir haberi açtığında yayıncının sayfasına gidersin. Okul duyurularını **Duyurular** sekmesinde bulursun.
+- E-posta varsayılan olarak açıktır. Çok sık güncellenen bir kaynak için **Siteler → Düzenle** altında **Haber ve sayfa değişikliklerini e-postayla bildir** seçimini kaldırabilirsin. Sonraki haberleri yine Akış’ta görürsün. Önceden sıraya giren postalar ve akademik bildirimler etkilenmez.
+- Akış başına bir taramada en fazla 30 haber alınır. Kontroller arasında çok hızlı yenilenen bir sitede eski haberler kaçabilir. Takip biçimini değiştirirsen ilk tarama yeni bir başlangıç kaydı oluşturur.
+- Site erişimi engelliyorsa veya içerik yalnızca JavaScript ile yükleniyorsa doğrudan yayıncının RSS veya Atom adresini dene. Oturum gerektiren bir sayfa için herkese açık haber takibi kullanılamaz.
+
+## Kadran’ı güncelleme
+
+[GitHub Actions bağlantısını](kadran-update.md) bir kez kurduktan sonra **Ayarlar → Sürüm → Güncellemeleri kontrol et** yolunu aç. Yeni sürüm varsa **Güncelle** ile depoyu ve sürümü incele. **Vazgeç** işlemi kapatır. **Onayla ve güncelle** testi başlatır. Onayladığın sürüm değişirse yeniden kontrol etmen istenir.
+
+Yükleme sırasında **GitHub’da işlemi gör** bağlantısını kullanabilirsin. Ayarlar görünürken durum 30 saniyede bir kontrol edilir. Geçici bir kesintide yalnızca durum sorgusu 1, 2 ve 4 dakika sonra yeniden denenir. **Paneli yenile** düğmesi yeni sürümün çalıştığı doğrulanınca çıkar. Yerel önizlemede **Onayı dene** ile bu adımları örnek verilerle deneyebilirsin. GitHub’a bağlanmaz ve yükleme yapmaz.
+
+## Uygulama içindeki takvim
+
+**Bugün → Ajanda** bölümünde önümüzdeki 14 günü ve yoğunluk grafiğini görürsün. **Ajanda** başlığına veya **Ay** düğmesine dokununca aynı yerde aylık takvim açılır. **14 gün** ile şeride dönebilirsin. **Yaklaşan** sayacı seni doğrudan aylık takvime götürür. Seçilen günün ödevleri, sınavları ve varsa derslik bilgileri görünür. Ayrıntı için kayda dokun. Ayı değiştirmek için yön düğmelerini kullan. Klavyeyle günler arasında ok tuşlarıyla, aylar arasında Page Up ve Page Down tuşlarıyla geçebilirsin. Bu ekran için Apple veya Android aboneliği gerekmez.
+
+## Duyurular, ödevler ve sınavlar
+
+**Duyurular** sayfasında **Tümü** son duyuruları ve ödevlerle sınavları gösterir. **Duyuru** ile tüm duyurulara geçebilir, ders veya başlık arayabilir ve **Filtrele** ile siteyi seçebilirsin.
+
+- **Duyuru** içinde ÜBYS'den gelen bağlantıya veya eke dokunarak açabilirsin. Duyuruda bir son tarih yazması teslim kaydı veya hatırlatma oluşturmaz. Duyuru ekleri Dosyalar listesine eklenmez.
+- **Ödev** içinde ayrı ödev olarak açılan kayıtları görürsün. **Yapıldı** işareti yalnızca paneldeki takibini günceller. Ödevini öğretmenin belirttiği yere teslim et.
+- **Sınav** içinde sınavları, kısa sınavları ve varsa bütünleme seçimlerini bulursun. Eski Teslimler bağlantıları Duyurular sayfasına yönlendirilir.
 
 ## Bağlantı testi
 
@@ -56,7 +90,7 @@ bilgisayarında Claude Code veya Codex ile aç ve yapıştır. Prompt yalnızca 
 Örnek (genel bir site için):
 
 ```text
-UniTakip projesinde "Öğrenci Bilgi Sistemi" sitesi için takip desteği geliştirmeni istiyorum. Proje bu klasörde açık.
+Kadran projesinde "Öğrenci Bilgi Sistemi" sitesi için takip desteği geliştirmeni istiyorum. Proje bu klasörde açık.
 
 ## Site
 - Ad: Öğrenci Bilgi Sistemi

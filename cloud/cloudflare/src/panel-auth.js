@@ -165,8 +165,8 @@ export class PanelAuth {
       await this.storage.put("panel-auth", record);
       try {
         await this.send({
-          subject: "[UniTakip] Giriş kodun",
-          body: `UniTakip kontrol paneli için bir giriş kodu istendi. Kod 10 dakika boyunca geçerli ve yalnızca bir kez kullanılabilir.\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.\n\nGiriş kodun: ${code}`,
+          subject: "[Kadran] Giriş kodun",
+          body: `Kadran kontrol paneli için bir giriş kodu istendi. Kod 10 dakika boyunca geçerli ve yalnızca bir kez kullanılabilir.\nBu isteği sen yapmadıysan bu e-postayı yok sayabilirsin.\n\nGiriş kodun: ${code}`,
         });
       } catch {
         await this.storage.put("panel-auth", { ...record, digest: null });

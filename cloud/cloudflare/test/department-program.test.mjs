@@ -73,14 +73,14 @@ test('unchanged finals send one confirmation even if the first refresh upgrades 
   await refresh(state,page());
   queueExamNotifications(state,now);
   await send(now);
-  assert.equal(sent[0].subject,'[UniTakip] Final programı açıklandı');
+  assert.equal(sent[0].subject,'[Kadran] Final programı açıklandı');
   delete state.examCalendar.finalNotifications['2026/Güz/Final'].draft;
   await refresh(state,page('103, 115',false),title,now+1);
   queueExamNotifications(state,now+1);
   queueExamNotifications(state,now+2);
   await send(now+2);
   assert.equal(sent.length,2);
-  assert.equal(sent[1].subject,'[UniTakip] Final programı kesinleşti');
+  assert.equal(sent[1].subject,'[Kadran] Final programı kesinleşti');
   assert.match(sent[1].body,/Güz dönemi final programı kesinleşti/);
   assert.doesNotMatch(sent[1].body,/→|taslak/i);
   assert.doesNotMatch(buildCalendar(state,now),/STATUS:TENTATIVE/);
@@ -93,7 +93,7 @@ test('unchanged finals send one confirmation even if the first refresh upgrades 
   await refresh(state,page('C06',false),title,now+4);
   queueExamNotifications(state,now+4);
   await send(now+4);
-  assert.equal(sent[2].subject,'[UniTakip] Final programın güncellendi');
+  assert.equal(sent[2].subject,'[Kadran] Final programın güncellendi');
   assert.match(sent[2].body,/Derslik 103, 115 → C06/);
 });
 
@@ -116,7 +116,7 @@ test('confirmation retries keep the original delivery time and merge later chang
   io.send = async (name,group) => { sent.push(digest(name,group,String)); };
   assert.equal(await flushQueue(state,io,due-1),0);
   assert.equal(await flushQueue(state,io,due),1);
-  assert.equal(sent[0].subject,'[UniTakip] Final programı kesinleşti');
+  assert.equal(sent[0].subject,'[Kadran] Final programı kesinleşti');
   assert.match(sent[0].body,/Derslik 103 → C06/);
   queueExamNotifications(state,due+1);
   assert.deepEqual(state.pending,{});

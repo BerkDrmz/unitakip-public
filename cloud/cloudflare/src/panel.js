@@ -2,13 +2,14 @@ import { nextCalendarProgram } from './calendar.js';
 import { examCalendarGroups, retakeChoices, saveRetakeSelection, unreadExamPrograms } from './exam-calendar.js';
 import { isClassroomURL } from './classroom.js';
 import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
-import { reportStatus } from './health.js';
+import { isAssignmentDone, reportStatus } from './health.js';
 import { plainTextLinks } from "./text-links.js";
 import { ubysExamDuplicates, bulletinItem, bulletinSite, browserResourceURL, sharedDocument, ubysDownloadable, isPdfAttachment, isAnnouncementAttachment, isYandexAnnouncementFile, isAssignmentAnnouncement, announcementFileExtension, cleanURL, MonitorError, htmlText, usageStatus, fetchableURL, isBartinAnnouncementArchive, bartinAnnouncementLink, withoutClassRank, withoutClassRankDetail } from "./core.js";
 import { courseCreditLookup, gradeCourseName, gradeStatus, isExam, isUbysOnlineExam } from "./academic.js";
 import { hash } from "./hash.js";
 import {
   PRESETS,
+  presetForURL,
   classroomConnection,
   ensureSites,
   effectiveSites,
@@ -141,15 +142,24 @@ export function textDue(item) {
   const dueAt = Date.UTC(year, month - 1, day, hour - 3, minute);
   return Number.isFinite(dueAt) && new Date(dueAt + 3 * 3600000).getUTCDate() === day ? { dueAt, fromText: true } : { dueAt: null, fromText: false };
 }
+// Duyurunun yayın tarihi bir son teslim tarihi değildir. Öğretmenin açıkça
+// yazdığı tarihi sadece duyuru metninde göster, ajandaya ve sayaca gönderme.
+function noticeDeadline(item) {
+  const text = `${item.title} ${item.body || ""}`.toLocaleLowerCase("tr");
+  const match = /(?:teslim(?:i|ler)?|son\s+(?:tarih|gün)|deadline|due\s+date)\s*(?:tarihi|zamanı|süresi)?\s*[:–-]?\s*(\d{1,2}[./]\d{1,2}[./]20\d{2})(?!\d)(?:\s*(?:günü|tarihinde)?\s*[,–-]?\s*(?:saat\s*)?(\d{1,2}[:.]\d{2}))?/u.exec(text);
+  if (!match || !textDue({ kind: "announcement", body: match[1] }).dueAt) return "";
+  return match[2] && /^(?:[01]?\d|2[0-3])[:.][0-5]\d$/.test(match[2]) ? match[1] + " " + match[2] : match[1];
+}
+
 const CHECK_INTERVALS = [10, 30, 60, 120];
+/** Takvim aboneliği: bağlantı yalnızca giriş yapmış panel sahibine gösterilir. Adresin başı tarayıcıdaki panelden gelir. */
 export const calendarView = (state) =>
   typeof state.calendar?.token === "string"
     ? { path: `/calendar/${state.calendar.token}.ics`, createdAt: state.calendar.createdAt || null }
     : null;
 export const intervalMinutes = (state) =>
   CHECK_INTERVALS.includes(state.intervalMinutes) ? state.intervalMinutes : 60;
-// ÜBYS may list only a filename on a task while the teacher has shared the same name in a course notice.
-// Offer the archived copy separately, only for an unambiguous match in this course and site.
+// Only match other homework files. Course notices never enter the materials list.
 function matchArchivedAssignmentFiles(site, tasks, materials) {
   const normalize = value => value.trim().normalize("NFC").toLocaleLowerCase("tr");
   for (const task of tasks) {
@@ -186,8 +196,9 @@ export function dashboard(
       // Kaybolmuş (missingSince) kayıtlar yalnızca yeniden bildirimi önlemek için tutulur; panelde gösterilmez.
       items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince).map((entry) => withoutClassRank(bulletin ? bulletinItem(entry.item) : entry.item));
     const classroom = isClassroomURL(site.base_url);
-    const assignmentAnnouncements = new Set(!bulletin && site.preset === "bartin-ubys"
-      ? items.filter(isAssignmentAnnouncement).map(item => item.id) : []);
+    const ubys = site.preset === "bartin-ubys" || presetForURL(site.base_url) === "bartin-ubys";
+    const courseNotice = item => (item.kind === "announcement" || item.announcementId) &&
+      (ubys || item.scope?.startsWith("announcements/"));
     const detailResources = new Map(items.filter(item => item.announcementId).map(item => [item.announcementId, item]));
     const noticeResources = new Map();
     const surveyGrades = new Set(record?.surveyGrades || []);
@@ -229,7 +240,10 @@ export function dashboard(
       const resources = !item.announcementId && (textResources || item.links?.length || detail || (item.files?.length && item.kind !== "file"))
         ? panelResources(site, state, item, detail) : null;
       if (item.kind === "announcement" && resources) noticeResources.set(item.id, resources);
-      const forAssignment = !bulletin && (item.kind === "assignment" || assignmentAnnouncements.has(item.announcementId || item.id) ||
+      // ÜBYS ders duyurusunun kaynakları yalnızca kendi duyurusunda açılır.
+      // Arşivdeki indirme kimliği fileSource üzerinden geçerliliğini korur.
+      if (courseNotice(item)) continue;
+      const forAssignment = !bulletin && (item.kind === "assignment" ||
         (item.kind === "announcement" && (isAssignmentAnnouncement(item) || /(?:^|[^\p{L}])(?:ödev|odev|proje|homework|assignment|project)\p{L}*/iu.test(item.title))));
       for (const link of resources?.links || []) {
         const target = new URL(link.url);
@@ -319,10 +333,13 @@ export function dashboard(
         }
         if (item.files?.length && !fields.Ekler) fields.Ekler = item.files.map(file => short(file.name)).filter(Boolean).join(", ");
       }
+      const mark = item.kind === "assignment" ? state.assignmentStatus?.[common.id] : null;
       tasks.push({
         ...common,
         body: short(item.body, 12000),
         fields,
+        // Kullanıcının panelde kendi işaretlediği durum: true yapıldı, false yapılmadı, yoksa işaretlenmedi.
+        ...(mark ? { done: mark.done, doneAt: mark.at } : {}),
       });
     }
     if (site.preset === "bartin-ubys") matchArchivedAssignmentFiles(site, tasks, materials);
@@ -360,13 +377,28 @@ export function dashboard(
       counts,
     });
     const test = state.siteTests?.[id];
+    // Project only explicitly public items. Never expose the body of a logged-in
+    // website, its extracted fields or the site's raw state to the news reader.
+    const publicSource = site.origin === "panel" && site.type === "webpages" && !site.preset &&
+      !bulletin && !classroom && login === "not_needed" && !localPages(site, config.platforms?.[id]);
+    const updates = publicSource ? items.filter(item => item.kind === "news" || item.publicPage)
+      .map(item => ({
+        id: short(item.id, 550), title: short(item.title), kind: item.kind === "news" ? "news" : "page",
+        url: item.kind === "news" ? resourceLink(item.url) : safeLink(item.url, site.base_url),
+        body: short(record.items[item.id].changePreview || item.body, 400),
+        publishedAt: Number.isFinite(item.publishedAt) ? item.publishedAt : null,
+        detectedAt: record.items[item.id].detectedAt || null,
+      }))
+      .sort((a, b) => (b.publishedAt || b.detectedAt) - (a.publishedAt || a.detectedAt))
+      .slice(0, 100) : [];
     const archives = new Set((site.pages || []).filter((page) => isBartinAnnouncementArchive(page.url)).map((page) => page.id));
     const detected = new Set(Object.entries(record?.formats || {}).filter(([, format]) => format.startsWith(PUBLIC_ANNOUNCEMENTS_FORMAT)).map(([scope]) => scope));
     const announcements = items.filter(item => item.kind === 'announcement' && !item.announcementId)
       .map((item) => {
+        const deadline = courseNotice(item) ? noticeDeadline(item) : "";
         return { id: short(item.id, 550), title: short(item.title), date: short(item.fields?.Tarih, 35), course: short(item.course),
-          ...(isExam(item) ? { category: "exam" } : {}),
-          ...(assignmentAnnouncements.has(item.id) ? { assignment: true } : {}),
+          ...(deadline ? { deadline } : {}),
+          ...(isExam(item) && !(courseNotice(item) && /(?:ödev|odev|proje)/iu.test(item.title)) ? { category: "exam" } : {}),
           url: item.url && (archives.has(item.scope) ? bartinAnnouncementLink(item.url, site.base_url) : safeLink(item.url, site.base_url)),
           ...(noticeResources.get(item.id) || { files: [], links: [] }) };
       })
@@ -388,7 +420,11 @@ export function dashboard(
       login,
       error,
       wants: site.wants || [],
-      capabilities: capabilities(site, { detectedAnnouncements: detected.size > 0 || test?.detectedAnnouncements }),
+      trackingMode: publicSource ? site.trackingMode || "auto" : "auto",
+      updatesMail: !publicSource || site.updatesMail !== false,
+      updates,
+      capabilities: capabilities(site, { detectedAnnouncements: detected.size > 0 || test?.detectedAnnouncements,
+        detectedNews: updates.some(item => item.kind === "news") || test?.counts?.news > 0 }),
       pagesCount: (site.pages || []).length,
       // Sayfa listesi bilgisayardaki yapılandırmadan geliyorsa panelden düzenlenmez (bir sonraki aktarımda ezilirdi).
       localPages: localPages(site, config.platforms?.[id]),
@@ -421,7 +457,13 @@ export function dashboard(
   for (const { site, siteId, items } of calendarGroups) for (const item of items) {
     exams.push({ ...item, platform: siteId, course: site });
   }
-  const activity = (state.activity || []).map((entry) => ({
+  const activeLoginWarnings = new Set(sites.filter(site => site.error === "auth").map(site => site.id));
+  const activity = (state.activity || []).filter(entry => {
+    if (entry.type !== "notice" || entry.title !== "Yeniden giriş gerekiyor") return true;
+    const incident = state.platforms[entry.platform]?.healthIncident;
+    return activeLoginWarnings.has(entry.platform) && incident?.code === "auth" &&
+      (entry.detectedAt || entry.sentAt || 0) >= incident.since;
+  }).map((entry) => ({
     id: short(entry.id, 500),
     platform: short(entry.platform, 30),
     type: short(entry.type, 30),
@@ -574,6 +616,17 @@ export async function panelAction(
     for (const [id, change] of Object.entries(state.pending)) {
       if (change.noticeKey === `retake/${choice.key}`) delete state.pending[id];
     }
+  } else if (action === "assignment-status") {
+    const id = typeof payload.id === "string" ? payload.id : "";
+    if (!id || ![true, false, null].includes(payload.done) || !assignmentIds(state).has(id))
+      throw new MonitorError("config", "Ödev durumu geçersiz.");
+    const marks = (state.assignmentStatus ||= {});
+    if (payload.done === null) delete marks[id];
+    else marks[id] = { done: payload.done, at: now };
+    // Siteden tamamen silinmiş ödevlerin işaretleri kayıtta birikmesin.
+    const known = assignmentIds(state, true);
+    for (const key of Object.keys(marks)) if (!known.has(key)) delete marks[key];
+    if (payload.done === true) dropDoneReminders(state);
   } else if (action === "settings") {
     const interval = payload.intervalMinutes !== undefined, reminders = payload.reminders !== undefined;
     if ((!interval && !reminders) || (interval && !CHECK_INTERVALS.includes(payload.intervalMinutes)) || (reminders && typeof payload.reminders !== "boolean"))
@@ -591,6 +644,25 @@ export async function panelAction(
   if (action === "resume" || action === "check")
     await storage.setAlarm(now + 1000);
   return { ok: true };
+}
+
+/** Paneldeki ödev kimlikleri (dashboard'daki task.id ile aynı). `all` kaybolmuş kayıtları da sayar. */
+export function assignmentIds(state, all = false) {
+  const ids = new Set();
+  for (const site of state.sites || []) if (!bulletinSite(site))
+    for (const entry of Object.values(state.platforms[site.id]?.items || {}))
+      if (entry.item?.kind === "assignment" && (all || !entry.missingSince)) ids.add(short(`${site.id}/${entry.item.id}`, 500));
+  return ids;
+}
+
+/** Yapıldı işaretlenen ödevler için bekleyen son teslim hatırlatmaları gönderilmez. */
+function dropDoneReminders(state) {
+  for (const [id, change] of Object.entries(state.pending)) {
+    const [, site, itemHash] = change.noticeKey?.match(/^reminder\/([^/]+)\/([^/]+)\//) || [];
+    if (!site) continue;
+    for (const entry of Object.values(state.platforms[site]?.items || {}))
+      if (entry.item?.kind === "assignment" && hash(entry.item.id) === itemHash && isAssignmentDone(state, site, entry.item)) delete state.pending[id];
+  }
 }
 
 /** Site kaydı işlemleri (ekle/düzenle, duraklat, sürdür, kaldır). Çağıran durumu kaydeder. */

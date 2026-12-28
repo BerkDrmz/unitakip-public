@@ -1,21 +1,134 @@
+import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowUpRight, CalendarClock, Check, CircleDashed, Mail } from "lucide-react";
+import { Button, Chip, PlatformDot, Sheet, buttonVariants } from "./ui/primitives.jsx";
+import { formatEcts } from "../../../src/academic.js";
+import { examDisplayValue } from "../grade-groups.js";
 import { LinkedText } from "./linked-text.jsx";
 import { AnnouncementLinks, singleResource } from "./announcement-links.jsx";
-import { useState } from "react";
-import { ArrowUpRight, CalendarClock, Mail } from "lucide-react";
-import { Button, Chip, PlatformDot, Sheet, buttonVariants } from "./ui/primitives.jsx";
-import { examDisplayValue } from "../grade-groups.js";
-import { kindLabel } from "./agenda.jsx";
-import { clean, longDay, time, urgency } from "../lib/format.js";
+import { DoneChip, kindLabel } from "./agenda.jsx";
+import { clean, day, longDay, time, urgency } from "../lib/format.js";
 import { platformLabel, siteList } from "../lib/meta.js";
 import { cn } from "../lib/utils.js";
 
-export function TaskSheet({ task, onClose, now = Date.now() }) {
+/**
+ * "Yapıldı" kaydedilince mühür görünür. Hareket azaltma tercihinde gösterilmez.
+ */
+const SPARKS = Array.from({ length: 12 }, (_, i) => {
+  const angle = (i / 12) * Math.PI * 2 + (i % 2 ? 0.18 : -0.12);
+  const dist = 58 + (i % 3) * 16;
+  return { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist * 0.62, size: i % 3 === 0 ? 6 : 4 };
+});
+function DoneStamp({ onDone }) {
+  return (
+    <motion.span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 z-10 grid place-items-center"
+      initial={{ opacity: 1 }}
+      animate={{ opacity: [1, 1, 0] }}
+      transition={{ duration: 1.9, times: [0, 0.78, 1] }}
+      onAnimationComplete={onDone}
+    >
+      <span className="relative grid place-items-center">
+        {SPARKS.map((s, i) => (
+          <motion.span
+            key={i}
+            className="absolute rounded-full bg-cool"
+            style={{ width: s.size, height: s.size }}
+            initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
+            animate={{ x: s.x, y: s.y, scale: [0, 1.2, 0], opacity: [1, 1, 0] }}
+            transition={{ duration: 0.75, delay: 0.16, ease: [0.23, 1, 0.32, 1] }}
+          />
+        ))}
+        <motion.span
+          className="relative rounded-[0.6rem] border-[2.5px] border-cool bg-card/90 px-4 shadow-[0_0_0_4px_var(--card)] pt-1.5 pb-1 text-center font-mono font-bold text-cool uppercase"
+          initial={{ scale: 2.4, rotate: -2, opacity: 0, filter: "blur(6px)" }}
+          animate={{ scale: [2.4, 0.92, 1], rotate: -9, opacity: 1, filter: "blur(0px)" }}
+          transition={{ duration: 0.42, ease: [0.5, 0, 0.75, 0], scale: { duration: 0.5, times: [0, 0.7, 1] } }}
+        >
+          <span className="block text-[1.35rem] leading-none tracking-[0.14em]">Yapıldı</span>
+          <span className="mt-1 block text-[0.5625rem] tracking-[0.2em] opacity-80">{day(Date.now())} · Kadran</span>
+        </motion.span>
+      </span>
+    </motion.span>
+  );
+}
+
+/** Ödevi kullanıcı kendisi işaretler: yapıldı / yapılmadı; seçili olana yeniden basınca işaret kalkar. */
+function DoneControl({ task, onStatus, busy, pending }) {
+  const reduce = useReducedMotion();
+  const [stamp, setStamp] = useState(0);
+  const [error, setError] = useState("");
+  const options = [
+    [true, "Yapıldı", Check, "border-cool bg-cool-soft text-cool"],
+    [false, "Yapılmadı", CircleDashed, "border-warm bg-warm-soft text-warm"],
+  ];
+  return (
+    <div className={cn("relative mb-5 overflow-hidden rounded-2xl border px-4 py-3.5 transition-colors duration-500", !pending && task.done === true ? "border-cool/40 bg-cool-soft/40" : "border-rule")}>
+      <AnimatePresence>{stamp > 0 && task.done && !pending && <DoneStamp key={stamp} onDone={() => setStamp(0)} />}</AnimatePresence>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs text-ink-3">Durumun</p>
+          <p role="status" className="font-display text-[0.9375rem] font-semibold">
+            {pending ? "Kaydediliyor…" : task.done === true ? "Yaptım olarak işaretli" : task.done === false ? "Yapmadım olarak işaretli" : "Henüz işaretlemedin"}
+          </p>
+        </div>
+        <div role="group" aria-label="Ödev durumu" className="flex gap-2">
+          {options.map(([value, label, Icon, active]) => {
+            const selected = !pending && task.done === value;
+            return (
+              <button
+                key={label}
+                aria-pressed={selected}
+                disabled={busy}
+                onClick={async (event) => {
+                  const button = event.currentTarget;
+                  const next = selected ? null : value;
+                  setError("");
+                  setStamp(0);
+                  const result = await onStatus(task.id, next);
+                  // Kaydetme sürerken pencere kapatılmış veya başka bir ödev açılmış olabilir.
+                  if (!button.isConnected) return;
+                  if (!result.ok) {
+                    setError(result.message);
+                  } else if (next === true) {
+                    if (!reduce) setStamp(Date.now());
+                    navigator.vibrate?.(12);
+                  }
+                }}
+                className={cn(
+                  "flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[0.8125rem] font-medium transition-colors duration-200 disabled:opacity-55 pointer-coarse:h-10",
+                  selected ? active : "border-rule bg-card text-ink-2 hover:bg-wash hover:text-ink",
+                )}
+              >
+                <Icon className="size-3.5" strokeWidth={2.2} aria-hidden />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {error && <p role="alert" className="mt-2 text-sm text-hot">{error}</p>}
+      <p className="mt-2 text-xs text-ink-3">
+        {!pending && task.done === true ? "Bu ödev için son teslim hatırlatma e-postası gönderilmez. " : ""}
+        Seçili olana yeniden basarsan işaret kalkar.
+      </p>
+    </div>
+  );
+}
+
+export function TaskSheet({ task, onClose, onStatus, statusBusy = false, now = Date.now() }) {
   const u = urgency(task.dueAt, now);
   const isGrade = task.kind === "grade";
   const resource = singleResource(task);
   const hasResources = Boolean(task.files?.length || task.links?.length);
   const primary = resource?.download || resource?.url || (!hasResources && task.url);
-  const fields = Object.entries(task.fields || {}).filter(([, v]) => clean(v).trim());
+  const publishedFields = task.fields || {};
+  const detailFields = isGrade && Number.isFinite(task.ects)
+    ? { AKTS: formatEcts(task.ects),
+        ...Object.fromEntries(Object.entries(publishedFields).filter(([key]) => key !== "AKTS" && key !== "ECTS")) }
+    : publishedFields;
+  const fields = Object.entries(detailFields).filter(([, v]) => clean(v).trim());
   const feedback = isGrade && fields.find(([key, value]) =>
     /^geri\s*bildirim$/i.test(key) && !/^[-–—]+$/.test(clean(value).trim()),
   );
@@ -32,7 +145,8 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
             {platformLabel(task.platform)}
           </Chip>
           <Chip tone="calm">{kindLabel(task.kind)}</Chip>
-          {!isGrade && task.dueAt && <Chip tone={u.tone}>{u.label}</Chip>}
+          {!isGrade && task.dueAt && task.done !== true && <Chip tone={u.tone}>{u.label}</Chip>}
+          {statusBusy !== task.id && <DoneChip task={task} />}
         </div>
       }
       footer={
@@ -64,6 +178,7 @@ export function TaskSheet({ task, onClose, now = Date.now() }) {
           </div>
         </div>
       )}
+      {task.kind === "assignment" && onStatus && <DoneControl key={task.id} task={task} onStatus={onStatus} busy={Boolean(statusBusy)} pending={statusBusy === task.id} />}
       {hasResources && (
         <section className="mb-5">
           <h3 className="text-xs font-medium text-ink-2">

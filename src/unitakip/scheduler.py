@@ -304,7 +304,7 @@ class Runner:
             return dt.astimezone(tz).strftime("%d.%m %H:%M") if dt else "—"
 
         stats = self.db.stats()
-        lines = ["UniTakip çalışıyor. Bu özet düzenli gelmezse sistemde bir sorun var demektir.", ""]
+        lines = ["Kadran çalışıyor. Bu özet düzenli gelmezse sistemde bir sorun var demektir.", ""]
         for name, pcfg in self.cfg.enabled_platforms().items():
             st = self.db.get_state(name)
             lines.append(f"• {pcfg.display_name}: oturum {st.auth_status}, son başarılı kontrol {fmt(st.last_success_at)},"
@@ -612,7 +612,7 @@ class InstanceLock:
         try:
             fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise RuntimeError(f"Başka bir UniTakip örneği çalışıyor (kilit: {self.path}).") from exc
+            raise RuntimeError(f"Başka bir Kadran örneği çalışıyor (kilit: {self.path}).") from exc
         self._fh.seek(0)
         self._fh.truncate()
         self._fh.write(str(os.getpid()))
@@ -686,7 +686,7 @@ def run_daemon(app: App, stop: threading.Event | None = None, max_ticks: int | N
     stop = stop or threading.Event()
     runner = Runner(app)
     app.archive.cleanup_tmp()
-    log.info("UniTakip başladı: %s. Kontrol aralığı %d dk.", ", ".join(app.cfg.enabled_platforms()) or "(platform yok)",
+    log.info("Kadran başladı: %s. Kontrol aralığı %d dk.", ", ".join(app.cfg.enabled_platforms()) or "(platform yok)",
              app.cfg.check_interval_minutes)
     watchdog = threading.Thread(
         target=_watchdog, args=(runner, stop, timedelta(minutes=app.cfg.run_timeout_minutes), exit_fn),
@@ -703,7 +703,7 @@ def run_daemon(app: App, stop: threading.Event | None = None, max_ticks: int | N
             break
         stop.wait(app.cfg.tick_seconds)
     stop.set()  # bekçi iş parçacığını da durdur
-    log.info("UniTakip durduruldu.")
+    log.info("Kadran durduruldu.")
 
 
 __all__ = ["App", "Runner", "RunResult", "InstanceLock", "run_daemon", "heartbeat_age", "Kind"]

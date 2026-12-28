@@ -1,4 +1,4 @@
-# UniTakip — Cloudflare ücretsiz çalışma sürümü
+# Kadran — Cloudflare ücretsiz çalışma sürümü
 
 Bilgisayar kapalıyken çalışmak üzere sitelerin HTTP/API kontrollerini Workers + SQLite Durable Object
 ortamında yürütür. Her kullanıcı kendi Cloudflare hesabına kurar; kurulumlar birbirinden bağımsızdır.

@@ -153,7 +153,7 @@ function studyEvents(due, now) {
 export function buildCalendar(state, now = Date.now(), view = 'all') {
   const study = view === 'study', dates = view === 'dates';
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//UniTakip//Son tarihler//TR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-    `X-WR-CALNAME:${study ? 'UniTakip · Çalışma' : dates ? 'UniTakip · Sınav ve teslim' : 'UniTakip'}`,
+    `X-WR-CALNAME:${study ? 'Kadran · Çalışma' : dates ? 'Kadran · Sınav ve teslim' : 'Kadran'}`,
     ...(study || dates ? [`X-APPLE-CALENDAR-COLOR:${study ? '#007AFF' : '#FF9500'}`] : []),
     study ? 'X-WR-CALDESC:Sınav öncesi çalışma dönemleri' : 'X-WR-CALDESC:Takip edilen sitelerdeki ödev\\, quiz ve sınav tarihleri', 'X-WR-TIMEZONE:Europe/Istanbul',
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];

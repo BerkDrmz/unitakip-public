@@ -1,6 +1,6 @@
 import { cn } from "../lib/utils.js";
 
-/** UniTakip işareti: yuvarlak kare + onay çizgisi (özgün, SVG). */
+/** Kadran işareti: yuvarlak kare + onay çizgisi (özgün, SVG). */
 export function BrandMark({ className }) {
   return (
     <svg viewBox="0 0 32 32" className={cn("size-8", className)} aria-hidden>
@@ -21,7 +21,7 @@ export function Brand({ className, compact = false }) {
     <span className={cn("flex items-center gap-2.5", className)}>
       <BrandMark className="size-7" />
       {!compact && (
-        <span className="text-[1.0625rem] leading-none font-semibold tracking-[-0.015em]">UniTakip</span>
+        <span className="text-[1.0625rem] leading-none font-semibold tracking-[-0.015em]">Kadran</span>
       )}
     </span>
   );

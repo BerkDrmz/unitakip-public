@@ -4,7 +4,8 @@ const calendar = new Intl.DateTimeFormat("en", {
   month: "numeric",
   day: "numeric",
 });
-function calendarDay(value) {
+/** İstanbul takvim günü. UTC'de aynı tarihin gün numarasıdır, bir zaman damgası değildir. */
+export function calendarDay(value) {
   const parts = Object.fromEntries(
     calendar
       .formatToParts(value)

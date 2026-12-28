@@ -76,7 +76,7 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
 
   const moodle = site.type === "moodle";
   const ubys = site.preset === "bartin-ubys";
-  const projectDirectory = ubys && data.macProjectDirectory?.startsWith("/") ? data.macProjectDirectory : null;
+  const projectDirectory = data.macProjectDirectory || null;
   return (
     <div className="mx-auto max-w-lg">
       <PageHeader eyebrow="Yeniden bağlan" title={site.name}>
@@ -108,7 +108,7 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
                 <CircleCheck className="size-5" aria-hidden /> Bağlantı sağlandı
               </p>
               <p className="text-sm leading-relaxed text-ink-2">
-                Yeni oturum kaydedildi. Takip açıksa UniTakip şimdi siteyi yeniden kontrol eder.
+                Yeni oturum kaydedildi. Takip açıksa Kadran şimdi siteyi yeniden kontrol eder.
               </p>
               <Button variant="outline" icon={ArrowLeft} onClick={onBack}>
                 Sitelere dön

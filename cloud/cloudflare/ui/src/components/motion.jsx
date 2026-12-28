@@ -1,20 +1,38 @@
 import { cloneElement, isValidElement, useEffect, useRef, useState } from "react";
 import { animate, motion, useInView, useMotionValue, useReducedMotion, useScroll, useSpring } from "motion/react";
-import Lenis from "lenis";
-import "lenis/dist/lenis.css";
 import { cn } from "../lib/utils.js";
 
-/*
-  Hareket dili (awwwards'ta ödül alan sitelerden uyarlandı; günlük kullanılan bir panel için kısaltıldı):
-  - Eğriler: easeOutQuint girişler için, easeInOutCubic perde/geçişler için.
-  - Başlıklar kelime kelime maskeden yükselir; bölümler görünür olunca belirir; sayılar sayarak gelir.
-  - Masaüstünde yumuşak (ataletli) kaydırma. Hareket azaltma tercihinde hepsi kapanır (MotionConfig + bu dosyadaki kontroller).
-*/
 export const EASE_OUT = [0.23, 1, 0.32, 1];
 export const EASE_IN_OUT = [0.65, 0, 0.35, 1];
 
+/**
+ * Kelimeyi maskenin altından yükseltir. Maske yalnızca ALT kenardan keser (clip-path); üstteki Türkçe işaretler
+ * (Ö, Ü, İ, Ş noktaları) ve sıkı harf aralığında taşan son harf hiçbir anda kesilmez. Kelime yerine oturunca maske
+ * tamamen kalkar, böylece yazı tipi ya da boyut sonradan değişse de harfler yarım kalmaz.
+ */
+const WORD_MASK = "inset(-0.6em -0.3em 0 -0.3em)";
+function RevealWord({ children, delay, duration }) {
+  const [done, setDone] = useState(false);
+  return (
+    <span
+      className="inline-block max-w-full pb-[0.22em] -mb-[0.22em] align-bottom"
+      style={done ? undefined : { clipPath: WORD_MASK, WebkitClipPath: WORD_MASK }}
+    >
+      <motion.span
+        className={cn("inline-block max-w-full", !done && "will-change-transform")}
+        initial={{ y: "140%" }}
+        animate={{ y: "0%" }}
+        transition={{ duration, ease: EASE_OUT, delay }}
+        onAnimationComplete={() => setDone(true)}
+      >
+        {children}
+      </motion.span>
+    </span>
+  );
+}
+
 /** Metni kelimelere ayırıp her kelimeyi maskenin altından yükseltir. <em> gibi iç öğeler korunur. */
-export function RevealText({ children, delay = 0, stagger = 0.045, duration = 0.8 }) {
+export function RevealText({ children, delay = 0, stagger = 0.028, duration = 0.38 }) {
   const reduce = useReducedMotion();
   if (reduce) return children;
   let index = 0;
@@ -27,16 +45,9 @@ export function RevealText({ children, delay = 0, stagger = 0.045, duration = 0.
           if (/^\s+$/.test(part)) return part;
           const order = index++;
           return (
-            <span key={`w${order}-${i}`} className="inline-block overflow-hidden pb-[0.12em] -mb-[0.12em] align-bottom">
-              <motion.span
-                className="inline-block will-change-transform"
-                initial={{ y: "115%" }}
-                animate={{ y: "0%" }}
-                transition={{ duration, ease: EASE_OUT, delay: delay + order * stagger }}
-              >
-                {part}
-              </motion.span>
-            </span>
+            <RevealWord key={`w${order}-${i}`} delay={delay + order * stagger} duration={duration}>
+              {part}
+            </RevealWord>
           );
         });
     }
@@ -49,15 +60,16 @@ export function RevealText({ children, delay = 0, stagger = 0.045, duration = 0.
 const WrapKey = ({ children }) => children;
 
 /** Görünür alana girince bir kez yumuşakça belirir. */
-export function Reveal({ as = "div", children, delay = 0, y = 18, className, ...props }) {
+export function Reveal({ as = "div", children, delay = 0, y = 10, className, ...props }) {
   const Tag = motion[as] || motion.div;
+  const reduce = useReducedMotion();
   return (
     <Tag
       className={className}
-      initial={{ opacity: 0, y }}
+      initial={reduce ? false : { opacity: 0, y }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "0px 0px -8% 0px" }}
-      transition={{ duration: 0.7, ease: EASE_OUT, delay }}
+      transition={reduce ? { duration: 0 } : { duration: 0.34, ease: EASE_OUT, delay }}
       {...props}
     >
       {children}
@@ -66,126 +78,42 @@ export function Reveal({ as = "div", children, delay = 0, y = 18, className, ...
 }
 
 /** Sayı görünür olunca sıfırdan değerine sayar. */
-export function CountUp({ value, duration = 1.1 }) {
+export function CountUp({ value, duration = 0.44 }) {
   const ref = useRef(null);
   const inView = useInView(ref, { once: true });
   const reduce = useReducedMotion();
   const target = Number(value) || 0;
   const [shown, setShown] = useState(reduce ? target : 0);
+  const previous = useRef(shown);
   useEffect(() => {
     if (reduce || !inView) {
-      if (reduce) setShown(target);
+      if (reduce) {
+        previous.current = target;
+        setShown(target);
+      }
       return undefined;
     }
-    const controls = animate(0, target, { duration, ease: EASE_OUT, onUpdate: (v) => setShown(Math.round(v)) });
+    const controls = animate(previous.current, target, { duration, ease: EASE_OUT, onUpdate: (v) => {
+      previous.current = Math.round(v);
+      setShown(previous.current);
+    } });
     return () => controls.stop();
   }, [inView, target, reduce, duration]);
   return (
     <span ref={ref} className="tabular">
-      {Number.isFinite(Number(value)) ? shown : value}
+      <span aria-hidden>{Number.isFinite(Number(value)) ? shown : value}</span>
+      <span className="sr-only">{value}</span>
     </span>
   );
 }
 
-/** Masaüstünde ataletli kaydırma. Dokunmatik cihazlarda ve hareket azaltma tercihinde yerel kaydırma kalır. */
-export function useSmoothScroll() {
-  useEffect(() => {
-    const fine = window.matchMedia("(pointer: fine)").matches;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!fine || reduce) return undefined;
-    const lenis = new Lenis({ lerp: 0.11, wheelMultiplier: 1, smoothWheel: true });
-    window.__lenis = lenis;
-    let frame = requestAnimationFrame(function loop(time) {
-      lenis.raf(time);
-      frame = requestAnimationFrame(loop);
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-      lenis.destroy();
-      if (window.__lenis === lenis) delete window.__lenis;
-    };
-  }, []);
-}
-
-/** Sayfayı en üste taşır; yumuşak kaydırma açıksa onun üzerinden (yoksa çakışır). */
 export function scrollToTop(smooth = false) {
-  if (window.__lenis) window.__lenis.scrollTo(0, { immediate: !smooth, force: true });
-  else window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
-}
-
-/**
- * Açılış ekranı (oturum başına bir kez): kenarlarda mono etiketler ve 000→100 sayacı, ortada marka yazısı harf harf
- * yükselir; ardından koyu perde yukarı kalkar (≈1,7 sn). Orchestrated ve Koval SEO'daki yükleme ekranlarından uyarlandı.
- */
-export function Intro() {
-  const reduce = useReducedMotion();
-  const [show, setShow] = useState(() => {
-    try {
-      return !sessionStorage.getItem("ut-intro");
-    } catch {
-      return false;
-    }
-  });
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    if (!show) return undefined;
-    try {
-      sessionStorage.setItem("ut-intro", "1");
-    } catch {
-      /* gizli mod: perde yine bir kez görünür */
-    }
-    const counter = animate(0, 100, { duration: 0.95, ease: EASE_IN_OUT, onUpdate: (v) => setCount(Math.round(v)) });
-    const timer = setTimeout(() => setShow(false), 1750);
-    return () => {
-      counter.stop();
-      clearTimeout(timer);
-    };
-  }, [show]);
-  if (!show || reduce) return null;
-  const letters = "UniTakip".split("");
-  return (
-    <motion.div
-      aria-hidden
-      className="pointer-events-none fixed inset-0 z-[100] bg-[#0b0b0d] font-mono text-[#f4f4f5]"
-      initial={{ clipPath: "inset(0% 0% 0% 0%)" }}
-      animate={{ clipPath: "inset(0% 0% 100% 0%)" }}
-      transition={{ duration: 0.75, ease: EASE_IN_OUT, delay: 1.0 }}
-    >
-      <div className="absolute inset-x-5 top-5 flex justify-between text-[0.6875rem] tracking-[0.12em] uppercase opacity-60 sm:inset-x-8 sm:top-7">
-        <span>UniTakip / takip konsolu</span>
-        <span>İstanbul</span>
-      </div>
-      <div className="grid h-full place-items-center">
-        <span className="flex overflow-hidden font-sans text-[clamp(2.75rem,9vw,6.5rem)] leading-none font-semibold tracking-[-0.05em]">
-          {letters.map((letter, i) => (
-            <motion.span
-              key={i}
-              className="inline-block"
-              initial={{ y: "110%" }}
-              animate={{ y: "0%" }}
-              transition={{ duration: 0.65, ease: EASE_OUT, delay: 0.08 + i * 0.04 }}
-            >
-              {letter}
-            </motion.span>
-          ))}
-        </span>
-      </div>
-      <div className="absolute inset-x-5 bottom-5 flex items-end justify-between sm:inset-x-8 sm:bottom-7">
-        <span className="text-[0.6875rem] tracking-[0.12em] uppercase opacity-60">Siteler okunuyor</span>
-        <span className="text-[clamp(1.5rem,4vw,2.5rem)] leading-none tabular">{String(count).padStart(3, "0")}</span>
-      </div>
-      <motion.span
-        className="absolute inset-x-0 bottom-0 h-px origin-left bg-white/50"
-        initial={{ scaleX: 0 }}
-        animate={{ scaleX: 1 }}
-        transition={{ duration: 0.95, ease: EASE_IN_OUT }}
-      />
-    </motion.div>
-  );
+  const animateScroll = smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo({ top: 0, behavior: animateScroll ? "smooth" : "instant" });
 }
 
 /** İmleç yaklaştıkça hafifçe ona doğru çekilen sarmalayıcı (yalnızca fareli cihazlarda). */
-export function Magnetic({ children, strength = 0.22, className }) {
+export function Magnetic({ children, strength = 0.07, className }) {
   const ref = useRef(null);
   const x = useMotionValue(0), y = useMotionValue(0);
   const sx = useSpring(x, { stiffness: 260, damping: 18, mass: 0.4 }), sy = useSpring(y, { stiffness: 260, damping: 18, mass: 0.4 });
@@ -217,7 +145,7 @@ const GLYPHS = "ABCDEFGHİJKLMNOPRSTUVYZ0123456789/·_";
  * Harfleri rastgele karakterlerden "çözülerek" yerine oturan metin (Koval SEO'daki etiketler gibi). Ekran okuyucu
  * asıl metni okur; değişen karakterler gizlidir.
  */
-export function Scramble({ text, delay = 0, duration = 0.7, className }) {
+export function Scramble({ text, delay = 0, duration = 0.32, className }) {
   const reduce = useReducedMotion();
   const value = String(text ?? "");
   const [shown, setShown] = useState(reduce ? value : "");
@@ -238,12 +166,16 @@ export function Scramble({ text, delay = 0, duration = 0.7, className }) {
             .map((ch, i) => (i < settled || ch === " " ? ch : GLYPHS[Math.floor(Math.random() * GLYPHS.length)]))
             .join(""),
         );
-        if (progress < 1) frame = requestAnimationFrame(tick);
+        if (progress < 1 && frame !== undefined) frame = requestAnimationFrame(tick);
       };
       frame = requestAnimationFrame(tick);
     }, delay * 1000);
     // Sekme arka plandayken animasyon kareleri durur; metin her durumda süresi dolunca doğru hâline oturur.
-    const settle = setTimeout(() => setShown(value), (delay + duration) * 1000 + 120);
+    const settle = setTimeout(() => {
+      cancelAnimationFrame(frame); // geç gelen bir kare çözülmüş metni yeniden karıştırmasın
+      frame = undefined;
+      setShown(value);
+    }, (delay + duration) * 1000 + 120);
     return () => {
       clearTimeout(timer);
       clearTimeout(settle);
@@ -253,42 +185,104 @@ export function Scramble({ text, delay = 0, duration = 0.7, className }) {
   return (
     <span className={className}>
       <span className="sr-only">{value}</span>
-      <span aria-hidden>{shown || " "}</span>
+      <span aria-hidden>{shown || value}</span>
     </span>
   );
 }
 
-/**
- * Sayfa geçiş perdesi: koyu panel aşağıdan ekranı kaplar, üzerinde gidilen sayfanın numarası ve adı belirir, ardından
- * yukarı çekilir (≈0,8 sn, CSS animasyonu: styles.css .page-curtain). İçerik perde ekranı kapladığı anda değişir.
- */
-export const PAGE_COVER_MS = 330;
+const SLATS = 5;
+const SLAT_STAGGER_MS = 16;
+const CURTAIN_MS = 620;
+const TOTAL_MS = CURTAIN_MS + (SLATS - 1) * SLAT_STAGGER_MS;
+// curtain-slat son dilimin de %30'una ulaşınca sayfanın tamamını örter.
+export const PAGE_COVER_MS = Math.ceil(CURTAIN_MS * 0.3) + (SLATS - 1) * SLAT_STAGGER_MS;
+
 export function PageCurtain({ curtain, onDone }) {
   // Animasyon bitiş olayı gelmezse (sekme arka planda vb.) perde ekranda asılı kalmasın.
   useEffect(() => {
     if (!curtain) return undefined;
-    const timer = setTimeout(onDone, 1500);
+    const timer = setTimeout(onDone, TOTAL_MS + 150);
     return () => clearTimeout(timer);
   }, [curtain, onDone]);
   if (!curtain) return null;
+  const letters = Array.from(curtain.label);
   return (
-    <div
-      key={curtain.id}
-      aria-hidden
-      className="page-curtain pointer-events-none fixed inset-0 z-[90] flex flex-col justify-between bg-[#0b0b0d] p-5 font-mono text-[#f4f4f5] sm:p-8 lg:pl-[calc(17rem+2rem)]"
-      onAnimationEnd={(event) => event.target === event.currentTarget && onDone()}
-    >
-      <div className="flex justify-between text-[0.6875rem] tracking-[0.12em] uppercase opacity-60">
-        <span>UniTakip</span>
-        <span>{curtain.index}</span>
+    <div key={curtain.target} aria-hidden className="pointer-events-none fixed inset-0 z-[90] motion-reduce:hidden"
+      style={{ "--curtain-duration": `${CURTAIN_MS}ms` }}>
+      <div className="absolute inset-0 flex">
+        {Array.from({ length: SLATS }, (_, i) => (
+          <span
+            key={i}
+            className="curtain-slat -mr-px h-full flex-1 bg-[#0b0b0d]"
+            style={{ animationDelay: `${i * SLAT_STAGGER_MS}ms` }}
+            onAnimationEnd={i === SLATS - 1 ? onDone : undefined}
+          />
+        ))}
       </div>
-      <div className="overflow-hidden">
-        <p className="page-curtain-text font-sans text-[clamp(2.5rem,8vw,6rem)] leading-[0.95] font-semibold tracking-[-0.05em]">
-          {curtain.label}
+      <div
+        className="curtain-slat absolute inset-0 flex flex-col justify-between p-5 font-mono text-[#f4f4f5] sm:p-8 lg:pl-[calc(17rem+2rem)]"
+        style={{ animationDelay: `${2 * SLAT_STAGGER_MS}ms` }}
+      >
+        <div>
+          <div className="flex justify-between text-[0.6875rem] tracking-[0.12em] uppercase opacity-60">
+            <span>Kadran / takip paneli</span>
+            <span className="tabular">{curtain.index}</span>
+          </div>
+          <span className="curtain-line mt-3 block h-px origin-left bg-white/25" />
+        </div>
+        {/* Maske, Türkçe işaretlere ve alt uzantılara (ğ, ş, ç, y) pay bırakır. */}
+        <p
+          className="-mb-[0.25em] flex pt-[0.15em] pr-[0.1em] pb-[0.25em] font-sans text-[clamp(1.75rem,8vw,6.5rem)] leading-none font-semibold tracking-[-0.05em]"
+          style={{ clipPath: "inset(0)" }}
+        >
+          {letters.map((letter, i) => (
+            <span
+              key={i}
+              className="curtain-letter inline-block whitespace-pre"
+              style={{ animationDelay: `${Math.min(i * 12, 112)}ms` }}
+            >
+              {letter}
+            </span>
+          ))}
         </p>
       </div>
     </div>
   );
+}
+
+/**
+ * Kartlarda imleci izleyen ışık: tek bir belge dinleyicisi, imlecin altındaki .spotlight öğesine konumu CSS değişkeni
+ * olarak yazar (React yeniden çizimi yok). Yalnızca fareli cihazlarda ve hareket azaltma kapalıyken.
+ */
+export function useSpotlight() {
+  useEffect(() => {
+    const query = window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+    let frame = 0, last;
+    const move = (event) => {
+      if (!query.matches) return;
+      last = event;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const el = last.target instanceof Element ? last.target.closest(".spotlight, .dot-glow") : null;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        const x = last.clientX - r.left;
+        const y = last.clientY - r.top;
+        el.style.setProperty("--mx", `${x}px`);
+        el.style.setProperty("--my", `${y}px`);
+        if (el.classList.contains("deadline-card") && r.width && r.height) {
+          el.style.setProperty("--tilt-x", `${(0.5 - y / r.height) * 3}deg`);
+          el.style.setProperty("--tilt-y", `${(x / r.width - 0.5) * 3}deg`);
+        }
+      });
+    };
+    document.addEventListener("pointermove", move, { passive: true });
+    return () => {
+      document.removeEventListener("pointermove", move);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
 }
 
 /** Sağ kenarda kaydırma ilerleme rayı (yalnızca geniş ekranda). */
@@ -311,7 +305,7 @@ export function DrawRule({ className, dotted = false }) {
       initial={{ scaleX: 0 }}
       whileInView={{ scaleX: 1 }}
       viewport={{ once: true }}
-      transition={{ duration: 1, ease: EASE_IN_OUT }}
+      transition={{ duration: 0.38, ease: EASE_IN_OUT }}
     />
   );
 }

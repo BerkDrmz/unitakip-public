@@ -27,7 +27,7 @@ let snapshot = { mode, resolved: resolveTheme(mode) };
 
 function syncMeta() {
   const meta = typeof document !== "undefined" && document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", snapshot.resolved === "dark" ? "#0e1014" : "#f4f0e8");
+  if (meta) meta.setAttribute("content", snapshot.resolved === "dark" ? "#09090b" : "#fafafa");
 }
 syncMeta();
 
@@ -37,7 +37,13 @@ function refresh() {
   listeners.forEach((l) => l());
 }
 
-media?.addEventListener("change", () => mode === "system" && refresh());
+writeAttribute(mode);
+media?.addEventListener("change", () => {
+  if (mode === "system") {
+    writeAttribute(mode);
+    refresh();
+  }
+});
 // Başka bir sekmede tema değişirse bu sekme de uysun
 if (typeof window !== "undefined")
   window.addEventListener("storage", (e) => {
@@ -49,8 +55,7 @@ if (typeof window !== "undefined")
 
 function writeAttribute(next) {
   const root = document.documentElement;
-  if (next === "system") root.removeAttribute("data-theme");
-  else root.setAttribute("data-theme", next);
+  root.setAttribute("data-theme", resolveTheme(next));
 }
 
 function apply(next) {
@@ -83,7 +88,7 @@ export function setTheme(next, origin) {
     .then(() =>
       document.documentElement.animate(
         { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${radius}px at ${x}px ${y}px)`] },
-        { duration: 560, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" },
+        { duration: 340, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" },
       ),
     )
     .catch(() => {});

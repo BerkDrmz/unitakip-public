@@ -52,7 +52,7 @@ function WindowsLogin() {
         </>
       ) : <p>Tek komut için kendi panelinin HTTPS adresini aç.</p>}
       <ol className="list-decimal space-y-1.5 ps-5">
-        <li>Açılan UniTakip penceresinde panel adresini kontrol et ve Gmail kodunla giriş yap.</li>
+        <li>Açılan Kadran penceresinde panel adresini kontrol et ve Gmail kodunla giriş yap.</li>
         <li>ÜBYS’de <strong>e-Devlet ile Giriş</strong>’i seç. Bilgilerini yalnızca <strong>giris.turkiye.gov.tr</strong> ekranına gir.</li>
         <li>ÜBYS’ye dönünce PowerShell’de Enter’a bas. Aktarım adresini kontrol et ve onaylamak için <strong>e</strong> yazıp Enter’a bas.</li>
       </ol>

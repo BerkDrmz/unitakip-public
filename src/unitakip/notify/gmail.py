@@ -35,7 +35,7 @@ def run_oauth_flow(client_secret_path: Path, store: SessionStore, *, drive: bool
     flow = InstalledAppFlow.from_client_config(client_config, scopes)
     creds = flow.run_local_server(port=0, open_browser=True, prompt="consent", access_type="offline",
                                   authorization_prompt_message="Tarayıcıda Google hesabınla onay ver: {url}",
-                                  success_message="UniTakip yetkilendirildi. Bu pencereyi kapatabilirsin.")
+                                  success_message="Kadran yetkilendirildi. Bu pencereyi kapatabilirsin.")
     if not creds.refresh_token:
         raise RuntimeError("Google yenileme token'ı vermedi. Uygulama erişimini kaldırıp tekrar dene.")
     record = {"authorized_user": json.loads(creds.to_json()), "scopes": scopes}

@@ -3,7 +3,7 @@ import { extractText, getDocumentProxy } from 'unpdf';
 import { SiteClient } from './http.js';
 import { readBtbsPdf } from './btbs-pdf.js';
 import { examType } from './academic.js';
-import { queueNotice } from './core.js';
+import { examPanelLink, queueNotice } from './core.js';
 
 const ACADEMIC_INDEX = 'https://oidb.bartin.edu.tr/hizli-baglantilar/akademik-takvim.html';
 const DEPARTMENT = 'https://btbs.bartin.edu.tr';
@@ -249,7 +249,7 @@ function queueScheduleRevisions(state, program, schedule, known, now, selected =
   }
   const title = confirming ? 'Final programı kesinleşti' :
     selected ? 'Bütünleme programın güncellendi' : 'Final programın güncellendi';
-  const panel = state.panelURL ? new URL('/#/teslimler', state.panelURL).href : program.url;
+  const panel = state.panelURL ? examPanelLink(state.panelURL) : program.url;
   const summary = lines.slice(0, 10);
   if (lines.length > 10) summary.push(`… ve ${lines.length - 10} ders daha`);
   if (confirming) summary.unshift(`${program.term} dönemi final programı kesinleşti.`);
@@ -329,7 +329,7 @@ export function queueExamNotifications(state, now) {
     const schedule = ownExams(state, program).filter(item => item.endAt >= now - DAY);
     const rows = Object.fromEntries(schedule.map(item => [item.code, examSlot(item)]));
     const known = tracked[program.key];
-    const panel = state.panelURL ? new URL('/#/teslimler', state.panelURL).href : program.url;
+    const panel = state.panelURL ? examPanelLink(state.panelURL) : program.url;
     if (!known) {
       queueNotice(state, `final-mail/${program.key}/published`, 'system', 'Final programı açıklandı',
         `${program.term} dönemi final programı yayımlandı.${program.draft ? ' Program taslaktır, tarihler ve derslikler değişebilir.' : ''}

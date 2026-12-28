@@ -5,7 +5,7 @@ import path from 'node:path';
 import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { emptyState, digest } from '../src/core.js';
-import { queueDeadlineReminders, deadlines } from '../src/health.js';
+import { queueDeadlineReminders, queueStatusReport, deadlines } from '../src/health.js';
 import { buildCalendar, issueCalendarToken, verifyCalendarToken, matchesCalendarToken, CALENDAR_PATH } from '../src/calendar.js';
 import { panelAction, dashboard } from '../src/panel.js';
 
@@ -109,6 +109,8 @@ test('calendar feed: valid iCalendar, escaped and folded, only due items of acti
   }, sites);
   const ics = buildCalendar(state, NOW);
   assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
+  assert.match(ics, /X-WR-CALNAME:Kadran\r\n/);
+  assert.ok(ics.includes('PRODID:-//UniTakip//Son tarihler//TR\r\n'));
   assert.equal(ics.match(/BEGIN:VEVENT/g).length, 3);
   assert.doesNotMatch(ics, /Eski|Duyuru|Duraklatılan|javascript/);
   for (const line of ics.split('\r\n')) assert.ok(new TextEncoder().encode(line).length <= 75, line);
@@ -217,9 +219,11 @@ test('native Worker: calendar link and liveness endpoint end to end', async () =
     assert.match(feed.headers.get('content-type'), /^text\/calendar/);
     assert.match(await feed.text(), /SUMMARY:Son teslim · Rapor/);
     const split = view => 'https://test' + enabled.calendar.path.replace(/\.ics$/, '.' + view + '.ics');
-    assert.match(await (await mf.dispatchFetch(split('dates'))).text(), /SUMMARY:Son teslim · Rapor/);
+    const dates = await (await mf.dispatchFetch(split('dates'))).text();
+    assert.match(dates, /X-WR-CALNAME:Kadran · Sınav ve teslim/);
+    assert.match(dates, /SUMMARY:Son teslim · Rapor/);
     const study = await (await mf.dispatchFetch(split('study'))).text();
-    assert.match(study, /X-WR-CALNAME:UniTakip · Çalışma/);
+    assert.match(study, /X-WR-CALNAME:Kadran · Çalışma/);
     assert.doesNotMatch(study, /Rapor/);
     // Yenilenen bağlantıda eskisi hemen geçersizdir; kapatınca yenisi de.
     const rotated = await (await mf.dispatchFetch('https://test/api/calendar', { method: 'POST', headers: user, body: '{"action":"rotate"}' })).json();
@@ -331,8 +335,8 @@ test('final publication has its own mail and revisions show only changed slots f
   assert.equal(state.pending.announcement, undefined);
   assert.equal(notices().length, 1);
   await send(NOW);
-  assert.equal(sent[0].subject, '[UniTakip] Final programı açıklandı');
-  assert.match(sent[0].body, /Takvim: https:\/\/panel\.example\.org\/#\/teslimler/);
+  assert.equal(sent[0].subject, '[Kadran] Final programı açıklandı');
+  assert.ok(sent[0].body.includes('Takvim: https://panel.example.org/#/duyurular/sinav'));
 
   const dueAt = Date.parse('2027-01-09T09:00:00+03:00');
   const own = { code: 'BTS305', dueAt, endAt: dueAt + HOUR, location: '103' };
@@ -353,7 +357,8 @@ test('final publication has its own mail and revisions show only changed slots f
   queueExamNotifications(state, NOW + 4);
   assert.equal(notices().length, 1);
   await send(NOW + 4);
-  assert.equal(sent[1].subject, '[UniTakip] Final programın güncellendi');
+  assert.equal(sent[1].subject, '[Kadran] Final programın güncellendi');
+  assert.ok(sent[1].body.includes('Takvim: https://panel.example.org/#/duyurular/sinav'));
   assert.match(sent[1].body, /İşletim Sistemleri: Gün 9 Ocak → 10 Ocak · Saat 09:00–10:00 → 11:00–12:00 · Derslik 103 → 106/);
   assert.doesNotMatch(sent[1].body, /BTS101|115|116/);
   queueExamNotifications(state, NOW + 5);
@@ -402,7 +407,8 @@ test('retake revision mail follows the saved selection and removal cancels the q
   let mail;
   await flushQueue(state, { save: store.save, quota: () => 1,
     send: async (name, group) => { mail = digest(name, group, String); } }, NOW + 3);
-  assert.equal(mail.subject, '[UniTakip] Bütünleme programın güncellendi');
+  assert.equal(mail.subject, '[Kadran] Bütünleme programın güncellendi');
+  assert.ok(mail.body.includes('Takvim: https://panel.example.org/#/duyurular/sinav'));
   assert.match(mail.body, /^• İşletim Sistemleri: Derslik 103 → B06\n/);
   assert.doesNotMatch(mail.body, /Saat|Gün |Bilgisayar Ağları|106/);
   queueExamNotifications(state, NOW + 4);
@@ -416,8 +422,52 @@ test('retake revision mail follows the saved selection and removal cancels the q
   assert.deepEqual(notices(), []);
 
   const demo = digest('Sistem', [retakeDemoNotice()], String);
-  assert.match(demo.subject, /^\[UniTakip\] DEMO/);
+  assert.match(demo.subject, /^\[Kadran\] DEMO/);
   assert.match(demo.body, /Saat 09:00–10:00 → 11:00–12:00 · Derslik 103 → 106/);
+});
+
+test('assignment status: marked on the panel, shown in the dashboard, and done assignments are not reminded', async () => {
+  const sites = [{ id: 'sanal', name: 'Sanal Öğrenme', base_url: 'https://sanalogrenme.bartin.edu.tr/', type: 'moodle' }];
+  const state = stateWith({ sanal: [
+    { id: 'a1', kind: 'assignment', title: 'Rapor', course: 'Ağlar', dueAt: NOW + 20 * HOUR },
+    { id: 'q1', kind: 'quiz', title: 'Quiz', course: 'Ağlar', dueAt: NOW + 20 * HOUR },
+  ] }, sites);
+  const store = { save: async () => {} }, db = {};
+  assert.equal(queueDeadlineReminders(state, state.sites, NOW), 2);
+  // Yalnızca bilinen ödevler işaretlenebilir: quiz, uydurma kimlik ve geçersiz değer reddedilir.
+  for (const payload of [{ id: 'sanal/q1', done: true }, { id: 'sanal/yok', done: true }, { id: 'sanal/a1', done: 'evet' }, { done: true }])
+    await assert.rejects(panelAction('assignment-status', payload, state, store, db, NOW), (e) => e.code === 'config');
+  await panelAction('assignment-status', { id: 'sanal/a1', done: true }, state, store, db, NOW + 1);
+  assert.deepEqual(state.assignmentStatus, { 'sanal/a1': { done: true, at: NOW + 1 } });
+  // Bekleyen ödev hatırlatması hemen düşer; quiz hatırlatması kalır.
+  assert.deepEqual(reminders(state).map((change) => change.item.title), ['Quiz · 24 saatten az kaldı: Quiz']);
+  assert.equal(queueDeadlineReminders(state, state.sites, NOW + 18 * HOUR), 1);
+  assert.match(reminders(state).at(-1).item.title, /^Quiz · 3 saatten/);
+  const config = { platforms: { sanal: { token: 't' } } };
+  const task = (data) => data.tasks.find((entry) => entry.id === 'sanal/a1');
+  assert.equal(task(dashboard(config, state)).done, true);
+  // "Yapılmadı" işareti saklanır ve hatırlatmayı engellemez; null işareti kaldırır.
+  await panelAction('assignment-status', { id: 'sanal/a1', done: false }, state, store, db, NOW + 2);
+  assert.equal(task(dashboard(config, state)).done, false);
+  assert.equal(queueDeadlineReminders(state, state.sites, NOW + 18 * HOUR), 1);
+  await panelAction('assignment-status', { id: 'sanal/a1', done: null }, state, store, db, NOW + 3);
+  assert.equal(task(dashboard(config, state)).done, undefined);
+  assert.deepEqual(state.assignmentStatus, {});
+});
+
+test('daily summary leaves assignments marked done out of the upcoming deadlines', () => {
+  const evening = Date.parse('2026-12-01T19:00:00Z');
+  const state = stateWith({ sanal: [
+    { id: 'a1', kind: 'assignment', title: 'Yapılan Rapor', course: 'Ağlar', dueAt: evening + 2 * HOUR },
+    { id: 'a2', kind: 'assignment', title: 'Bekleyen Rapor', course: 'Ağlar', dueAt: evening + 3 * HOUR },
+  ] });
+  state.assignmentStatus = { 'sanal/a1': { done: true, at: evening }, 'sanal/a2': { done: false, at: evening } };
+  state.activity = [{ platform: 'sanal', type: 'new', category: 'assignment', title: 'Yeni ödev', sentAt: evening - HOUR }];
+  queueStatusReport(state, { platforms: {} }, evening);
+  const summary = Object.values(state.pending).find((change) => change.noticeKey?.startsWith('status/daily/'));
+  assert.ok(summary, 'daily summary queued');
+  assert.match(summary.item.body, /Bekleyen Rapor/);
+  assert.doesNotMatch(summary.item.body, /Yapılan Rapor/);
 });
 
 test('a failed reminder retry keeps current room information and yields to the next stage', () => {

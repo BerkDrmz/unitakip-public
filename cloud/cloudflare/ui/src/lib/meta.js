@@ -1,4 +1,4 @@
-import { Bell, Megaphone, CalendarClock, FolderOpen, Globe, GraduationCap, Settings2, Sun } from "lucide-react";
+import { Bell, Newspaper, LayoutDashboard, FolderOpen, Globe, GraduationCap, Megaphone, Settings2 } from "lucide-react";
 
 /*
   Site kaydı panel verisinden (data.sites) beslenir; site sayısı ve adları kuruluma göre değişir.
@@ -11,7 +11,7 @@ const PRESET_COLORS = {
   "bartin-ubys": "var(--ubys)",
 };
 const LEGACY_COLORS = { sanal: "var(--sanal)", ogreniyorum: "var(--ogreniyorum)", ubys: "var(--ubys)" };
-const PALETTE = ["#c2410c", "#0e7490", "#a21caf", "#4d7c0f", "#be123c", "#7c3aed", "#b45309", "#0f766e", "#1d4ed8"];
+const PALETTE = ["#c2410c", "#0e7490", "#a23f1a", "#4d7c0f", "#be123c", "#3d665f", "#b45309", "#0f766e", "#1d4ed8"];
 
 const hashIndex = (id) => [...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % PALETTE.length;
 const shortName = (name) => {
@@ -37,23 +37,27 @@ export function setSites(list) {
   );
 }
 export const siteList = () => [...registry.values()];
-export const platformLabel = (id) => registry.get(id)?.name || ({ "bartin-calendar": "Bartın Üniversitesi", "bartin-department": "BTBS" })[id] || (id === "system" ? "UniTakip" : id || "");
+export const platformLabel = (id) => registry.get(id)?.name || ({ "bartin-calendar": "Bartın Üniversitesi", "bartin-department": "BTBS" })[id] || (id === "system" ? "Kadran" : id || "");
 export const platformColor = (id) => registry.get(id)?.color || LEGACY_COLORS[id] || "var(--ink-3)";
 /** Süzgeç seçenekleri: [id, kısa ad, nokta rengi için id]. Tek site varsa süzgeç gereksizdir. */
-export const platformOptions = () => [["all", "Tümü"], ...siteList().map((site) => [site.id, site.short, site.id])];
+export function platformOptions(records) {
+  const present = records && new Set(records.map(record => record.platform));
+  const sites = siteList().filter(site => !present || present.has(site.id));
+  return [["all", "Tümü"], ...sites.map(site => [site.id, site.short, site.id])];
+}
 
 export const ROUTES = [
-  { id: "bugun", label: "Bugün", icon: Sun, title: "Bugün" },
-  { id: "teslimler", label: "Teslimler", icon: CalendarClock, title: "Ödevler ve sınavlar" },
-  { id: "duyurular", label: "Duyurular", icon: Megaphone, title: "Duyurular" },
+  { id: "bugun", label: "Bugün", icon: LayoutDashboard, title: "Bugün" },
+  { id: "duyurular", label: "Duyurular", icon: Megaphone, title: "Duyurular", keywords: "teslimler ödevler sınavlar" },
   { id: "notlar", label: "Notlar", icon: GraduationCap, title: "Notlar" },
   { id: "dosyalar", label: "Dosyalar", icon: FolderOpen, title: "Ders dosyaları" },
+  { id: "akis", label: "Akış", icon: Newspaper, title: "Haberler ve site değişiklikleri" },
   { id: "siteler", label: "Siteler", icon: Globe, title: "Takip edilen siteler" },
   { id: "bildirimler", label: "Bildirimler", icon: Bell, title: "Bildirimler" },
   { id: "ayarlar", label: "Ayarlar", icon: Settings2, title: "Ayarlar" },
 ];
-// Mobil alt çubukta 6 sekme; bildirimler üst çubuktaki zilden, siteler Ayarlar ve Bugün sayfasından açılır
-export const MOBILE_ROUTES = ROUTES.filter((r) => !["bildirimler", "siteler"].includes(r.id));
+// Diğer ekranlar mobil menüden açılır.
+export const MOBILE_ROUTES = ROUTES.filter(r => ["bugun", "duyurular", "notlar", "akis"].includes(r.id));
 
 export const FEATURE_KEYS = ["announcements", "files", "assignments", "exams", "grades"];
 export const FEATURE_NAMES = {

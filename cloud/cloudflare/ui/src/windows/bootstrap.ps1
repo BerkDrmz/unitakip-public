@@ -51,10 +51,10 @@
       $exe = Wait-UniTakipWinGet;
       if ($exe) { return $exe };
     } catch { Write-Warning $_.Exception.Message };
-    throw 'WinGet kurulamadi. UniTakip panelindeki elle kurulum adimlarini kullan.';
+    throw 'WinGet kurulamadi. Kadran panelindeki elle kurulum adimlarini kullan.';
   };
   try {
-    Write-Host "UniTakip - $panel";
+    Write-Host "Kadran - $panel";
     Invoke-WebRequest -UseBasicParsing -Uri ($panel + $asset) -MaximumRedirection 0 -OutFile $file;
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $sha) { throw 'Dosya dogrulanamadi. Paneli yenileyip komutu tekrar kopyala.' };
     $python = Find-UniTakipPython;

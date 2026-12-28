@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { browserResourceURL, contentLinks, emptyState, mergeSnapshot, parsePage, parseUbysAnnouncements,
   parseUbysHomeworks, parseUbysCourse, panelLink } from '../src/core.js';
 import { hash } from '../src/hash.js';
-import { dashboard, fileSource } from '../src/panel.js';
+import { queueDeadlineReminders } from '../src/health.js';
+import { dashboard, fileSource, panelAction } from '../src/panel.js';
 import { fileDownload } from '../src/runtime.js';
 import { classroomItem } from '../src/classroom.js';
 import { moodleSnapshot } from '../src/moodle.js';
@@ -24,19 +25,96 @@ function project(items) {
   return { state, data: dashboard(config, state) };
 }
 
-test('ÜBYS project spreadsheet opens directly and is also listed once under assignment files', () => {
-  const html = '<table id="announcementTable"><tbody><tr><td>1</td><td>01.11.2026</td><td>Dönem projesi grupları</td><td><p>' + excel + '</p><p>Gruplar</p></td></tr></tbody></table>';
-  const items = parseUbysAnnouncements(html, url, { id: 'a' }, 'Ders');
-  const { state, data } = project(items);
+function courseNotice(title, body, course = 'Bilgisayar Ağları') {
+  const html = `<table id="announcementTable"><tbody><tr><td>1</td><td>05.12.2026</td>
+    <td>${title}</td><td>${body}</td></tr></tbody></table>`;
+  return parseUbysAnnouncements(html, url, { id: course }, course)[0];
+}
+
+test('ÜBYS notice keeps the PDF, links and stated deadline without creating an assignment or file row', async () => {
+  const item = courseNotice('Grup çalışması', `Ödev için gruplar: ${excel} <a href="${form}">Form</a>
+    <a href="/files/yonerge.pdf">Yönerge</a> Son teslim: 18.12.2026 saat 16:30`);
+  const { data, state } = project([item]);
+  assert.deepEqual(data.tasks, []);
+  assert.deepEqual(data.exams, []);
+  assert.deepEqual(data.materials, []);
+  const [notice] = data.sites[0].announcements;
+  assert.equal(notice.deadline, '18.12.2026 16:30');
+  assert.equal(notice.assignment, undefined);
+  assert.equal(notice.dueAt, undefined);
+  assert.equal(notice.files.length, 1);
+  assert.deepEqual(notice.links.map(link => link.url).sort(), [excel, form].sort());
+  assert.equal(fileSource(state, new URL(notice.files[0].download, base).searchParams.get('id')).url, base + '/files/yonerge.pdf');
+  await assert.rejects(panelAction('assignment-status', { id: 'ubys/' + item.id, done: true }, state, {}, {}), { code: 'config' });
+  assert.deepEqual(state.pending, {});
+});
+
+test('ÜBYS added as a custom webpage keeps final project attachments out of exams and files too', () => {
+  const item = courseNotice('Final projesi ödevi', '<a href="/files/proje.pdf">Proje</a> Son teslim: 18.12.2026');
+  const { state } = project([item]);
+  state.sites[0].preset = null;
+  const data = dashboard(config, state);
+  const [notice] = data.sites[0].announcements;
+  assert.equal(notice.deadline, '18.12.2026');
+  assert.equal(notice.category, undefined);
+  assert.equal(notice.files.length, 1);
+  assert.equal(data.platforms[0].counts.files, 0);
+  assert.deepEqual(data.materials, []);
+  assert.deepEqual(data.tasks, []);
+  assert.deepEqual(data.exams, []);
+});
+
+test('ÜBYS legacy plain link is visible without treating the publication or lecture date as a deadline', () => {
+  const item = courseNotice('Ders bilgisi', '07.12.2026 tarihli dersin grup ödevi ' + form);
+  delete item.links;
+  const { data } = project([item]);
+  const [notice] = data.sites[0].announcements;
+  assert.equal(notice.links[0].url, form);
+  assert.equal(notice.deadline, undefined);
+  assert.deepEqual(data.tasks, []);
+  assert.deepEqual(data.materials, []);
+});
+
+test('A ÜBYS resource notice does not enqueue a submission reminder or suppress an actual homework', () => {
+  const now = Date.parse('2027-01-05T10:00:00+03:00');
+  const notice = courseNotice('Grup ödevi', 'Liste ' + excel);
+  notice.dueAt = now + 2 * 3600000;
+  const { state } = project([notice]);
+  assert.equal(queueDeadlineReminders(state, state.sites, now), 0);
+  const [real] = parseUbysHomeworks({ Homeworks: [{ Name: 'Rapor', Id: 3 }] }, url, { id: 'a' }, 'Ağlar');
+  real.dueAt = notice.dueAt;
+  state.platforms.ubys.items[real.id] = { item: real };
+  assert.equal(queueDeadlineReminders(state, state.sites, now), 1);
+  assert.match(Object.values(state.pending)[0].item.title, /Rapor/);
+});
+
+test('ÜBYS notices stay separate from an identically named homework and preserve its status and due date', () => {
+  const [homework] = parseUbysHomeworks({ Homeworks: [{ Name: 'Rapor', Id: 1, Description: word }] }, url, { id: 'a' }, 'Ağlar');
+  homework.dueAt = Date.parse('2027-02-05T14:00:00+03:00');
+  const notice = courseNotice('Rapor', excel + ' ' + form, 'Ağlar');
+  for (const items of [[notice, homework], [homework, notice]]) {
+    const { state } = project(items);
+    state.assignmentStatus = { ['ubys/' + homework.id]: { done: true, at: 123 } };
+    const { tasks, materials, sites } = dashboard(config, state);
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].id, 'ubys/' + homework.id);
+    assert.equal(tasks[0].done, true);
+    assert.equal(tasks[0].dueAt, homework.dueAt);
+    assert.deepEqual(tasks[0].links.map(link => link.url), [word]);
+    assert.deepEqual(materials.map(file => file.url), [word]);
+    assert.deepEqual(sites[0].announcements[0].links.map(link => link.url).sort(), [excel, form].sort());
+  }
+});
+
+test('ÜBYS project spreadsheet opens directly from announcements only', () => {
+  const item = courseNotice('Dönem projesi grupları', '<p>' + excel + '</p><p>Gruplar</p>');
+  const { data } = project([item]);
   const [notice] = data.sites[0].announcements;
   assert.equal(notice.assignment, undefined);
   assert.deepEqual(notice.links, [{ url: excel, title: 'school.sharepoint.com', type: 'Excel' }]);
-  assert.equal(data.materials.length, 1);
-  const [file] = data.materials;
-  assert.equal(file.url, excel);
-  assert.equal(file.assignmentTitle, notice.title);
-  assert.equal(fileSource(state, file.id), null);
-  assert.equal(panelLink('https://panel.example.org', items[0]), 'https://panel.example.org/#/duyurular');
+  assert.deepEqual(data.materials, []);
+  assert.deepEqual(data.tasks, []);
+  assert.equal(panelLink('https://panel.example.org', item), 'https://panel.example.org/#/duyurular/duyuru');
 });
 
 test('homework descriptions keep Word, forms and exact Google sheet tabs without fabricating named attachments', () => {
@@ -54,7 +132,7 @@ test('homework descriptions keep Word, forms and exact Google sheet tabs without
   assert.ok(data.materials.every(m => !m.download && m.assignmentTitle === 'Ödev'));
 });
 
-test('only a unique archived assignment with the exact filename and course can supplement a name-only homework', () => {
+test('archived announcement files stay on their notice even if homework has the same filename and course', () => {
   const [task] = parseUbysHomeworks({ Homeworks: [{ Name: 'Proje', Id: 1, Files: [{ File: { Name: 'Şablon.pdf' } }] }] }, url, { id: 'a' }, 'Ağlar');
   const { state } = project([task]);
   const files = () => dashboard(config, state).tasks[0].files;
@@ -68,8 +146,11 @@ test('only a unique archived assignment with the exact filename and course can s
   add('first', 'Diğer ders');
   assert.equal(files(), undefined);
   add('second', 'Ağlar');
-  const [match] = files();
-  assert.ok(match.matchedByName && match.archived && match.pdf);
+  assert.equal(files(), undefined);
+  const view = dashboard(config, state);
+  assert.deepEqual(view.materials, []);
+  const [match] = view.sites[0].announcements.find(item => item.course === 'Ağlar').files;
+  assert.ok(match.archived && match.pdf);
   assert.equal(fileSource(state, new URL(match.download, base).searchParams.get('id')).archived.sha, 'second');
   add('third', 'Ağlar');
   assert.equal(files(), undefined);
@@ -177,7 +258,9 @@ test('plain web addresses stay clickable through parser and panel with punctuati
   const old = { ...task, links: undefined };
   const notice = { ...old, id: 'notice', title: 'Final sınavı', kind: 'announcement' };
   const { data } = project([old, notice]);
-  for (const item of [data.tasks[0], data.exams[0], data.sites[0].announcements[0]]) {
+  assert.deepEqual(data.exams, []);
+  assert.equal(data.sites[0].announcements[0].category, 'exam');
+  for (const item of [data.tasks[0], data.sites[0].announcements[0]]) {
     assert.deepEqual(item.links.map(link => link.url), expected);
   }
   assert.equal(old.links, undefined);

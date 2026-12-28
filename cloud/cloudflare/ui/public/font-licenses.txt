@@ -1,4 +1,4 @@
-UniTakip paneli aşağıdaki yazı tiplerini kendi sunucusundan sunar (SIL Open Font License 1.1).
+Kadran paneli aşağıdaki yazı tiplerini kendi sunucusundan sunar (SIL Open Font License 1.1).
 
 === Crimson Pro ===
 Copyright 2018 The Crimson Pro Project Authors (https://github.com/Fonthausen/CrimsonPro) CrimsonPro-Italic[wght].ttf: Copyright 2018 The Crimson Pro Project Authors (https://github.com/Fonthausen/CrimsonPro)

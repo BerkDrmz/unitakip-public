@@ -76,7 +76,7 @@ export function CalendarSetup({ calendar, program, busy, onAction, platform, onP
       <p className="text-sm leading-relaxed text-ink-2" aria-live="polite">
         {stage === 0 ? "Önce çalışma takvimini onayla. Sonra buraya dönüp aynı düğmeyle sınav takvimini aç."
           : stage === 1 ? "Çalışma takvimini onayladıysan şimdi sınav ve teslim takvimini ekle."
-          : "Takvim uygulamanda iki UniTakip aboneliğini kontrol et. İkisi de görünüyorsa kurulum tamam."}
+          : "Takvim uygulamanda iki Kadran aboneliğini kontrol et. İkisi de görünüyorsa kurulum tamam."}
       </p>
       {__LOCAL_PREVIEW__ && <p className="text-sm text-ink-3">Demo modunda takvim uygulaması açılmaz.</p>}
       <Button ref={trigger} className="w-full" busy={busy} onClick={advance} icon={stage === 1 ? ArrowRight : CalendarDays}>

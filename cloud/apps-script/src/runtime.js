@@ -60,7 +60,7 @@ class DriveStore {
   initialize() {
     if (this.properties.getProperty('UNITAKIP_STATE_FILE')) return;
     let folder = this.properties.getProperty('UNITAKIP_FOLDER');
-    if (!folder) { folder = this.create('UniTakip — Özel Bulut Takibi', 'application/vnd.google-apps.folder'); this.properties.setProperty('UNITAKIP_FOLDER', folder); }
+    if (!folder) { folder = this.create('Kadran — Özel Bulut Takibi', 'application/vnd.google-apps.folder'); this.properties.setProperty('UNITAKIP_FOLDER', folder); }
     const id = this.create('takip-durumu.enc', 'text/plain', folder);
     this.write(id, this.cipher.seal(JSON.stringify(emptyState()), nonce()));
     // Publish the pointer only after the initial state has been saved successfully.
@@ -170,12 +170,12 @@ function sendDigest(config, state, store, platformName, group) {
       attachments.push(store.blob(saved.driveId, saved.name)); total += saved.size;
     } else mail.body += `\nArşiv: https://drive.google.com/file/d/${saved.driveId}/view`;
   }
-  try { MailApp.sendEmail({ to: config.to, subject: mail.subject, body: mail.body, htmlBody: mail.html, attachments, name: 'UniTakip' }); }
+  try { MailApp.sendEmail({ to: config.to, subject: mail.subject, body: mail.body, htmlBody: mail.html, attachments, name: 'Kadran' }); }
   catch {
     if (!attachments.length) throw new MonitorError('mail', 'E-posta gönderilemedi; bildirim kuyrukta kaldı.');
     // An oversized/rejected attachment must not block all other changes.
     const links = [...files].map((id) => `https://drive.google.com/file/d/${id}/view`).join('\n');
-    MailApp.sendEmail({ to: config.to, subject: mail.subject, body: `${mail.body}\n\nDosyalar özel Drive arşivinde:\n${links}`, name: 'UniTakip' });
+    MailApp.sendEmail({ to: config.to, subject: mail.subject, body: `${mail.body}\n\nDosyalar özel Drive arşivinde:\n${links}`, name: 'Kadran' });
   }
 }
 
@@ -284,16 +284,16 @@ export function scheduledCheck() {
       try {
         const { config } = configuration();
         if (MailApp.getRemainingDailyQuota() > 0) {
-          MailApp.sendEmail(config.to, '[UniTakip] Bulut kontrolü tamamlanamadı', `Kontrol kodu: ${error.code || 'runtime'}. Önceki kayıtlar sıfırlanmadı. Apps Script izinlerini, çalışma kaydını ve Drive kotasını kontrol et.`);
+          MailApp.sendEmail(config.to, '[Kadran] Bulut kontrolü tamamlanamadı', `Kontrol kodu: ${error.code || 'runtime'}. Önceki kayıtlar sıfırlanmadı. Apps Script izinlerini, çalışma kaydını ve Drive kotasını kontrol et.`);
           props().setProperty('UNITAKIP_FATAL_DAY', day);
         }
       } catch { /* Google also reports failed clock-trigger executions to the owner. */ }
     }
-    throw new Error(`UniTakip kontrolü tamamlanamadı (${error.code || 'runtime'}); gizli değerler loglanmadı.`);
+    throw new Error(`Kadran kontrolü tamamlanamadı (${error.code || 'runtime'}); gizli değerler loglanmadı.`);
   } finally { lock.releaseLock(); }
 }
 
 export function stopTracking() {
   for (const trigger of ScriptApp.getProjectTriggers()) if (trigger.getHandlerFunction() === 'scheduledCheck') ScriptApp.deleteTrigger(trigger);
-  console.log('Yalnızca UniTakip tetikleyicisi durduruldu; kayıtlar ve arşiv korundu.');
+  console.log('Yalnızca Kadran tetikleyicisi durduruldu; kayıtlar ve arşiv korundu.');
 }

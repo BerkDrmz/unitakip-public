@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#147d64"/><path d="M11 12v10a6 6 0 0 0 12 0V12m0 0h6m-3-3v6" fill="none" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>:root { color: #0a0a0b; background: transparent } @media (prefers-color-scheme: dark) { :root { color: #fafafa } path { stroke: #0a0a0b } }</style>
+  <rect x="1" y="1" width="30" height="30" rx="9" fill="currentColor"/>
+  <path d="m10 16.6 4.1 4.1 8-9.4" fill="none" stroke="#fafafa" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

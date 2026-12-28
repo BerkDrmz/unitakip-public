@@ -1,4 +1,3 @@
-import { AnnouncementLinks, AnnouncementTitle } from "../components/announcement-links.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -7,19 +6,24 @@ import {
   ChevronDown,
   CircleDashed,
   ClipboardCopy,
+  FileText,
   Globe,
   KeyRound,
   Minus,
+  Newspaper,
   Pause,
   Pencil,
   Play,
   Plus,
   RefreshCw,
+  Rss,
+  ScanSearch,
   Sparkles,
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { Button, Card, Chip, Empty, PlatformDot, Sheet } from "../components/ui/primitives.jsx";
+import { Button, Card, Chip, Empty, PlatformDot, SearchField, Segmented, Sheet } from "../components/ui/primitives.jsx";
+import { AnnouncementLinks, AnnouncementTitle } from "../components/announcement-links.jsx";
 import { ClassroomConnect } from "../components/classroom-connect.jsx";
 import { RefreshSessionCommand, useCopy } from "../components/refresh-session-command.jsx";
 import { clean, relative } from "../lib/format.js";
@@ -27,6 +31,7 @@ import { FEATURE_KEYS, FEATURE_NAMES, platformHealth, siteTestFailure } from "..
 import { buildAdaptationPrompt } from "../lib/prompt.js";
 import { cn } from "../lib/utils.js";
 import { PageHeader } from "./page-header.jsx";
+import { isWebSource } from "./updates.jsx";
 
 /*
   Takip edilen siteler. Burada gösterilen her şey panel projeksiyonundan gelir: gizli alan
@@ -42,6 +47,22 @@ const LEVEL = {
 };
 
 const TYPE_LABEL = { moodle: "Moodle", webpages: "Web sayfası", classroom: "Google Classroom" };
+
+const TEST_LABEL = { ...FEATURE_NAMES, news: "Haber" };
+const TRACKING_OPTIONS = [
+  ["auto", "Otomatik", ScanSearch, "Okul siteleri tanınır. Diğer sitelerde haber akışı, başlıklar veya sayfa metni izlenir."],
+  ["news", "Haberler", Newspaper, "RSS, Atom veya haber başlıkları aranır. Başlıklar ayrı okunamazsa sayfa metni izlenir."],
+  ["page", "Sayfa", FileText, "Sayfadaki metin ve tablolar izlenir. Haber başlıkları ayrı kayıtlara bölünmez."],
+];
+
+function hostname(value) {
+  const address = value.trim();
+  try {
+    return new URL(/^https?:\/\//i.test(address) ? address : "https://" + address.replace(/^\/\//, "")).hostname;
+  } catch {
+    return "";
+  }
+}
 
 const TEST_MESSAGES = {
   classroom_setup: ["Classroom bağlantısı kurulmalı", "Apps Script ile bir defa bağlan. Okul hesabı izin verirse ödevler, materyaller ve duyurular düzenli aktarılır."],
@@ -211,7 +232,7 @@ function TestResult({ test, historical = false, initialized = false }) {
         <p className="mt-2 flex flex-wrap gap-1.5">
           {counts.map(([key, n]) => (
             <Chip key={key} tone="calm">
-              {FEATURE_NAMES[key] || key} · {n}
+              {TEST_LABEL[key] || key} · {n}
             </Chip>
           ))}
         </p>
@@ -222,7 +243,7 @@ function TestResult({ test, historical = false, initialized = false }) {
           <ul className="divide-y divide-rule/60 rounded-2xl border border-rule bg-card">
             {test.preview.map((item, i) => (
               <li key={i} className="flex items-baseline gap-3 px-3 py-2">
-                <span className="w-16 shrink-0 text-xs text-ink-3">{FEATURE_NAMES[item.kind] || "Öğe"}</span>
+                <span className="w-16 shrink-0 text-xs text-ink-3">{TEST_LABEL[item.kind] || "Öğe"}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm wrap-anywhere">{clean(item.title) || "Başlıksız"}</span>
                   {item.course && <span className="block text-xs wrap-anywhere text-ink-3">{clean(item.course)}</span>}
@@ -232,8 +253,8 @@ function TestResult({ test, historical = false, initialized = false }) {
           </ul>
         </div>
       )}
-      {test.ok && test.counts?.pageChanges > 0 && !test.counts?.announcements && (
-        <p className="mt-2 text-sm text-ink-3">Sayfanın metni izleniyor. Duyurular bu sayfada ayrı kayıtlar olarak okunamıyor.</p>
+      {test.ok && test.counts?.pageChanges > 0 && !test.counts?.announcements && !test.counts?.news && (
+        <p className="mt-2 text-sm text-ink-3">Sayfa metni izleniyor. Değişiklikler sayfa bazında bildirilir.</p>
       )}
       {test.ok && test.items > 0 && !initialized && (
         <p className="mt-2 text-sm text-ink-3">İlk tarama mevcut içeriği kaydeder. Bildirimler sonraki değişikliklerle başlar.</p>
@@ -245,8 +266,10 @@ function TestResult({ test, historical = false, initialized = false }) {
   );
 }
 
+const needsReconnect = site => !site.paused && site.type !== "classroom" && needsLogin(site);
+
 /* ------------------------------------------------------------------ Site kartı */
-function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove }) {
+function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onTogglePause, onRemove, projectDirectory }) {
   const failedTest = siteTestFailure(site);
   const health = platformHealth({ ...site, error: site.error || failedTest, initialized: Boolean(site.lastSuccess) }, active);
   const unsupported = useMemo(
@@ -254,75 +277,170 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
     [site.capabilities],
   );
   const wantedMissing = (site.wants || []).filter((key) => unsupported.includes(key));
-  const code = site.error || failedTest || null;
+  const code = site.error || failedTest || (needsReconnect(site) ? "auth" : null);
   const login = needsLogin(site);
   const classroom = site.type === "classroom";
-  const problem = Boolean(code) || wantedMissing.length > 0;
+  const problem = Boolean(code && !login) || wantedMissing.length > 0;
   const [showAdapt, setShowAdapt] = useState(false);
-  const announcements = (site.announcements || []).filter(item => !item.assignment);
   const adaptable = !classroom && (problem || showAdapt);
 
+  const reconnect = needsReconnect(site);
+  const web = isWebSource(site);
+  const news = site.updates?.some(item => item.kind === "news") || site.lastTest?.counts?.news;
+  const testVisible = highlight || failedTest;
+  const announcements = site.announcements || [];
   return (
-    <Card as="article" className={cn("p-5 sm:p-6", site.paused && "opacity-80")} aria-labelledby={`site-${site.id}`}>
-      <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <PlatformDot platform={site.id} className="mt-2.5 size-2.5" />
-        <div className="min-w-0 flex-1">
-          <h2 id={`site-${site.id}`} className="font-display text-lg leading-snug font-semibold wrap-anywhere text-balance">
-            {site.name}
-          </h2>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
-            {site.url ? (
-              <a
-                href={site.url}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex min-w-0 items-center gap-1 font-medium wrap-anywhere text-ink-2 underline-offset-4 hover:underline"
-              >
-                {site.hostname}
-                <ArrowUpRight className="size-3" aria-hidden />
-              </a>
-            ) : (
-              <span>Adres yok</span>
-            )}
-            <span aria-hidden>·</span>
-            <span>{TYPE_LABEL[site.type] || site.type}</span>
-            {site.preset && (
-              <>
-                <span aria-hidden>·</span>
-                <span>Hazır şablon</span>
-              </>
-            )}
-            {site.origin !== "panel" && (
-              <>
-                <span aria-hidden>·</span>
-                <span title="Bu site bilgisayarındaki yapılandırmadan aktarıldı">Yerel yapılandırma</span>
-              </>
-            )}
-          </p>
-        </div>
-        {/* Dar ekranda durum etiketi uzun site adlarını sıkıştırmasın diye alt satıra iner */}
-        <div className="order-last w-full pl-[1.625rem] sm:order-none sm:w-auto sm:pl-0">
-          <Chip tone={health.tone} dot size="md">
-            {health.label}
-          </Chip>
-        </div>
-      </header>
+    <Card as="article" className={cn("p-4 sm:p-5", reconnect && "xl:col-span-2 xl:grid xl:grid-cols-2 xl:items-start xl:gap-6", site.paused && "opacity-80", highlight && "border-accent/50")} aria-labelledby={`site-${site.id}`}>
+      <div className="min-w-0">
+        <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
+          <PlatformDot platform={site.id} className="mt-2.5 size-2.5" />
+          <div className="min-w-0 flex-1">
+            <h2 id={`site-${site.id}`} className="scroll-mt-28 font-display text-lg leading-snug font-semibold wrap-anywhere text-balance">
+              {site.name}
+            </h2>
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
+              {site.url ? (
+                <a
+                  href={site.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-w-0 items-center gap-1 font-medium wrap-anywhere text-ink-2 underline-offset-4 hover:underline"
+                >
+                  {site.hostname}
+                  <ArrowUpRight className="size-3" aria-hidden />
+                </a>
+              ) : (
+                <span>Adres yok</span>
+              )}
+              <span aria-hidden>·</span>
+              <span>{web ? (news ? "Haber akışı" : site.trackingMode === "news" ? "Haber takibi" : "Sayfa takibi") : TYPE_LABEL[site.type] || site.type}</span>
+              {site.preset && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>Hazır şablon</span>
+                </>
+              )}
+              {site.origin !== "panel" && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span title="Bu site bilgisayarındaki yapılandırmadan aktarıldı">Yerel yapılandırma</span>
+                </>
+              )}
+            </p>
+          </div>
+          {/* Dar ekranda durum etiketi uzun site adlarını sıkıştırmasın diye alt satıra iner */}
+          <div className="order-last w-full pl-[1.625rem] sm:order-none sm:w-auto sm:pl-0">
+            <Chip tone={health.tone} dot size="md">
+              {health.label}
+            </Chip>
+          </div>
+        </header>
 
-      <p className="mt-3 text-xs text-ink-3">
-        {site.lastSuccess ? `Son başarılı kontrol ${relative(site.lastSuccess)}` : "Henüz takip kontrolünden geçmedi"}
-        {site.items ? ` · ${site.items} kayıt` : ""}
-        {site.retryReason === "session" ? " · Site giriş istedi. Oturum otomatik olarak tekrar kontrol edilecek."
-          : site.retryReason === "structure" ? " · İçerik yeniden okunacak. Son kayıtlar korunuyor."
-          : site.retrying ? " · Geçici bağlantı sorunu. Son kayıtlar korunuyor." : site.partialCount ? ` · ${site.partialCount} bölüm okunamadı` : ""}
-        {site.type === "webpages" && site.pagesCount ? ` · ${site.pagesCount} sayfa izleniyor` : ""}
-      </p>
+        <p className="mt-3 text-xs text-ink-3">
+          {site.lastSuccess ? `Son başarılı kontrol ${relative(site.lastSuccess)}` : "Henüz takip kontrolünden geçmedi"}
+          {site.items ? ` · ${site.items} kayıt` : ""}
+          {site.retryReason === "session" ? " · Site giriş istedi. Oturum otomatik olarak tekrar kontrol edilecek."
+            : site.retryReason === "structure" ? " · İçerik yeniden okunacak. Son kayıtlar korunuyor."
+            : site.retrying ? " · Geçici bağlantı sorunu. Son kayıtlar korunuyor." : site.partialCount ? ` · ${site.partialCount} bölüm okunamadı` : ""}
+          {site.type === "webpages" && site.pagesCount ? ` · ${site.pagesCount} sayfa izleniyor` : ""}
+        </p>
 
-      <div className="mt-5">
-        <CapabilityGrid capabilities={site.capabilities} wants={site.wants} />
+        {web ? (
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-wash/70 px-3 py-2">
+            <Rss className="size-4 shrink-0 text-accent" aria-hidden />
+            <p className="min-w-0 flex-1 text-sm text-ink-2">
+              {site.updates?.length
+                ? `${site.updates.length} kayıt akışta`
+                : "İlk başarılı taramadan sonra Akış’ta görünür."}
+              {site.updatesMail === false && <span className="block text-xs text-ink-3">Akış e-postaları kapalı</span>}
+            </p>
+            {site.updates?.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => navigate("akis/" + encodeURIComponent(site.id))}>Akışı aç</Button>
+            )}
+          </div>
+        ) : (
+          <details className="mt-3">
+            <summary className="cursor-pointer py-2 text-sm font-medium text-ink-2">
+              Takip kapsamı
+              <span className="ml-2 text-xs font-normal text-ink-3">
+                {Object.keys(FEATURE_NAMES).filter(key => ["full", "partial"].includes(site.capabilities?.[key]?.level))
+                  .map(key => FEATURE_NAMES[key]).join(" · ")}
+              </span>
+            </summary>
+            <CapabilityGrid capabilities={site.capabilities} wants={site.wants} />
+          </details>
+        )}
+
+        {site.preset === "bartin-ubys" && site.id === "ubys" && !login && !site.paused && (
+          <details className="mt-4 rounded-2xl border border-rule px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold">e-Devlet ile bağlan · Mac / Windows</summary>
+            <RefreshSessionCommand site={site} projectDirectory={projectDirectory} />
+          </details>
+        )}
+
+        {classroom && (site.login !== "ok" || code === "classroom_policy" || site.classroomSyncAt) && (
+          <div className="mt-4 rounded-2xl border border-rule px-4 py-3">
+            <ClassroomConnect site={site} />
+          </div>
+        )}
+
+        {announcements.length > 0 && (
+          <details className="mt-4 rounded-2xl border border-rule px-4 py-3">
+            <summary className="cursor-pointer text-sm font-semibold">Duyurular ({announcements.length})</summary>
+            <ul className="mt-2 divide-y divide-rule/60">
+              {announcements.map(({ id, title, date, url, course, files = [], links = [] }) => (
+                <li key={id} className="py-2 text-sm">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 break-words"><AnnouncementTitle title={title} url={url} files={files} links={links} /></span>
+                    {date && <span className="shrink-0 text-xs text-ink-3">{date}</span>}
+                  </div>
+                  {course && <p className="mt-0.5 text-xs wrap-anywhere text-ink-3">{clean(course)}</p>}
+                  <AnnouncementLinks url={url} files={files} links={links} />
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+
+        {busy === "test" && <p className="mt-4 text-sm text-ink-3" role="status">Bağlantı kontrol ediliyor…</p>}
+        {site.lastTest && busy !== "test" && (
+          <details key={site.lastTest.at} className="mt-2" open={Boolean(testVisible)}>
+            <summary className="cursor-pointer py-2 text-sm font-medium text-ink-2">Son bağlantı testi</summary>
+            <TestResult test={site.lastTest} initialized={Boolean(site.lastSuccess)} historical={Boolean(site.lastTest?.at && site.lastSuccess > site.lastTest.at)} />
+          </details>
+        )}
+
+        {adaptable && (
+          <div className="mt-4">
+            <AdaptationPanel site={site} code={code === "auth" ? null : code} unsupported={unsupported} defaultOpen={showAdapt} />
+          </div>
+        )}
+
+        <footer className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-rule pt-3 pointer-coarse:[&_button]:min-h-11">
+          <Button size="sm" icon={RefreshCw} busy={busy === "test"} disabled={Boolean(busy)} onClick={() => onTest(site)}>
+            Bağlantıyı test et
+          </Button>
+          <Button variant="outline" size="sm" icon={Pencil} disabled={Boolean(busy)} onClick={() => onEdit(site)}>
+            Düzenle
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={site.paused ? Play : Pause}
+            busy={busy === "pause"}
+            disabled={Boolean(busy)}
+            onClick={() => onTogglePause(site)}
+          >
+            {site.paused ? "Sürdür" : "Duraklat"}
+          </Button>
+          {!classroom && !adaptable && (
+            <Button variant="ghost" size="icon-sm" className="pointer-coarse:min-w-11" icon={Sparkles} aria-label="Uyarlama promptu" title="Uyarlama promptu" onClick={() => setShowAdapt(true)} />
+          )}
+          <Button variant="danger" size="icon-sm" icon={Trash2} aria-label="Kaldır" title="Kaldır" disabled={Boolean(busy)} onClick={() => onRemove(site)} className="ml-auto pointer-coarse:min-w-11" />
+        </footer>
       </div>
-
       {(code || wantedMissing.length > 0) && (
-        <div className="mt-4 space-y-3">
+        <div className={cn("mt-4 min-w-0 space-y-3", reconnect && "xl:mt-0")}>
           {code && !site.paused && (
             <div className={cn("rounded-2xl px-4 py-3.5", login ? "bg-hot-soft/60" : "bg-warm-soft/60")} role="note">
               <p className={cn("flex items-center gap-2 text-sm font-semibold", login ? "text-hot" : "text-warm")}>
@@ -344,7 +462,7 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
                       ? "e-Devlet ile giriş için bilgisayarını seç. Girişi kendi tarayıcında tamamla."
                       : "Panelden giriş olmazsa bu komutu terminalde çalıştır. Girişi sen tamamlarsın. Aktarımdan önce onayın istenir."}
                   </p>
-                  <RefreshSessionCommand site={site} />
+                  <RefreshSessionCommand site={site} projectDirectory={projectDirectory} />
                 </>
               )}
             </div>
@@ -361,77 +479,6 @@ function SiteCard({ site, active, busy, onTest, onEdit, onTogglePause, onRemove 
           )}
         </div>
       )}
-
-      {site.preset === "bartin-ubys" && site.id === "ubys" && !login && !site.paused && (
-        <details className="mt-4 rounded-2xl border border-rule px-4 py-3">
-          <summary className="cursor-pointer text-sm font-semibold">e-Devlet ile bağlan · Mac / Windows</summary>
-          <RefreshSessionCommand site={site} />
-        </details>
-      )}
-
-      {classroom && (site.login !== "ok" || code === "classroom_policy" || site.classroomSyncAt) && (
-        <div className="mt-4 rounded-2xl border border-rule px-4 py-3">
-          <ClassroomConnect site={site} />
-        </div>
-      )}
-
-      {announcements.length > 0 && (
-        <details className="mt-4 rounded-2xl border border-rule px-4 py-3">
-          <summary className="cursor-pointer text-sm font-semibold">Duyurular ({announcements.length})</summary>
-          <ul className="mt-2 divide-y divide-rule/60">
-            {announcements.map(({ id, title, date, url, course, files = [], links = [] }) => (
-              <li key={id} className="py-2 text-sm">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="min-w-0 break-words"><AnnouncementTitle title={title} url={url} files={files} links={links} /></span>
-                  {date && <span className="shrink-0 text-xs text-ink-3">{date}</span>}
-                </div>
-                {course && <p className="mt-0.5 text-xs wrap-anywhere text-ink-3">{clean(course)}</p>}
-                <AnnouncementLinks url={url} files={files} links={links} />
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-
-      {busy === "test" && <p className="mt-4 text-sm text-ink-3" role="status">Bağlantı kontrol ediliyor…</p>}
-      {site.lastTest && (
-        <div className="mt-4">
-          <TestResult test={site.lastTest} initialized={Boolean(site.lastSuccess)} historical={Boolean(site.lastTest?.at && site.lastSuccess > site.lastTest.at)} />
-        </div>
-      )}
-
-      {adaptable && (
-        <div className="mt-4">
-          <AdaptationPanel site={site} code={code === "auth" ? null : code} unsupported={unsupported} defaultOpen={showAdapt} />
-        </div>
-      )}
-
-      <footer className="mt-5 flex flex-wrap items-center gap-2 border-t border-rule pt-4">
-        <Button size="sm" icon={RefreshCw} busy={busy === "test"} disabled={Boolean(busy)} onClick={() => onTest(site)}>
-          Bağlantıyı test et
-        </Button>
-        <Button variant="outline" size="sm" icon={Pencil} disabled={Boolean(busy)} onClick={() => onEdit(site)}>
-          Düzenle
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={site.paused ? Play : Pause}
-          busy={busy === "pause"}
-          disabled={Boolean(busy)}
-          onClick={() => onTogglePause(site)}
-        >
-          {site.paused ? "Sürdür" : "Duraklat"}
-        </Button>
-        {!classroom && !adaptable && (
-          <Button variant="ghost" size="sm" icon={Sparkles} onClick={() => setShowAdapt(true)}>
-            Uyarlama promptu
-          </Button>
-        )}
-        <Button variant="danger" size="sm" icon={Trash2} disabled={Boolean(busy)} onClick={() => onRemove(site)} className="ml-auto">
-          Kaldır
-        </Button>
-      </footer>
     </Card>
   );
 }
@@ -472,7 +519,7 @@ function Field({ label, hint, children, htmlFor }) {
 }
 
 const inputClass =
-  "block w-full rounded-2xl border border-rule-strong bg-paper px-3.5 py-2.5 text-[0.9375rem] text-ink placeholder:text-ink-3/70 disabled:bg-wash disabled:text-ink-3";
+  "block w-full rounded-2xl border border-rule-strong bg-paper px-3.5 py-2.5 text-base text-ink placeholder:text-ink-3/70 disabled:bg-wash disabled:text-ink-3";
 
 function SiteSheet({ site, presets, onClose, onSave }) {
   const editing = Boolean(site);
@@ -486,6 +533,15 @@ function SiteSheet({ site, presets, onClose, onSave }) {
   const addressChanged = editing && url.trim() !== initialURL;
   const initialType = site?.type === "classroom" ? "webpages" : site?.type || "";
   const [type, setType] = useState(initialType);
+  const [mode, setMode] = useState(site?.trackingMode || "auto");
+  const [updatesMail, setUpdatesMail] = useState(site?.updatesMail !== false);
+  const host = hostname(url);
+  const matchedPreset = host && presets.find(item => item.url && hostname(item.url) === host);
+  const knownHost = matchedPreset || host === "btbs.bartin.edu.tr" || host === "fen.bartin.edu.tr";
+  const connected = editing && !addressChanged && site.login && site.login !== "not_needed";
+  const canChooseMode = !pagesLocked && !connected && !knownHost && (!preset || addressChanged) && type !== "moodle";
+  const trackingMode = canChooseMode ? mode : "auto";
+  const academic = trackingMode === "auto";
   const initialPages = (site?.pages || []).join("\n");
   const [editedPages, setEditedPages] = useState(null);
   const pages = editedPages ?? (addressChanged ? "" : initialPages);
@@ -535,7 +591,8 @@ function SiteSheet({ site, presets, onClose, onSave }) {
         ...(type !== "moodle" && !pagesLocked && (!editing || editedPages !== null)
           ? { pages: pages.split(/\s*\n\s*/).map((v) => v.trim()).filter(Boolean) }
           : {}),
-        wants,
+        ...(canChooseMode ? { trackingMode, updatesMail } : {}),
+        wants: academic ? wants : [],
       });
     } catch (err) {
       setError(err.message);
@@ -558,14 +615,14 @@ function SiteSheet({ site, presets, onClose, onSave }) {
         </>
       }
     >
-      <form id="site-form" onSubmit={submit} className="space-y-6" noValidate>
+      <form id="site-form" onSubmit={submit} onChange={() => error && setError("")} className="space-y-6" noValidate>
         <Field
           label="Site adresi"
           htmlFor="site-url"
           hint={
             locked
               ? "Bu site bilgisayarındaki yapılandırmadan geliyor; adres ve tür orada değiştirilir."
-              : "Ana sayfanın, ders sitesinin veya duyuru arşivinin adresini yapıştır."
+              : "Ders sitesi, haber sayfası veya RSS / Atom bağlantısını yapıştır."
           }
         >
           <input
@@ -578,10 +635,50 @@ function SiteSheet({ site, presets, onClose, onSave }) {
             required
             autoComplete="off"
             spellCheck={false}
-            placeholder="https://lms.ornek-universite.edu.tr"
+            placeholder="https://ornek.com/haberler"
             onChange={(e) => setUrl(e.target.value)}
           />
         </Field>
+
+        {knownHost && !locked && (!editing || addressChanged) && !type && (
+          <div role="status" className="flex items-center gap-2 rounded-xl bg-cool-soft px-3 py-2.5 text-sm font-medium text-cool">
+            <Check className="size-4 shrink-0" aria-hidden />
+            {matchedPreset ? `${matchedPreset.name} için hazır bağlantı kullanılacak.` : "Akademik duyurular ve sınav programları izlenecek."}
+          </div>
+        )}
+        {canChooseMode && (
+          <fieldset>
+            <legend className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">Takip biçimi</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {TRACKING_OPTIONS.map(([id, label, Icon]) => (
+                <label key={id} className={cn(
+                  "flex cursor-pointer flex-col items-center gap-2 rounded-xl border px-1 py-3 text-xs font-medium transition-colors sm:text-sm",
+                  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent has-[:focus-visible]:ring-offset-2",
+                  mode === id ? "border-accent bg-accent-soft text-accent" : "border-rule bg-card text-ink-2 hover:bg-wash",
+                )}>
+                  <input type="radio" className="sr-only" name="trackingMode" value={id} checked={mode === id}
+                    onChange={() => setMode(id)} aria-describedby="tracking-hint" />
+                  <Icon className="size-5" strokeWidth={1.75} aria-hidden />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <p id="tracking-hint" className="mt-2 text-sm leading-relaxed text-ink-2">
+              {TRACKING_OPTIONS.find(([id]) => id === trackingMode)?.[3]}
+            </p>
+            <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-rule pt-3 text-sm font-medium">
+              <input type="checkbox" name="updatesMail" checked={updatesMail} disabled={busy}
+                aria-describedby="updates-mail-hint" onChange={event => setUpdatesMail(event.target.checked)}
+                className="size-5 shrink-0 cursor-pointer accent-accent" />
+              Haber ve sayfa değişikliklerini e-postayla bildir
+            </label>
+            <p id="updates-mail-hint" aria-live="polite" className="mt-1 pl-8 text-xs leading-relaxed text-ink-3">
+              {updatesMail
+                ? "İlk tarama sessizdir. Sonraki değişiklikler için e-posta alırsın."
+                : "Bu sitenin yeni haberleri ve sayfa değişiklikleri yalnızca Akış’ta görünür. Sıradaki e-postalar yine gelebilir. Akademik ve diğer bildirimler etkilenmez."}
+            </p>
+          </fieldset>
+        )}
 
         <details open={editing || undefined} className="rounded-2xl border border-rule px-4 py-3">
           <summary className="cursor-pointer text-sm font-semibold">İsteğe bağlı ayarlar</summary>
@@ -596,14 +693,14 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                       <label
                         key={p?.id || "custom"}
                         className={cn(
-                          "flex cursor-pointer flex-col gap-0.5 rounded-2xl border px-4 py-3 transition-colors",
+                          "flex cursor-pointer flex-col gap-0.5 rounded-2xl border px-4 py-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent",
                           selected ? "border-ink bg-card shadow-[0_0_0_3px_var(--accent-soft)]" : "border-rule hover:border-ink-3",
                         )}
                       >
                         <input type="radio" name="preset" checked={selected} onChange={() => choosePreset(p)} className="sr-only" />
                         <span className="text-sm font-semibold">{p ? p.name : "Kendi sitem"}</span>
                         <span className="text-xs leading-snug text-ink-3">
-                          {p ? p.description : "Üniversitenin ders veya duyuru sitesinin adresini kendin gir."}
+                          {p ? p.description : "Ders sitesi, haber akışı veya herkese açık bir sayfa."}
                         </span>
                       </label>
                     );
@@ -619,16 +716,16 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                 value={name}
                 maxLength={60}
                 autoComplete="off"
-                placeholder="ör. Uzaktan Eğitim Sistemi"
+                placeholder="Boş kalırsa site adresi kullanılır"
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
 
-            <fieldset disabled={locked || Boolean(preset && !editing)}>
+            {academic && <fieldset disabled={locked || Boolean(preset && !editing)}>
               <legend className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">Bağlantı türü</legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 {[
-                  ...(!editing ? [["", "Otomatik", "UniTakip bilinen siteler için hazır şablonu kullanır."]]: []),
+                  ...(!editing ? [["", "Otomatik", "Kadran bilinen siteler için hazır şablonu kullanır."]]: []),
                   ["moodle", "Moodle", "Moodle tabanlı ders siteleri. Duyuru, dosya, ödev, sınav ve not yapısal okunur. Bilgisayarında bir kez giriş (token) gerekir."],
                   ["webpages", "Genel web sayfası", "Sayfanın metni, tabloları ve dosya bağlantıları. Değişimi görür; not veya ödevin anlamını bilmez."],
                 ].map(([id, label, text]) => (
@@ -637,7 +734,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                     className={cn(
                       "flex cursor-pointer flex-col gap-0.5 rounded-2xl border px-4 py-3 transition-colors",
                       type === id ? "border-ink bg-card shadow-[0_0_0_3px_var(--accent-soft)]" : "border-rule hover:border-ink-3",
-                      "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70",
+                      "has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-70 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent",
                     )}
                   >
                     <input type="radio" name="type" value={id} checked={type === id} onChange={() => setType(id)} className="sr-only" />
@@ -646,7 +743,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                   </label>
                 ))}
               </div>
-            </fieldset>
+            </fieldset>}
 
             {type !== "moodle" && (
               <Field
@@ -674,8 +771,8 @@ function SiteSheet({ site, presets, onClose, onSave }) {
               </Field>
             )}
 
-            <fieldset>
-              <legend className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">Ne takip etmek istiyorsun?</legend>
+            {academic && <fieldset>
+              <legend className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">Akademik içerik tercihleri</legend>
               <div className="flex flex-wrap gap-2">
                 {FEATURE_KEYS.map((key) => {
                   const on = wants.includes(key);
@@ -684,7 +781,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                     <label
                       key={key}
                       className={cn(
-                        "inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-2 text-sm transition-colors",
+                        "inline-flex cursor-pointer items-center gap-2 rounded-full border px-3.5 py-2 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent",
                         on ? "border-ink bg-ink text-paper" : "border-rule-strong hover:border-ink-3",
                       )}
                     >
@@ -712,7 +809,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                   </span>
                 </p>
               )}
-            </fieldset>
+            </fieldset>}
 
             {type === "moodle" && !locked && (
               <p className="rounded-2xl bg-wash/70 px-4 py-3 text-sm leading-relaxed text-ink-2">
@@ -784,10 +881,18 @@ const GOOGLE_RESULTS = {
 };
 
 /* ------------------------------------------------------------------ Sayfa */
-export function SitesPage({ data, active, onSiteAction }) {
+export function SitesPage({ data, active, onSiteAction, navigate, routeParam, onCheck, working }) {
   const sites = data.sites || [];
   const presets = data.presets || [];
-  const [editing, setEditing] = useState(null); // null | "new" | site
+  const [selected, setEditing] = useState(null);
+  const editing = routeParam === "ekle" ? "new" : selected;
+  const [filter, setFilter] = useState("all");
+  const [query, setQuery] = useState("");
+  const [highlight, setHighlight] = useState("");
+  const closeForm = () => {
+    setEditing(null);
+    if (routeParam === "ekle") navigate("siteler");
+  };
   const [removing, setRemoving] = useState(null);
   const [googleResult] = useState(() => new URLSearchParams(window.location.hash.split("?")[1]).get("classroom"));
   useEffect(() => {
@@ -804,7 +909,14 @@ export function SitesPage({ data, active, onSiteAction }) {
     }
   };
 
-  const healthy = sites.filter((s) => s.lastSuccess && !s.paused && !s.error && !s.retrying && !siteTestFailure(s)).length;
+  const term = query.trim().toLocaleLowerCase("tr");
+  const visible = sites.filter(site => {
+    if (filter === "web" && !isWebSource(site)) return false;
+    if (filter === "issues" && (site.paused || !(site.error || siteTestFailure(site) || site.retrying || site.partialCount))) return false;
+    return !term || [site.name, site.hostname].join(" ").toLocaleLowerCase("tr").includes(term);
+  }).sort((a, b) => Number(needsReconnect(b)) - Number(needsReconnect(a)));
+  const webCount = sites.filter(isWebSource).length;
+  const healthy = sites.filter((s) => active && s.lastSuccess && !s.paused && !s.error && !s.retrying && !s.partialCount && !siteTestFailure(s)).length;
   return (
     <>
       <PageHeader
@@ -812,16 +924,21 @@ export function SitesPage({ data, active, onSiteAction }) {
         title="Takip edilen siteler"
         actions={
           sites.length > 0 && (
-            <Button icon={Plus} onClick={() => setEditing("new")}>
-              Site ekle
-            </Button>
+            <>
+              {onCheck && (
+                <Button className="hidden lg:inline-flex" icon={RefreshCw} variant="outline" busy={working}
+                  disabled={!active || Object.values(busy).some(Boolean)} onClick={onCheck}>
+                  {working ? "Kontrol ediliyor" : "Şimdi kontrol et"}
+                </Button>
+              )}
+              {webCount > 0 && <Button icon={Rss} variant="outline" onClick={() => navigate("akis")}>Akış</Button>}
+              <Button icon={Plus} onClick={() => setEditing("new")}>Site ekle</Button>
+            </>
           )
         }
       >
-        {sites.length
-          ? `${sites.length} site, ${healthy} tanesi sorunsuz. Her kartta o sitenin gerçekten neyi okuyabildiği yazar.`
-          : "Henüz takip edilen bir site yok."}{" "}
-        Adres eklediğinde bağlantı otomatik sınanır.
+        {sites.length > 0 && (active ? `${sites.length} siteden ${healthy} tanesi bağlı. ` : "Takip şu an kapalı. ")}
+        Ders sitesi, haber akışı veya herkese açık bir sayfa eklediğinde bağlantı otomatik test edilir.
       </PageHeader>
 
       {Object.hasOwn(GOOGLE_RESULTS, googleResult) && (
@@ -830,25 +947,44 @@ export function SitesPage({ data, active, onSiteAction }) {
         </p>
       )}
 
-      {sites.length ? (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2 xl:items-start">
-          {sites.map((site) => (
+      {sites.length > 0 && (
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Segmented value={filter} onChange={setFilter} label="Site süzgeci"
+            options={[["all", "Tümü"], ["web", "Akış"], ["issues", "Uyarılar"]]} />
+          <SearchField value={query} onChange={setQuery} placeholder="Site veya adres ara" className="sm:w-72" />
+        </div>
+      )}
+      {visible.length ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
+          {visible.map((site) => (
             <SiteCard
               key={site.id}
               site={site}
               active={active}
+              navigate={navigate}
+              highlight={highlight === site.id}
+              projectDirectory={data.macProjectDirectory}
               busy={busy[site.id]}
-              onTest={(s) => run(s, "test", "test", { id: s.id })}
+              onTest={(s) => {
+                setHighlight(s.id);
+                return run(s, "test", "test", { id: s.id });
+              }}
               onEdit={(s) => setEditing(s)}
               onTogglePause={(s) => run(s, "pause", s.paused ? "resume" : "pause", { id: s.id })}
               onRemove={(s) => setRemoving(s)}
             />
           ))}
         </div>
+      ) : sites.length ? (
+        <Card reveal={false}>
+          <Empty icon={Globe} title={filter === "issues" && !term ? "Güncel bağlantı uyarısı yok" : "Bu seçimle eşleşen site yok"}>
+            {filter === "web" && !term ? "Haberler ve sayfa değişiklikleri ilk başarılı taramadan sonra Akış’ta görünür." : "Diğer siteleri görmek için Tümü’nü seçip aramayı temizleyebilirsin."}
+          </Empty>
+        </Card>
       ) : (
         <Card className="p-2">
           <Empty icon={Globe} title="İlk siteni ekle">
-            Üniversitenin Moodle ders sitesini veya duyuru sayfasını ekleyebilirsin. Hazır şablonlar isteğe bağlıdır.
+            Ders takibinin yanında haber sitelerini, RSS ve Atom akışlarını veya herkese açık sayfaları da izleyebilirsin.
           </Empty>
           <div className="-mt-6 flex justify-center pb-10">
             <Button icon={Plus} onClick={() => setEditing("new")}>
@@ -862,14 +998,14 @@ export function SitesPage({ data, active, onSiteAction }) {
         <h2 className="font-display text-lg font-semibold">Nasıl çalışır?</h2>
         <dl className="mt-4 grid gap-5 sm:grid-cols-3">
           {[
-            ["Herkese açık sayfalar", "Giriş istemeyen sayfalar panelden eklenir ve doğrudan bulutta kontrol edilir."],
+            ["Haberler ve web sayfaları", "Herkese açık bir HTTPS adresi ekle. Haberleri ve sayfa değişikliklerini Akış’ta bulabilirsin. İlk tarama bildirim göndermez."],
             [
               "Giriş isteyen siteler",
               "Girişi bilgisayarında kendi tarayıcınla yaparsın; oturum şifreli olarak kendi Cloudflare hesabına aktarılır. Bulut tarayıcı açmaz, CAPTCHA veya SMS doğrulamasını aşmaz.",
             ],
             [
               "Okunamayan siteler",
-              "Kartta sorun görürsen “Claude / Codex ile uyarlama” promptunu kopyala ve projeyi kendi bilgisayarında uyarlat.",
+              "İçerik yalnızca JavaScript ile yükleniyorsa sitenin doğrudan RSS veya Atom adresini dene. Gerekirse karttaki uyarlama aracını kullanabilirsin.",
             ],
           ].map(([title, text]) => (
             <div key={title}>
@@ -884,12 +1020,16 @@ export function SitesPage({ data, active, onSiteAction }) {
         <SiteSheet
           site={editing === "new" ? null : editing}
           presets={presets}
-          onClose={() => setEditing(null)}
+          onClose={closeForm}
           onSave={async (payload) => {
             const result = await onSiteAction("save", payload, { throwOnError: true, retryBusy: true });
-            setEditing(null);
+            closeForm();
             if (result?.site) {
               const id = result.site;
+              setHighlight(id);
+              setFilter("all");
+              setQuery("");
+              requestAnimationFrame(() => document.getElementById(`site-${id}`)?.scrollIntoView({ block: "start" }));
               void run({ id }, "test", "test", { id }, { retryBusy: true });
             }
             return result;

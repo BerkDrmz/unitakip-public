@@ -46,7 +46,7 @@ test('ÜBYS saves a newly visible empty exam without emailing, then sends only t
   assert.deepEqual(await deliver(state, 3000), []);
   assert.equal(await update('75', detail('75,00', date), 4000), 1);
   const messages = await deliver(state, 4000);
-  assert.deepEqual(messages.map(m => m.subject), ['[UniTakip] Vize: 75,00 · Örnek Ders']);
+  assert.deepEqual(messages.map(m => m.subject), ['[Kadran] Vize: 75,00 · Örnek Ders']);
   assert.equal(await update('75', detail('75', date, { 'Sınıf Ortalaması': '65' }), 5000), 0);
   assert.deepEqual(await deliver(state, 5000), []);
 });
@@ -63,7 +63,7 @@ test('ÜBYS ignores missing scores, invalid dates, grading placeholders and meta
   scan(state, [detail('0', date)], 3000);
   assert.match((await deliver(state, 3000))[0].subject, /Vize: 0/);
   scan(state, [detail('0,00', date, { Mazeret: '88' })], 4000);
-  assert.equal((await deliver(state, 4000))[0].subject, '[UniTakip] Mazeret: 88 · Örnek Ders');
+  assert.equal((await deliver(state, 4000))[0].subject, '[Kadran] Mazeret: 88 · Örnek Ders');
   scan(state, [detail('60', date, { Mazeret: '88', 'Sınıf Ortalaması': '70' })], 5000);
   assert.match((await deliver(state, 5000))[0].subject, /Vize: 0,00 → 60/);
 });
@@ -77,7 +77,7 @@ test('ÜBYS rejects old queued placeholder notifications and course metadata whi
   mergeSnapshot(state, 'ubys', { items: [course, makeItem('term', 'hw', 'assignment', 'Proje')], complete: ['term'], errors: [] }, 2000);
   state.pending.legacy = { id: 'legacy', platform: 'ubys', type: 'new', item: detail('-'), detectedAt: 2000, nextAttempt: 2000 };
   const messages = await deliver(state, 3000);
-  assert.deepEqual(messages.map(m => m.subject), ['[UniTakip] ubys · 1 değişiklik']);
+  assert.deepEqual(messages.map(m => m.subject), ['[Kadran] ubys · 1 değişiklik']);
   assert.deepEqual(state.pending, {});
   assert.equal(state.activity.length, 1);
 });
@@ -127,7 +127,7 @@ test('a failed detail read cannot replace a previously linked exam with its unco
   mergeSnapshot(state, 'ubys', { items: [summary('0')], complete: ['term'], errors: [{ scope, code: 'site' }] }, 2000);
   assert.deepEqual(await deliver(state, 2000), []);
   scan(state, [{ ...detail('72', date), summaryId: row.summaryId }], 3000);
-  assert.deepEqual((await deliver(state, 3000)).map(m => m.subject), ['[UniTakip] Vize: 72 · Örnek Ders']);
+  assert.deepEqual((await deliver(state, 3000)).map(m => m.subject), ['[Kadran] Vize: 72 · Örnek Ders']);
 });
 
 test('a partial read of one score does not reannounce the other or hide a correction', async () => {
@@ -138,7 +138,7 @@ test('a partial read of one score does not reannounce the other or hide a correc
   scan(state, [marks('70', '88')], 3000);
   assert.deepEqual(await deliver(state, 3000), []);
   scan(state, [marks('-', '91')], 4000);
-  assert.deepEqual((await deliver(state, 4000)).map(m => m.subject), ['[UniTakip] Mazeret: 88 → 91 · Örnek Ders']);
+  assert.deepEqual((await deliver(state, 4000)).map(m => m.subject), ['[Kadran] Mazeret: 88 → 91 · Örnek Ders']);
   scan(state, [marks('70', '91')], 5000);
   assert.deepEqual(await deliver(state, 5000), []);
   scan(state, [marks('72', '91')], 6000);

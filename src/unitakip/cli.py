@@ -229,7 +229,7 @@ def cmd_test_email(args: argparse.Namespace) -> int:
     from .notify.render import render_notice
 
     email = render_notice(cfg.notify.subject_prefix, "Test bildirimi", [
-        "UniTakip bildirim kanalı çalışıyor.",
+        "Kadran bildirim kanalı çalışıyor.",
         f"Platformlar: {', '.join(p.display_name for p in cfg.enabled_platforms().values())}",
     ])
     msg_id = app.notifier.send(email)

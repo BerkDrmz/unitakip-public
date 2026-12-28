@@ -375,6 +375,7 @@ test('warning subject names the actual problem; only a dropped session asks for 
     return { subject: new TextDecoder().decode(Uint8Array.from(atob(header), (c) => c.charCodeAt(0))), body: group[0].item.body };
   };
   const auth = await subjectOf('auth'), gate = await subjectOf('gate'), size = await subjectOf('size');
+  for (const mail of [auth, gate, size]) assert.match(mail.subject, /^\[Kadran\] ders · /);
   assert.ok(auth.subject.endsWith('Yeniden giriş gerekiyor')); assert.ok(auth.body.includes('https://panel.test/#/baglan/ders'));
   assert.ok(gate.subject.endsWith('Site anket veya onay ekranı gösteriyor')); assert.ok(gate.body.includes('yeniden bağlanman gerekmiyor'));
   assert.ok(size.subject.endsWith('Sayfa boyutu sınırı aşıldı')); assert.ok(size.body.includes('yeniden giriş yapman gerekmiyor'));

@@ -1,0 +1,123 @@
+name: Kadran güncellemesi
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: "main dalının tam commit SHA değeri (40 küçük onaltılık karakter)"
+        type: string
+        required: true
+      previous:
+        description: "Kurulu KADRAN_REVISION değeri. İlk kurulumda boş bırak."
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kadran-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: kadran
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Yalnızca seçilen main sürümünü kabul et
+        env:
+          REVISION: ${{ inputs.revision }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || ! "$REVISION" =~ ^[0-9a-f]{40}$ || "$REVISION" != "$GITHUB_SHA" ]]; then
+            echo "::error::main dalını ve güncel commit'in tam SHA değerini seç."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Worker ve paneli test et, dağıtımı prova et
+        working-directory: cloud/cloudflare
+        run: |
+          npm ci
+          npm ci --prefix ui
+          npm test
+          npm run check
+          git diff --quiet HEAD -- . ../../.github/workflows/kadran-update.yml || {
+            echo "::error::Testlerden sonra kaynak dosyaları değişti."
+            exit 1
+          }
+
+      - name: Mevcut kurulumu ve main dalını doğrula, aynı Worker'ı güncelle
+        working-directory: cloud/cloudflare
+        env:
+          WORKER_NAME: ${{ vars.KADRAN_WORKER_NAME }}
+          PANEL_URL: ${{ vars.KADRAN_PANEL_URL }}
+          LIVE_ENABLED: ${{ vars.KADRAN_LIVE_ENABLED }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_FROM: ${{ inputs.previous }}
+        run: |
+          target=(--config wrangler.jsonc --name "$WORKER_NAME" --keep-vars
+            --var "PANEL_URL:$PANEL_URL" --var "LIVE_ENABLED:$LIVE_ENABLED"
+            --var "KADRAN_REVISION:$GITHUB_SHA" --var "KADRAN_GITHUB_REPO:$GITHUB_REPOSITORY")
+          ./node_modules/.bin/wrangler deploy "${target[@]}" --dry-run
+          node --input-type=module <<'JS'
+          import { unstable_readConfig as readConfig } from 'wrangler';
+          const { WORKER_NAME: name, PANEL_URL: panel, LIVE_ENABLED: live,
+            CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account,
+            GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, GH_TOKEN: github } = process.env;
+          if (!token || !/^[a-f0-9]{32}$/.test(account)) throw Error('Cloudflare erişim bilgilerini kontrol et.');
+          if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name) || !['true', 'false'].includes(live))
+            throw Error('KADRAN_WORKER_NAME veya KADRAN_LIVE_ENABLED geçersiz.');
+          const url = URL.parse(panel);
+          if (!url || url.protocol !== 'https:' || url.origin !== panel ||
+              (url.hostname.endsWith('.workers.dev') && url.hostname.split('.')[0] !== name))
+            throw Error('KADRAN_PANEL_URL, Worker’a ait HTTPS kök adresi olmalı.');
+
+          async function get(url, credential) {
+            const response = await fetch(url, {
+              headers: { Authorization: 'Bearer ' + credential, 'User-Agent': 'Kadran-Update' },
+              redirect: 'error', signal: AbortSignal.timeout(15000)
+            });
+            if (!response.ok) throw Error('Dağıtım ön kontrolü başarısız. HTTP ' + response.status);
+            return response.json();
+          }
+          const base = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/scripts/' + name;
+          const { result: { bindings } } = await get(base + '/settings', token);
+          const binding = key => bindings.find(item => item.name === key);
+          const monitor = binding('MONITOR');
+          if (monitor?.type !== 'durable_object_namespace' || monitor.class_name !== 'Monitor' ||
+              (monitor.script_name && monitor.script_name !== name))
+            throw Error('Mevcut Kadran veri bağlantısı doğrulanamadı.');
+          if (binding('PANEL_URL')?.text !== panel || binding('LIVE_ENABLED')?.text !== live ||
+              (binding('KADRAN_GITHUB_REPO') && binding('KADRAN_GITHUB_REPO').text !== repo))
+            throw Error('Mevcut Worker ayarları ile GitHub yapılandırması uyuşmuyor.');
+          const current = binding('KADRAN_REVISION')?.text ?? '';
+          if (current !== (process.env.APPROVED_FROM || '') || current === sha)
+            throw Error('Kurulu sürüm değişti veya seçilen sürüm zaten yüklü. Panelden yeniden kontrol et.');
+          const { result: keys } = await get(base + '/secrets', token);
+          if (!keys.some(key => key.name === 'KADRAN_GITHUB_TOKEN'))
+            throw Error('Worker için GitHub güncelleme bağlantısını kur.');
+          const { result: { schedules } } = await get(base + '/schedules', token);
+          const config = readConfig({ config: 'wrangler.jsonc' });
+          if (JSON.stringify(schedules.map(s => s.cron).sort()) !== JSON.stringify(config.triggers.crons.sort()))
+            throw Error('Cron zamanlaması farklı. Dağıtımdan önce wrangler.jsonc dosyasını incele.');
+
+          const head = await get('https://api.github.com/repos/' + repo + '/git/ref/heads/main', github);
+          if (head.object?.sha !== sha) throw Error('main değişti. Güncel sürümü yeniden seç.');
+          JS
+          unset GH_TOKEN
+          ./node_modules/.bin/wrangler deploy "${target[@]}"

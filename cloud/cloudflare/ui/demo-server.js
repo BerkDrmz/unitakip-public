@@ -1,7 +1,5 @@
 // Development-only fixtures. This Vite middleware is never part of the browser build.
 // Site kaydı işlemleri gerçek motorun doğrulama/yetenek kodunu (src/sites.js) kullanır; ağ isteği yapılmaz.
-import { isBartinAnnouncementArchive } from "../src/core.js";
-import { isClassroomURL } from "../src/classroom.js";
 import { PRESETS, capabilities, removeSite, saveSite, setPaused } from "../src/sites.js";
 
 export function demoPlugin() {
@@ -13,21 +11,21 @@ export function demoPlugin() {
       name: "Sanal Öğrenme",
       hostname: "sanalogrenme.bartin.edu.tr",
       url: "https://sanalogrenme.bartin.edu.tr",
-      counts: { items: 68, assignments: 7, quizzes: 3, files: 24 },
+      counts: { items: 485, assignments: 20, quizzes: 12, files: 79 },
     },
     {
       id: "ogreniyorum",
       name: "Öğreniyorum.net",
       hostname: "ogreniyorum.net",
       url: "https://ogreniyorum.net/mooc/",
-      counts: { items: 15, assignments: 0, quizzes: 0, files: 0 },
+      counts: { items: 18, assignments: 0, quizzes: 0, files: 0 },
     },
     {
       id: "ubys",
       name: "ÜBYS",
       hostname: "ubys.bartin.edu.tr",
       url: "https://ubys.bartin.edu.tr/",
-      counts: { items: 22, assignments: 0, quizzes: 0, files: 0 },
+      counts: { items: 30, assignments: 0, quizzes: 0, files: 0 },
     },
   ].map((p) => ({
     ...p,
@@ -151,26 +149,66 @@ export function demoPlugin() {
     },
   };
   const errors = { ogreniyorum: "auth" };
-  const counts = { sanal: 68, ogreniyorum: 15, ubys: 22, "bolum-duyurulari": 3 };
-  function needsLogin(site) {
-    if (registry.platforms[site.id]?.demoLoginURL === site.base_url) return false;
-    return errors[site.id] === "auth" || (site.type === "moodle" && site.origin === "panel");
+  const counts = { sanal: 485, ogreniyorum: 18, ubys: 30, "bolum-duyurulari": 3 };
+  // Demo verisi de gerçek akış gibi ilk taramadan sonra görünür. Bağlantı testi yalnızca önizleme verir.
+  function sampleUpdates(site, at) {
+    if (site.preset || site.origin !== "panel" || site.type !== "webpages") return [];
+    const { hostname, origin, pathname } = new URL(site.base_url);
+    if ((!site.trackingMode || site.trackingMode === "auto") && /\.(edu|ac)\b/.test(hostname)) return [];
+    const news = site.trackingMode === "news" ||
+      (site.trackingMode !== "page" && /haber|news|blog|rss|atom|feed|\.xml/i.test(site.base_url));
+    if (!news) {
+      const library = hostname === "kutuphane.example.com";
+      return [{
+        id: "page", kind: "page", title: library ? "Kütüphanenin hafta sonu çalışma saatleri değişti" : site.name,
+        body: library ? "Okuma salonları cumartesi ve pazar günleri 09.00 ile 22.00 arasında açık olacak." : "Yerel önizleme için örnek sayfa içeriği.",
+        url: origin + pathname, publishedAt: null, detectedAt: at,
+      }];
+    }
+    return [
+      ["Üniversite ekipleri açık kaynak projelerini tanıttı", "Yazılım toplulukları, öğrencilerin katkı verebileceği sekiz yeni projeyi erişime açtı.", 18],
+      ["Gözlemevi bu hafta sonu ziyaretçilere açılıyor", "Gece gözlemi için kayıtlar başladı. Etkinlikte Ay ve Jüpiter gözlenecek.", 180],
+      ["Genç tasarımcıların sergisi kent müzesinde", "Farklı üniversitelerden öğrencilerin çalışmaları iki hafta boyunca sergilenecek.", 1620],
+    ].map(([title, body, minutes], index) => ({
+      id: "news-" + index, kind: "news", title, body, url: origin + "/haber/" + index,
+      publishedAt: at - minutes * 60000, detectedAt: at,
+    }));
+  }
+  function sampleScan(site, lastSuccess) {
+    const updates = sampleUpdates(site, lastSuccess);
+    if (!updates.length) return;
+    const items = Object.fromEntries(updates.map(item => [item.id, { scope: site.pages[0].id, item }]));
+    registry.platforms[site.id] = { lastSuccess, items };
   }
   function syncSites() {
     data.sites = registry.sites.map((site) => {
       const u = new URL(site.base_url);
       const test = registry.siteTests[site.id];
-      const classroom = isClassroomURL(site.base_url);
-      const login = classroom || needsLogin(site) ? "missing" : site.type === "moodle" || site.preset ? "ok" : "not_needed";
+      const sample = registry.platforms[site.id];
+      const updates = Object.values(sample?.items || {}).filter(record => !record.missingSince).map(record => record.item);
+      const login = site.type === "moodle" ? "ok" : errors[site.id] === "auth" ? "missing" : site.preset ? "ok" : "not_needed";
       return {
-        id: site.id, name: site.name, url: u.origin + u.pathname, editURL: u.href, hostname: u.hostname, type: classroom ? "classroom" : site.type, preset: site.preset || null,
-        origin: site.origin || "panel", paused: Boolean(site.paused), login, error: site.paused ? null : classroom ? "classroom_setup" : errors[site.id] || null,
-        ...(classroom ? { googleReady: false } : {}),
-        wants: site.wants || [], capabilities: capabilities(site), pagesCount: (site.pages || []).length,
+        id: site.id, name: site.name, url: u.origin + u.pathname, editURL: u.href, hostname: u.hostname, type: site.type, preset: site.preset || null,
+        origin: site.origin || "panel", paused: Boolean(site.paused), login, error: site.paused ? null : errors[site.id] || null,
+        announcements: site.id === "ubys" && process.env.UNITAKIP_UI_DEMO_RICH === "1" ? [
+          { id: "grup", title: "Grup ödevi", course: "Bilgisayar Ağları", date: "22.12.2026", deadline: "06.01.2027 16:30",
+            files: [{ title: "Grup ödevi yönergesi.pdf", pdf: true, url: "https://example.org/odev/yonerge.pdf" }],
+            links: [{ title: "Grup listesi", type: "Excel", url: "https://example.org/odev/gruplar.xlsx" }] },
+          { id: "ann1", category: "exam", title: "Vize sınav programı yayımlandı", course: "İnsan Hakları ve Demokrasi Eğitimi",
+            date: "15.12.2026", url: "https://example.org/duyuru/vize" },
+        ] : site.id === "bolum-duyurulari" && process.env.UNITAKIP_UI_DEMO_RICH === "1" ? [
+          { id: "exam", title: "Güz dönemi final sınav programı yayımlandı", category: "exam", date: "18.12.2026",
+            url: "https://example.org/duyuru/final", files: [{ title: "Final programı.pdf", url: "https://example.org/final.pdf" }] },
+          { id: "internship", title: "Yaz stajı başvuruları için belgeler", date: "16.12.2026", url: "https://example.org/duyuru/staj" },
+          { id: "library", title: "Kütüphane sınav döneminde daha geç kapanacak", date: "14.12.2026", url: "https://example.org/duyuru/kutuphane" },
+        ] : [],
+        trackingMode: site.trackingMode || "auto", updatesMail: site.updatesMail !== false, updates, wants: site.wants || [],
+        capabilities: capabilities(site, { detectedNews: updates.some(item => item.kind === "news") || test?.counts?.news > 0 }),
+        pagesCount: (site.pages || []).length,
         localPages: site.origin !== "panel" && site.type === "webpages",
         pages: (site.origin || "panel") === "panel" ? (site.pages || []).map((p) => p.url) : [],
-        lastSuccess: counts[site.id] && site.id !== "ogreniyorum" ? now - 1800000 : site.id === "ogreniyorum" ? now - 3 * 86400000 : null,
-        partialCount: 0, items: counts[site.id] || 0, lastTest: test || null,
+        lastSuccess: sample?.lastSuccess || (counts[site.id] && site.id !== "ogreniyorum" ? now - 1800000 : site.id === "ogreniyorum" ? now - 3 * 86400000 : null),
+        partialCount: 0, items: updates.length || counts[site.id] || 0, lastTest: test || null,
       };
     });
     data.platforms = data.sites.map((site) => ({
@@ -185,19 +223,29 @@ export function demoPlugin() {
   function demoTest(site) {
     const at = Date.now();
     const host = new URL(site.base_url).hostname;
-    if (isClassroomURL(site.base_url)) return { id: site.id, at, ok: false, code: "classroom_setup", items: 0, counts: {}, preview: [], scopes: { complete: 0, failed: 0 } };
-    if (needsLogin(site)) return { id: site.id, at, ok: false, code: "auth", items: 0, counts: {}, preview: [], scopes: { complete: 0, failed: 0 } };
+    if (site.type === "moodle" && site.origin === "panel") return { id: site.id, at, ok: false, code: "auth", items: 0, counts: {}, preview: [], scopes: { complete: 0, failed: 0 } };
     if (errors[site.id]) return { id: site.id, at, ok: false, code: errors[site.id], items: 0, counts: {}, preview: [], scopes: { complete: 0, failed: 1 } };
     if (host.startsWith("yok.") || host.includes("kapali")) return { id: site.id, at, ok: false, code: "network", items: 0, counts: {}, preview: [], scopes: { complete: 0, failed: 1 } };
     if (host.includes("spa")) return { id: site.id, at, ok: false, code: "site", items: 0, counts: {}, preview: [], scopes: { complete: 0, failed: 1 } };
-    const preview = (site.pages || []).some((page) => isBartinAnnouncementArchive(page.url))
-      ? [{ kind: "announcements", title: "Örnek duyuru: Dönem etkinlik takvimi", course: "" }]
+    const updates = sampleUpdates(site, at);
+    const preview = updates.length
+      ? updates.map(item => ({ kind: item.kind === "news" ? "news" : "pageChanges", title: item.title, course: "" }))
       : site.type === "moodle"
       ? [{ kind: "assignments", title: "Hafta 6 — Veri modelleme çalışması", course: "Yönetim Bilişim Sistemleri" }, { kind: "announcements", title: "Ara sınav salonları açıklandı", course: "E-ticaret" }, { kind: "grades", title: "Kısa sınav 2", course: "Algoritmalar" }]
       : [{ kind: "files", title: "Ders Programı.pdf", course: "" }, { kind: "pageChanges", title: site.name, course: "" }];
     const result = { id: site.id, at, ok: true, code: null, items: preview.length, counts: {}, preview, scopes: { complete: 1, failed: 0 } };
     for (const item of preview) result.counts[item.kind] = (result.counts[item.kind] || 0) + 1;
     return result;
+  }
+  if (process.env.UNITAKIP_UI_DEMO_RICH === "1") {
+    for (const [name, base_url, trackingMode, minutes] of [
+      ["Bilim Günlüğü", "https://bilim.example.com/rss", "news", 4],
+      ["Kent Kütüphanesi", "https://kutuphane.example.com/saatler", "page", 56],
+    ]) {
+      const site = saveSite(registry, { name, base_url, trackingMode });
+      const lastSuccess = now - minutes * 60000;
+      sampleScan(site, lastSuccess);
+    }
   }
   syncSites();
   data.activity.push({
@@ -240,7 +288,7 @@ export function demoPlugin() {
     ];
     data.exams = [
       ...data.tasks.filter((x) => x.kind === "quiz"),
-      { id: "ann1", platform: "ubys", kind: "announcement", title: "Vize sınav programı yayımlandı", course: courses[3][1], dueAt: now + 9 * D, url: "https://ubys.bartin.edu.tr/" },
+      t("exam1", "ubys", "Vize sınavı", "exam", courses[3][1], now + 9 * D),
     ];
     const g = (id, platform, course, label, value, status) => ({
       id, platform, kind: "grade", course, title: `${course} — ${label} :`, status,
@@ -258,9 +306,16 @@ export function demoPlugin() {
       g("g8", "sanal", "Görsel Programlama I", "Hafta 1 Quiz", "8,00", "published"),
       g("g9", "sanal", "Nesneye Dayalı Programlama I", "Ders toplamı", "64,50", "published"),
     ];
+    for (const grade of data.grades.filter(record => record.platform === "ubys")) {
+      grade.ubysExam = true;
+      grade.ects = grade.course === "Algoritmalar" ? 5 : 2;
+      grade.fields["Sınav Adı"] = grade.fields["Sütun 1"].replace(" :", "");
+      if (grade.status === "published") grade.fields["Sınıf Ortalaması"] = "68,4";
+    }
     data.materials = courses.flatMap(([platform, course], ci) =>
       Array.from({ length: [9, 5, 4, 7, 3][ci] }, (_, i) => ({
         id: `m${ci}-${i}`, platform, course,
+        ...(i === 0 ? { assignmentTitle: `${course} uygulama ödevi` } : {}),
         title: `${course.split(" ")[0]} ${i + 1}. Hafta ${i % 3 === 1 ? "Uygulama Slaytı.pptx" : "Ders Notları.pdf"}`,
         extension: i % 3 === 1 ? "pptx" : "pdf", size: 400000 + i * 230000,
         url: "https://sanalogrenme.bartin.edu.tr", opensSource: platform === "ubys",
@@ -307,6 +362,18 @@ export function demoPlugin() {
           return reply({ ok: true });
         }
         if (!authenticated) return reply({ error: "unauthorized" }, 401);
+        if (url.pathname === "/api/update") {
+          // This Vite-only demo never contacts GitHub or Cloudflare.
+          const demo = { enabled: true, preview: true, current: "Örnek 1" };
+          if (req.method === "GET") return reply(demo);
+          let text = "";
+          for await (const chunk of req) text += chunk;
+          const input = JSON.parse(text || "{}");
+          if (input.action === "check") return reply({ ...demo, state: "available", latest: "Örnek 2" });
+          if (input.action === "install" && input.confirm === true && input.current === demo.current && input.revision === "Örnek 2")
+            return reply({ ...demo, state: "previewed" });
+          return reply({ error: "bad_request" }, 400);
+        }
         if (url.pathname === "/api/dashboard") {
           syncSites();
           return reply(data);
@@ -331,15 +398,9 @@ export function demoPlugin() {
               // Demo: hiçbir siteye bağlanmaz. ÜBYS benzeri siteler SMS kodu ister; kod 123456, şifre "hatali" ise reddedilir.
               const site = registry.sites.find((entry) => entry.id === payload.id);
               if (!site) return reply({ error: "config" }, 400);
+              if (payload.code !== undefined) return payload.code === "123456" ? reply({ ok: true, step: "done" }) : reply({ error: "code" }, 400);
               if (payload.password === "hatali") return reply({ error: "credentials" }, 400);
-              if (/ubys/i.test(site.base_url)) {
-                if (payload.code === undefined) return reply({ ok: true, step: "code" });
-                if (payload.code !== "123456") return reply({ error: "code" }, 400);
-              }
-              (registry.platforms[site.id] ||= {}).demoLoginURL = site.base_url;
-              if (errors[site.id] === "auth") delete errors[site.id];
-              if (registry.siteTests[site.id]?.code === "auth") delete registry.siteTests[site.id];
-              return reply({ ok: true, step: "done" });
+              return reply(/ubys/i.test(site.base_url) ? { ok: true, step: "code" } : { ok: true, step: "done" });
             }
             if (action === "test") {
               const site = registry.sites.find((entry) => entry.id === payload.id);
@@ -356,10 +417,23 @@ export function demoPlugin() {
         if (url.pathname === "/api/check") {
           data.checking = true;
           setTimeout(() => {
+            for (const site of registry.sites) {
+              const entries = Object.values(registry.platforms[site.id]?.items || {});
+              if (!site.paused && !entries.some(record => !record.missingSince) && demoTest(site).ok) sampleScan(site, Date.now());
+            }
             data.checking = false;
             data.lastFullAt = Date.now();
             data.lastTick = Date.now();
           }, 2000);
+        }
+        if (url.pathname === "/api/assignment-status") {
+          let text = "";
+          for await (const chunk of req) text += chunk;
+          const { id, done } = JSON.parse(text);
+          const task = data.tasks.find((entry) => entry.id === id && entry.kind === "assignment");
+          if (!task || ![true, false, null].includes(done)) return reply({ error: "config" }, 400);
+          if (done === null) delete task.done;
+          else task.done = done;
         }
         if (url.pathname === "/api/pause") data.armed = false;
         if (url.pathname === "/api/resume") data.armed = true;

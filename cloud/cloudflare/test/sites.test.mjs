@@ -754,10 +754,9 @@ test('ÜBYS announcement files are archived, listed beside the notice, and downl
   const projected = dashboard(config, current);
   const [view] = projected.sites[0].announcements;
   assert.equal(view.course, 'Örnek Ders');
-  assert.equal(view.assignment, true);
-  const assignmentFiles = projected.materials.filter(file => file.assignmentTitle === notice.title);
-  assert.equal(assignmentFiles.length, 3);
-  assert.ok(assignmentFiles.some(file => file.title === 'odev.pdf' && file.archived && file.download));
+  assert.equal(view.assignment, undefined);
+  assert.deepEqual(projected.materials, []);
+  assert.deepEqual(projected.tasks, []);
   assert.deepEqual(view.files.map(file => [file.title, file.archived, Boolean(file.download)]),
     [['odev.pdf', true, true], ['ornek.zip', false, false], ['odev.docx', true, true]]);
   assert.equal(view.links[0].url, base + '/homework/42');

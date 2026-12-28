@@ -42,7 +42,7 @@ test('automatic setup creates and uploads a private Apps Script project, then sa
       calls.push(action);
       if (action === 'login') await writeFile(auth, '{}');
       if (action === 'create-script') {
-        assert.deepEqual(args, ['--type', 'standalone', '--title', 'UniTakip Classroom', '--rootDir', 'source']);
+        assert.deepEqual(args, ['--type', 'standalone', '--title', 'Kadran Classroom', '--rootDir', 'source']);
         await writeFile(join(cwd, '.clasp.json'), JSON.stringify({ scriptId: 'synthetic_google_script_123', rootDir: 'source' }));
       }
       if (action === 'push') {

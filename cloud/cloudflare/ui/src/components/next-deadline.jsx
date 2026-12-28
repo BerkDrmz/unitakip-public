@@ -50,10 +50,10 @@ function Digit({ value }) {
           <motion.span
             key={value}
             className="inline-block"
-            initial={{ y: "-100%", opacity: 0 }}
+            initial={{ y: "-36%", opacity: 0 }}
             animate={{ y: "0%", opacity: 1 }}
-            exit={{ y: "100%", opacity: 0 }}
-            transition={{ duration: 0.45, ease: EASE_OUT }}
+            exit={{ y: "36%", opacity: 0 }}
+            transition={{ duration: 0.16, ease: EASE_OUT }}
           >
             {value}
           </motion.span>
@@ -67,7 +67,7 @@ function Unit({ value, label, pad = 2 }) {
   const digits = String(value).padStart(pad, "0").split("");
   return (
     <span className="flex flex-col items-start">
-      <span className="flex font-mono text-[2.25rem] leading-none font-medium tracking-[-0.04em] tabular sm:text-[2.6rem]">
+      <span className="flex font-mono leading-none font-medium tracking-[-0.04em] tabular">
         {digits.map((d, i) => (
           <Digit key={digits.length - i} value={d} />
         ))}
@@ -78,7 +78,7 @@ function Unit({ value, label, pad = 2 }) {
 }
 
 const Sep = () => (
-  <span aria-hidden className="mx-1 self-start font-mono text-[2.25rem] leading-none text-ink-3/50 sm:text-[2.6rem]">
+  <span aria-hidden className="mx-[0.084em] self-start font-mono leading-none text-ink-3/50">
     :
   </span>
 );
@@ -103,7 +103,7 @@ export function NextDeadline({ task, onOpen, className }) {
       </div>
     );
   const isAssignment = task.kind === "assignment";
-  const heading = isAssignment ? "Sıradaki teslim" : "Sıradaki sınav";
+  const heading = isAssignment ? "Sıradaki teslim" : kindLabel(task.kind) === "Sınav" ? "Sıradaki sınav" : "Sıradaki duyuru";
   const left = Math.max(0, task.dueAt - now);
   const days = Math.floor(left / 86400000);
   const hours = Math.floor((left % 86400000) / 3600000);
@@ -117,7 +117,7 @@ export function NextDeadline({ task, onOpen, className }) {
       type="button"
       onClick={() => onOpen(task)}
       className={cn(
-        "spotlight group relative w-full rounded-[1.25rem] border border-rule/70 bg-card/80 p-6 text-left backdrop-blur-sm transition-colors hover:border-rule-strong",
+        "spotlight deadline-card group @container relative w-full rounded-[1.25rem] border border-rule/70 bg-card/80 p-4 text-left backdrop-blur-sm transition-colors hover:border-rule-strong sm:p-6",
         className,
       )}
       aria-label={`${heading}${isAssignment ? ": " + clean(task.title) : ""}, ${summary}. Ayrıntıları aç`}
@@ -136,7 +136,7 @@ export function NextDeadline({ task, onOpen, className }) {
           aria-hidden
         />
       </span>
-      <span aria-hidden className="mt-5 flex items-start">
+      <span aria-hidden className={cn("mt-3 flex items-start sm:mt-5", days > 99 ? "text-[min(11cqi,2.6rem)]" : days ? "text-[min(12.6cqi,2.6rem)]" : "text-[min(16cqi,2.6rem)]")}>
         {days > 0 && (
           <>
             <Unit value={days} label="gün" pad={days > 99 ? 3 : 2} />
@@ -152,17 +152,17 @@ export function NextDeadline({ task, onOpen, className }) {
       <span className="sr-only" aria-live="off">
         {summary}
       </span>
-      <span aria-hidden className="mt-5 block h-1 overflow-hidden rounded-full bg-wash">
+      <span aria-hidden className="mt-3 block h-1 overflow-hidden rounded-full bg-wash sm:mt-5">
         <motion.span
           className={cn("block h-full origin-left rounded-full", tone === "hot" ? "bg-hot" : tone === "warm" ? "bg-warm" : "bg-accent")}
           initial={{ scaleX: 0 }}
           animate={{ scaleX: elapsed }}
-          transition={{ duration: 1.2, ease: EASE_OUT }}
+          transition={{ duration: 0.46, ease: EASE_OUT }}
         />
       </span>
       {isAssignment && (
         <>
-          <span className="mt-4 block wrap-anywhere font-display text-[1.0625rem] leading-snug font-semibold text-balance">{clean(task.title)}</span>
+          <span className="mt-2.5 block wrap-anywhere font-display text-[1.0625rem] leading-snug font-semibold text-balance sm:mt-4">{clean(task.title)}</span>
           <span className="mt-1.5 flex min-w-0 items-center gap-2 text-[0.8125rem] text-ink-3">
             <PlatformDot platform={task.platform} />
             <span className="min-w-0 wrap-anywhere">{clean(task.course) || platformLabel(task.platform)}</span>
@@ -171,8 +171,8 @@ export function NextDeadline({ task, onOpen, className }) {
           </span>
         </>
       )}
-      <span className="mt-3 block font-mono text-[0.6875rem] tracking-[0.06em] text-ink-3 uppercase">
-        {longDay(task.dueAt)} · {time(task.dueAt)}
+      <span className="mt-2 block font-mono text-[0.6875rem] tracking-[0.06em] text-ink-3 uppercase sm:mt-3">
+        {longDay(task.dueAt)}{!task.allDay && ` · ${time(task.dueAt)}`}
       </span>
     </button>
   );

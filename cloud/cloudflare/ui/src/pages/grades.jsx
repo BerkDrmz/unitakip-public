@@ -113,9 +113,8 @@ export function GradesPage({ data, onOpen }) {
   const [status, setStatus] = useState("all");
   const [platform, setPlatform] = useState("all");
 
-  const available = new Set(grades.map(g => g.platform));
-  const sites = platformOptions().filter(([id]) => id === "all" || available.has(id));
-  const selected = available.has(platform) && sites.length > 2 ? platform : "all";
+  const sites = platformOptions(grades);
+  const selected = sites.length > 2 && sites.some(([id]) => id === platform) ? platform : "all";
   const matches = useMemo(() => {
     const q = search(query.trim());
     return grades.filter(g =>

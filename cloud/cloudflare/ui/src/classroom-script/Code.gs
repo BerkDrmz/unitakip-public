@@ -7,7 +7,7 @@ function startUniTakip() {
 
 function startClassroom_(onlyOnce) {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) throw new Error('UniTakip kurulumu sürüyor. Sayfayı biraz sonra yenile.');
+  if (!lock.tryLock(10000)) throw new Error('Kadran kurulumu sürüyor. Sayfayı biraz sonra yenile.');
   try {
     const properties = PropertiesService.getUserProperties();
     const previous = ScriptApp.getProjectTriggers().filter((trigger) => trigger.getHandlerFunction() === 'syncUniTakip');
@@ -46,7 +46,7 @@ function syncClassroomSnapshot_(properties) {
   );
   const courses = [];
   let entries = 0;
-  if (active.length > 80) throw new Error('UniTakip bir aktarımda en fazla 80 etkin Classroom dersi alabilir.');
+  if (active.length > 80) throw new Error('Kadran bir aktarımda en fazla 80 etkin Classroom dersi alabilir.');
   for (const course of active) {
     const row = { id: String(course.id), name: course.name, alternateLink: course.alternateLink, failed: [] };
     const resources = [
@@ -72,7 +72,7 @@ function syncClassroomSnapshot_(properties) {
         console.warn('Classroom bölümü okunamadı, sonraki kontrolde yeniden denenecek (' + field + ').');
       }
     }
-    if (entries > 2000) throw new Error('UniTakip bir aktarımda en fazla 2.000 Classroom kaydı alabilir.');
+    if (entries > 2000) throw new Error('Kadran bir aktarımda en fazla 2.000 Classroom kaydı alabilir.');
     courses.push(row);
   }
   const body = JSON.stringify({ source, capturedAt, courses, attachmentVersion: 2 });
@@ -117,11 +117,11 @@ function sendClassroomSnapshot(payload) {
     const status = response.getResponseCode();
     if (status === 200 && result.ok) {
       if (result.partial) console.warn('Classroom aktarımı kısmen tamamlandı.');
-      else console.log(result.paused ? 'UniTakip takibi duraklatılmış.' : 'Classroom aktarımı tamamlandı.');
+      else console.log(result.paused ? 'Kadran takibi duraklatılmış.' : 'Classroom aktarımı tamamlandı.');
       return;
     }
-    if (status === 401 || result.error === 'classroom_source') throw new Error('UniTakip eşleştirmesi geçersiz. Panelden yeniden hazırla.');
-    if (result.error !== 'busy' && status < 500 && status !== 429) throw new Error('UniTakip aktarımı kabul etmedi (' + status + ').');
+    if (status === 401 || result.error === 'classroom_source') throw new Error('Kadran eşleştirmesi geçersiz. Panelden yeniden hazırla.');
+    if (result.error !== 'busy' && status < 500 && status !== 429) throw new Error('Kadran aktarımı kabul etmedi (' + status + ').');
   }
-  throw new Error('UniTakip şu anda meşgul veya erişilemiyor. Bir sonraki zamanlamada yeniden denenecek.');
+  throw new Error('Kadran şu anda meşgul veya erişilemiyor. Bir sonraki zamanlamada yeniden denenecek.');
 }

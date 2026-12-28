@@ -1,7 +1,8 @@
 import { calendarLinks } from "../lib/calendar-links.js";
 import { CalendarSetup } from "../components/calendar-setup.jsx";
 import { useState } from "react";
-import { ArrowRight, CalendarClock, CalendarDays, Check, Cloud, Copy, Gauge, LogOut, Mail, MailCheck, Palette, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, CalendarClock, CalendarDays, Check, Cloud, Copy, Gauge, LogOut, Mail, MailCheck, PackageCheck, Palette, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
+import { VersionUpdate } from "../components/version-update.jsx";
 import { ThemeSwitch } from "../components/theme-switch.jsx";
 import { PlatformList } from "../components/agenda.jsx";
 import { Button, Card, Segmented, Switch, buttonVariants } from "../components/ui/primitives.jsx";
@@ -195,7 +196,7 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
                 }
               >
                 Bugün {count(data.usage.runs)} kontrol · {count(data.usage.requests)} site isteği · {count(data.usage.mails)} e-posta.
-                Her çalıştırmada sınır {data.usage.limit} istek. UniTakip bunun {data.usage.budget} tanesini taramaya ayırıyor.
+                Her çalıştırmada sınır {data.usage.limit} istek. Kadran bunun {data.usage.budget} tanesini taramaya ayırıyor.
               </Row>
               <Row
                 title="Otomatik yeniden kontrol"
@@ -215,7 +216,7 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
                     </span>
                   }
                 >
-                  UniTakip’in ölçtüğü günlük kullanım %{(100 * data.usage.rowsWritten / data.usage.rowsLimit).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}. Sayaç Türkiye saatiyle 03.00’te sıfırlanır.
+                  Kadran’ın ölçtüğü günlük kullanım %{(100 * data.usage.rowsWritten / data.usage.rowsLimit).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}. Sayaç Türkiye saatiyle 03.00’te sıfırlanır.
                   {data.usage.yesterdayRows != null && ` Dün ${count(data.usage.yesterdayRows)}.`}
                   {data.usage.databaseSize != null &&
                     ` Veritabanı ${megabytes(data.usage.databaseSize)} / ${Math.round(data.usage.storageLimit / 1024 ** 3)} GB.`}
@@ -280,6 +281,9 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
             </div>
           </Block>
           <CalendarBlock calendar={data.calendar} program={data.calendarProgram} busy={busy} onAction={onAction} />
+          <Block icon={PackageCheck} title="Sürüm">
+            <VersionUpdate />
+          </Block>
           <Block icon={ShieldCheck} title="Hesap">
             <Row
               title="Oturum"

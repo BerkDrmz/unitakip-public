@@ -1,5 +1,12 @@
 // Panel API istemcisi. Sözleşme Worker'daki src/panel.js ve src/panel-auth.js ile aynıdır.
 export const ERROR = {
+  update_setup: "GitHub güncelleme bağlantısı henüz kurulmadı.",
+  update_network: "GitHub’a ulaşılamadı. Biraz sonra yeniden dene.",
+  update_access: "GitHub deposunu, iş akışını ve erişim izinlerini kontrol et.",
+  update_rejected: "GitHub güncellemeyi başlatmadı. İş akışını ve GitHub istek sınırını kontrol et.",
+  update_changed: "Sürüm değişti. Yükleme başlatılmadı. Güncellemeleri tekrar kontrol et.",
+  update_diverged: "Depo geçmişi kurulu sürümle uyuşmuyor. Otomatik yükleme durduruldu.",
+  update_pending: "Bir güncelleme zaten başlatıldı. Durumunu tekrar kontrol et.",
   classroom_setup: "Classroom için Google Cloud kurulumu gerekiyor.",
   unauthorized: "Oturumun sona erdi. Yeniden giriş yapabilirsin.",
   cooldown: "Yeni kod istemeden önce biraz beklemelisin.",
@@ -29,14 +36,18 @@ export async function api(path, options = {}) {
   try {
     data = await response.json();
   } catch {
-    throw new Error("Sunucuya şu anda ulaşılamıyor. Biraz sonra yeniden dene.");
+    if (response.ok) throw new Error("Sunucuya şu anda ulaşılamıyor. Biraz sonra yeniden dene.");
+    data = {};
   }
   if (!response.ok) {
+    data ||= {};
     const error = new Error(
       (data.error === "config" && data.message) || ERROR[data.error] || "Bağlantı kurulamadı. Lütfen yeniden dene.",
     );
+    error.status = response.status;
     error.code = data.error;
-    error.retryAfter = data.retryAfter;
+    const header = response.headers.get("Retry-After");
+    error.retryAfter = data.retryAfter ?? (header && (/^\d+$/.test(header) ? +header : (Date.parse(header) - Date.now()) / 1000));
     throw error;
   }
   return data;

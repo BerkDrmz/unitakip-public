@@ -77,7 +77,7 @@ export function buildAdaptationPrompt(site, { wants = [], code = null, unsupport
   const problem = code && ERROR_SUMMARIES[code] ? ERROR_SUMMARIES[code] : "Bağlantı testi başarılı ama istenen özelliklerin bir kısmı desteklenmiyor.";
 
   return [
-    `UniTakip projesinde "${name}" sitesi için takip desteği geliştirmeni istiyorum. Proje bu klasörde açık.`,
+    `Kadran projesinde "${name}" sitesi için takip desteği geliştirmeni istiyorum. Proje bu klasörde açık.`,
     "",
     "## Site",
     `- Ad: ${name}`,

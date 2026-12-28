@@ -28,7 +28,8 @@ test('OTP is delivered only through callback, stored as digest, single-use and c
   let delivered; const db = storage(), auth = new PanelAuth(db, secret, async (mail) => { delivered = mail; });
   const response = await auth.requestCode();
   const code = delivered.body.match(/\d{6}/)[0];
-  assert.equal(delivered.subject, '[UniTakip] Giriş kodun');
+  assert.equal(delivered.subject, '[Kadran] Giriş kodun');
+  assert.match(delivered.body, /^Kadran kontrol paneli/);
   assert.deepEqual(response, { ok: true, expiresIn: 600, retryAfter: 60 });
   const record = await db.get('panel-auth');
   assert.equal(record.code, undefined); assert.ok(!record.digest.includes(code));

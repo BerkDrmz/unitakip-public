@@ -3,6 +3,7 @@
 (function () {
   try {
     var mode = localStorage.getItem("unitakip-theme");
-    if (mode === "light" || mode === "dark") document.documentElement.setAttribute("data-theme", mode);
+    const dark = mode === "dark" || (mode !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
   } catch (e) {}
 })();

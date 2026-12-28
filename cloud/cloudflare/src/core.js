@@ -3,7 +3,7 @@ import * as URI from 'uri-js';
 import { SECRET_QUERY, decodedPath, plainTextLinks, publicResourceHost, resourceFragment, safeResourceTarget } from './text-links.js';
 import { hash } from './hash.js';
 import { academicCategory, examMarks, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, gradeStatus, isUbysOnlineExam, publishedGradeValue } from './academic.js';
-import { announcementDateKey, PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements } from './web-announcements.js';
+import { announcementDateKey, NEWS_FORMAT, PUBLIC_ANNOUNCEMENTS_FORMAT, readPublicAnnouncements, validPublicTarget } from './web-announcements.js';
 
 export class MonitorError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -108,9 +108,11 @@ export function cookieHeader(cookies, url, now = Date.now()) {
 }
 
 export function updateCookies(cookies, headers, url, now = Date.now()) {
-  const host = URI.parse(url).host;
   const supplied = Object.entries(headers).find(([key]) => key.toLowerCase() === 'set-cookie')?.[1];
-  if (!supplied) return cookies;
+  if (!supplied?.length) return cookies;
+  const { host, path = '' } = URI.parse(url);
+  // Without an absolute Path, rotate only the issuing directory's cookie (RFC 6265 §5.1.4).
+  const defaultPath = path.slice(0, path.lastIndexOf('/')) || '/';
   // Apps Script exposes repeated Set-Cookie headers as an array.
   const lines = Array.isArray(supplied) ? supplied : [supplied];
   const result = cookies.map((cookie) => ({ ...cookie }));
@@ -118,15 +120,15 @@ export function updateCookies(cookies, headers, url, now = Date.now()) {
     const parts = String(line).split(';');
     const eq = parts[0].indexOf('=');
     if (eq <= 0) continue;
-    const cookie = { name: parts[0].slice(0, eq).trim(), value: parts[0].slice(eq + 1).trim(), domain: host, path: '/', expires: -1 };
+    const cookie = { name: parts[0].slice(0, eq).trim(), value: parts[0].slice(eq + 1).trim(), domain: host, path: defaultPath, expires: -1 };
     let maxAge;
     for (const part of parts.slice(1)) {
-      const [key, ...values] = part.trim().split('=');
-      const value = values.join('=');
-      if (key.toLowerCase() === 'domain') cookie.domain = value.toLowerCase();
-      if (key.toLowerCase() === 'path') cookie.path = value;
-      if (key.toLowerCase() === 'expires' && Number.isFinite(Date.parse(value))) cookie.expires = Math.max(0, Date.parse(value) / 1000);
-      if (key.toLowerCase() === 'max-age' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value))) maxAge = Number(value);
+      const [attribute, ...values] = part.split('=');
+      const key = attribute.trim().toLowerCase(), value = values.join('=').trim();
+      if (key === 'domain') cookie.domain = value.toLowerCase();
+      if (key === 'path') cookie.path = value.startsWith('/') ? value : defaultPath;
+      if (key === 'expires' && Number.isFinite(Date.parse(value))) cookie.expires = Math.max(0, Date.parse(value) / 1000);
+      if (key === 'max-age' && /^-?\d+$/.test(value) && Number.isSafeInteger(Number(value))) maxAge = Number(value);
     }
     if (maxAge !== undefined) cookie.expires = now / 1000 + Math.max(0, maxAge);
     const domain = cookie.domain.replace(/^\./, '');
@@ -144,10 +146,21 @@ export function updateCookies(cookies, headers, url, now = Date.now()) {
 
 export function assertLoggedIn(html, platform) {
   const $ = load(html);
-  if ($('input[type="password"]').length || (platform.logged_out_markers || []).some((marker) => html.includes(marker))) {
+  const passwords = $('input[type="password"]');
+  const publicSource = Boolean(platform.trackingMode);
+  // A public article may sit next to an optional sign-in widget. A standalone
+  // login form is still a failed read and must not replace the previous content.
+  const login = publicSource ? passwords.filter((_, input) =>
+    !$(input).closest('nav,header,footer,aside,dialog,[hidden],[aria-hidden="true"],.modal').length) : passwords;
+  if (login.length || (platform.logged_out_markers || []).some((marker) => html.includes(marker))) {
     throw new MonitorError('auth', 'Oturum kapandı; yeniden giriş gerekiyor.');
   }
-  if (/bakım (?:çalışması|modu)|maintenance mode|site is undergoing maintenance/i.test($.root().text())) {
+  // A news story about road works is not a service outage.
+  const maintenance = publicSource
+    ? /^(?:site(?:miz)?\s+)?(?:bakım (?:çalışması|modu)|bakımda|maintenance mode|site is undergoing maintenance)(?:[.!\s…]|$)/i
+      .test(text($('title,h1').first().text() || $.root().text())) && !$('article,rss,feed').length
+    : /bakım (?:çalışması|modu)|maintenance mode|site is undergoing maintenance/i.test($.root().text());
+  if (maintenance) {
     throw new MonitorError('maintenance', 'Site bakım modunda; eksik içerik işlenmedi.');
   }
 }
@@ -276,6 +289,12 @@ const announcementPageFormat = (url) => `${PUBLIC_ANNOUNCEMENTS_FORMAT}${hash(cl
 async function readWebPage(platform, client, url, options) {
   const read = async () => {
     const response = await client.request(url, options);
+    if (platform.trackingMode && !response.pdf) {
+      const type = response.headers?.get?.('content-type') || '';
+      if (type && !/^(?:text\/(?:html|plain|xml)|application\/(?:xml|(?:rss|atom|xhtml)\+xml))(?:\s*;|$)/i.test(type)) {
+        throw new MonitorError('site', 'Kaynak okunabilir bir web sayfası veya haber akışı sunmadı.');
+      }
+    }
     if (!response.pdf) assertLoggedIn(response.text, platform);
     return response;
   };
@@ -315,19 +334,21 @@ async function readBartinArchive(platform, client, page, previous) {
 }
 
 async function discoverAnnouncements(response, client, platform, canFollow, pageFormat, previousFormat) {
-  const local = readPublicAnnouncements(response.text, response.url);
+  const local = readPublicAnnouncements(response.text, response.url, platform.trackingMode);
+  if (local.invalid) throw new MonitorError('site', 'Haber akışı okunamadı.');
   if (local.next && canFollow) {
     try {
-      const archive = await readWebPage(platform, client, local.next);
-      const discovered = readPublicAnnouncements(archive.text, archive.url);
-      if (discovered.entries !== null) return { entries: discovered.entries, source: archive.url, filePage: archive, followed: true };
+      const archive = await readWebPage(platform, client, local.next, { attempts: 1, timeoutMs: 9000 });
+      const discovered = readPublicAnnouncements(archive.text, archive.url, local.nextNews ? 'news' : null);
+      if (discovered.entries !== null) return { ...discovered, source: archive.url, filePage: archive, followed: true };
     } catch (error) {
       if (['quota', 'deadline'].includes(error.code)) throw error;
     }
   }
   // A failed auxiliary request must not replace a previously tracked archive with the homepage.
-  const lostSource = previousFormat?.startsWith(pageFormat) && previousFormat !== pageFormat + hash(cleanURL(response.url));
-  return { entries: lostSource ? null : local.entries, source: response.url, filePage: response, followed: Boolean(local.next && canFollow) };
+  const prefix = previousFormat?.startsWith(NEWS_FORMAT) ? NEWS_FORMAT : pageFormat;
+  const lostSource = previousFormat?.startsWith(prefix) && previousFormat !== prefix + hash(cleanURL(response.url));
+  return { news: local.news, feed: local.feed, entries: lostSource ? null : local.entries, source: response.url, filePage: response, followed: Boolean(local.next && canFollow) };
 }
 
 function publicAnnouncementItems(entries, page, source) {
@@ -344,7 +365,7 @@ function publicAnnouncementItems(entries, page, source) {
     const link = cleanURL(url);
     unique.set(link, makeItem(page.id, `announcement/${hash(link)}`, 'announcement', title, {
       url: link, fields: date ? { Tarih: date } : {}, body: date ? `Yayın tarihi: ${date}` : '',
-      ...(page.track_links !== false && rows.has(link) ? announcementResources($, rows.get(link).closest('li,tr,article,.announcement-item,.notice-item,.duyuru').add(rows.get(link)), source.url) : {}),
+      ...(page.track_links !== false && rows.has(link) ? announcementResources($, rows.get(link).closest('li,tr,article,.announcement-item,.notice-item,.duyuru').add(rows.get(link)), source.url, false, page.publicPage) : {}),
     }));
   }
   return [...unique.values()];
@@ -367,23 +388,53 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
     if (pageFilter && !pageFilter(page)) continue;
     try {
       const response = isBartinAnnouncementArchive(page.url) ? await readBartinArchive(platform, client, page, previous)
-        : await readWebPage(platform, client, page.url);
+        : await readWebPage(platform, client, page.url, { pdfMetadata: page.track_links !== false });
       // ÜBYS ders modeli: yalnızca açıkça "course_materials" olarak yapılandırılmış ÜBYS ders sayfalarında.
       // Aynı ÜBYS yazılımını kullanan başka üniversitelerde de çalışabilir; yalnızca Bartın'da doğrulandı.
       const isUbysCourse = page.kind === 'course_materials' && new URL(response.url).pathname === '/AIS/Student/Class/ClassDetail';
       const source = new URL(response.url);
+      if (response.pdf) {
+        const url = cleanURL(source.href);
+        const name = page.title || decodedPath(source).split('/').pop() || 'PDF';
+        const size = Number(response.headers.get('content-length')) || null;
+        const version = hash([url, response.headers.get('etag'), response.headers.get('last-modified'), size]);
+        items.push(makeItem(page.id, `file/${hash(url)}`, 'file', name, {
+          url, course: page.course_name || '', files: [{ url, name, extension: 'pdf', size, version }],
+        }));
+        complete.push(page.id);
+        continue;
+      }
       const isOgrenCountdown = page.kind === 'event' && source.hostname === 'ogreniyorum.net' && source.searchParams.get('do') === 'kacgunkaldi';
       const isOgrenAssignments = page.kind === 'assignment' && source.hostname === 'ogreniyorum.net' && source.pathname === '/mooc/index.php' && source.searchParams.get('do') === 'odevler';
       const isBartinArchive = isBartinAnnouncementArchive(page.url) || isBartinAnnouncementArchive(response.url);
       if (isBartinArchive && !response.archiveEntries && !isBartinAnnouncementArchive(response.url)) throw new MonitorError('site', 'Duyuru arşivi başka bir sayfa açtı.');
       let discovered = response.archiveEntries ?? null;
-      if (!isBartinArchive && platform.auto_announcements && ['page', 'announcement'].includes(page.kind) && !page.content_selector) {
+      const publicPage = platform.trackingMode && page.kind === 'page' && !page.content_selector && !isBartinArchive;
+      if (!isBartinArchive && (platform.trackingMode ? platform.trackingMode !== 'page' : platform.auto_announcements) &&
+          ['page', 'announcement'].includes(page.kind) && !page.content_selector) {
         const pageFormat = announcementPageFormat(page.url);
         const previousFormat = previousFormats[page.id];
         const result = await discoverAnnouncements(response, client, platform, canDiscoverArchive, pageFormat, previousFormat);
         if (result.followed) canDiscoverArchive = false;
-        if (result.entries !== null) {
-          discovered = publicAnnouncementItems(result.entries, page, result.filePage);
+        if (result.news && result.entries !== null) {
+          if (!result.entries.length && previousFormat?.startsWith(NEWS_FORMAT) &&
+              Object.values(previous.items || {}).some(record => record.scope === page.id && !record.missingSince)) {
+            throw new MonitorError('site', 'Haber akışı geçici olarak boş döndü.');
+          }
+          discovered = result.entries.map(article => makeItem(page.id, `news/${hash(article.url)}`, 'news', article.title, article));
+          if ((!result.feed || result.followed) && page.track_links !== false && platform.features?.files !== false) {
+            // Keep files from the configured HTML page, never from an embedded feed description.
+            discovered.push(...parsePage(response.text, response.url, { ...page, publicPage, track_tables: false, track_text: false }));
+          }
+          formats[page.id] = NEWS_FORMAT + hash(cleanURL(result.source));
+        } else if (previousFormat?.startsWith(NEWS_FORMAT)) {
+          throw new MonitorError('site', 'Daha önce okunan haber akışı bu kontrolde bulunamadı.');
+        } else if (result.entries !== null) {
+          discovered = publicAnnouncementItems(result.entries, { ...page, publicPage }, result.filePage);
+          for (const filePage of [response, ...(result.filePage === response ? [] : [result.filePage])]) {
+            discovered.push(...parsePage(filePage.text, filePage.url, { ...page, publicPage, track_tables: false, track_text: false }));
+          }
+          discovered = [...new Map(discovered.map(item => [item.id, item])).values()];
           formats[page.id] = pageFormat + hash(cleanURL(result.source));
         } else if (previousFormat?.startsWith(pageFormat)) {
           throw new MonitorError('site', 'Daha önce okunan duyuru listesi bu kontrolde bulunamadı.');
@@ -396,7 +447,11 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       const entries = discovered ?? (isBartinArchive ? parseBartinAnnouncements(response.text, response.url, page)
         : isUbysCourse ? parseUbysCourse(response.text, response.url, page)
         : isOgrenCountdown ? parseOgrenCountdown(response.text, response.url, page)
-          : isOgrenAssignments ? parseOgrenAssignments(response.text, response.url, page) : parsePage(response.text, response.url, page, previous, () => { incomplete = true; }));
+          : isOgrenAssignments ? parseOgrenAssignments(response.text, response.url, page) : parsePage(response.text, response.url, publicPage ? { ...page, publicPage: true } : page, previous, () => { incomplete = true; }));
+      if (publicPage && !discovered) {
+        if (!entries.length) throw new MonitorError('site', 'Bu sayfada izlenebilir içerik bulunamadı.');
+        formats[page.id] = 'public-page-v2';
+      }
       if (source.origin === 'https://ubys.bartin.edu.tr' && source.pathname === '/AIS/Student/Class/Index' && page.kind === 'grade') {
         const { selected, enrolled } = ubysResultCourses(response.text, response.url, page);
         resultCourses.push(...selected);
@@ -470,7 +525,7 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       detailRequests++;
       try {
         const detail = await readWebPage(platform, client, target.href, { attempts: 1, timeoutMs: 6500 });
-        const resources = announcementDetail(detail, target);
+        const resources = announcementDetail(detail, target, Boolean(platform.trackingMode));
         const entries = resources.files?.length || resources.links?.length
           ? [makeItem(scope, 'attachments', 'announcement', item.title, { ...resources, url: item.url, announcementId: item.id, course: item.course })]
           : [];
@@ -630,6 +685,8 @@ export function parseOgrenAssignments(html, url, page) {
 
 /** Değişiklik özeti: platformun her okumada yeniden ürettiği bağlantılar (volatileURL) özete girmez. */
 export function itemFingerprint(item) {
+  // Some feeds rewrite all publication times on every request.
+  if (item.kind === 'news') return hash([item.url, item.title, item.body]);
   return hash(item.material?.volatileURL ? { ...item, material: { ...item.material, url: '' } } : item);
 }
 
@@ -905,7 +962,7 @@ function attachmentName(link, target) {
   return names.find(name => FILE_EXT.test(name || ''));
 }
 
-function announcementDetail(detail, target) {
+function announcementDetail(detail, target, publicPage) {
   if (new URL(detail.url).origin !== target.origin || new URL(detail.url).pathname !== target.pathname)
     throw new MonitorError('site', 'Duyuru başka bir sayfaya yönlendirildi.');
   const $ = load(detail.text);
@@ -913,14 +970,14 @@ function announcementDetail(detail, target) {
   const content = (body.length ? body : $('article').length ? $('article') : $('main, [role="main"]')).first();
   if (!content.length) throw new MonitorError('site', 'Duyuru içeriği bulunamadı.');
   content.find(ARCHIVE_SIDEBAR + ', .pagination, .share, .social-share, .related, form').remove();
-  return announcementResources($, content, detail.url, true);
+  return announcementResources($, content, detail.url, true, publicPage);
 }
 
-function announcementResources($, content, base, includeLinks = false) {
+function announcementResources($, content, base, includeLinks = false, publicPage = false) {
   const files = new Map(), links = new Map(), origin = new URL(base).origin, self = cleanURL(base);
   const selector = 'a[href], object[data], embed[src], iframe[src]';
   const add = (target, link) => {
-    if (!target || target.href.length > 2048 || files.size >= 20) return;
+    if (!target || target.href.length > 2048 || files.size >= 20 || publicPage && !validPublicTarget(target)) return;
     if (/^(?:www\.)?(?:wa\.me|facebook\.com|twitter\.com|linkedin\.com|sosyal\.teknofest\.app)$/i.test(target.hostname) &&
         /(?:^\/$|shar|intent)/i.test(target.pathname)) return;
     const browserOnly = target.origin !== origin;
@@ -980,7 +1037,7 @@ function pageFiles($, selected, url, page) {
     const link = $(element);
     if (link.closest('[hidden], [aria-hidden="true"], .disabled').length) return;
     const target = safeResourceTarget(link.attr('href') || link.attr('data') || link.attr('src'), url);
-    if (!target) return;
+    if (!target || page.publicPage && !validPublicTarget(target)) return;
     const path = decodedPath(target);
     const label = text(link.text()), providedName = link.attr('download') || '';
     const pdf = pdfURL(target) || PDF_NAME.test(providedName) || PDF_NAME.test(label) ||
@@ -1004,6 +1061,7 @@ const cellSpans = (cell) => ['colspan', 'rowspan'].some(name => cell.attr(name) 
 
 export function parsePage(html, url, page, previous = null, markIncomplete = () => {}) {
   const $ = load(html);
+  const documentTitle = text($('title').first().text());
   let selected = page.content_selector ? $(page.content_selector).first() : $('body').length ? $('body') : $.root();
   const recovering = !selected.length;
   if (recovering && previous?.items && page.track_tables !== false && page.kind !== 'grade') {
@@ -1014,6 +1072,7 @@ export function parsePage(html, url, page, previous = null, markIncomplete = () 
   }
   if (!selected.length) throw new MonitorError('site', 'Sayfa içerik alanı değişti; seçici kontrol edilmeli.');
   selected.find('script,style,noscript,nav,header,footer,aside,.sidebar,.navbar,input,button,select,textarea').remove();
+  if (page.publicPage) selected.find('head,title,form,[hidden],[aria-hidden="true"],.advertisement,.cookie-banner,.cookie-consent,[role="navigation"],[role="timer"]').remove();
   for (const selector of page.ignore_selectors || []) selected.find(selector).remove();
   const items = [], tables = selected.find('table').add(selected.filter('table'));
   const linkRows = page.track_links !== false && ['assignment', 'quiz', 'announcement'].includes(page.kind);
@@ -1094,7 +1153,7 @@ export function parsePage(html, url, page, previous = null, markIncomplete = () 
     selected.find('p,div,li,h1,h2,h3,h4,br,tr').prepend('\n');
     const ignores = (page.ignore_patterns || []).map((pattern) => new RegExp(pattern, 'i'));
     const body = selected.text().split(/\r?\n/).map(text).filter((line) => line && !VOLATILE.test(line) && !ignores.some((rule) => rule.test(line))).join('\n').slice(0, 30000);
-    if (body && !(linkRows && items.length && selected.is('table'))) items.push(makeItem(page.id, 'text', page.kind || 'page', page.title || page.course_name || text($('title').text()) || page.id, {
+    if (body && !(linkRows && items.length && selected.is('table'))) items.push(makeItem(page.id, 'text', page.kind || 'page', page.title || page.course_name || documentTitle || page.id, {
       body, url: cleanURL(url), course: page.course_name || '',
       ...(linkRows && !resources ? browserLinks(announcementResources($, remaining, url, true)) : {}),
     }));
@@ -1108,6 +1167,12 @@ export function parsePage(html, url, page, previous = null, markIncomplete = () 
   if (previous?.items && page.kind !== 'grade' && (recovering || tables.length === 1)) {
     const matched = restoreTableIdentity(page, url, items, previous, recovering);
     if (recovering && !matched) throw new MonitorError('site', 'Önceki tablo güvenilir biçimde eşleşmedi.');
+  }
+  if (page.publicPage) {
+    for (const item of items) if (item.kind === 'page' || item.kind === 'table_row') {
+      item.publicPage = true;
+      if (item.title === page.id) item.title = text($('h1').first().text()).slice(0, 160) || new URL(url).hostname;
+    }
   }
   return [...new Map(items.map((item) => [item.id, item])).values()];
 }
@@ -1256,6 +1321,9 @@ function preserveBartinHistory(platform, scope, incoming, now) {
 export function mergeSnapshot(state, name, snapshot, now, options = {}) {
   const platform = state.platforms[name] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null, error: null };
   const site = state.sites?.find(site => site.id === name);
+  // A per-source preference controls future web changes only. Keep snapshots,
+  // queued deliveries, file tracking and academic alerts independent of it.
+  const mailEnabled = item => site?.updatesMail !== false || !(item.kind === 'news' || item.publicPage);
   if (bulletinSite(site)) {
     repairBulletins(state, site);
     snapshot = { ...snapshot, items: snapshot.items.map(bulletinItem) };
@@ -1312,7 +1380,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     const previous = Object.values(platform.items).filter(record =>
       record.scope === scope && !record.missingSince && !history?.has(record.item.id));
     let confirmRemovals = !incomplete;
-    if (!incomplete && previous.length >= 5 && incoming.length < previous.length * 0.5) {
+    if (!incomplete && !format?.startsWith(NEWS_FORMAT) && previous.length >= 5 && incoming.length < previous.length * 0.5) {
       const signature = hash(incoming.map((item) => item.id).sort());
       const guard = platform.guards[scope];
       platform.guards[scope] = { signature, count: guard?.signature === signature ? guard.count + 1 : 1 };
@@ -1354,7 +1422,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       // Kimliği değişmiş ama içeriği aynı kayıt (ör. her yüklemede değişen bağlantı): yeniden bildirilmez.
       // Yayın tarihi eski diye içerik bastırılmaz: hoca eski tarihli ya da önceden hazırlanmış bir dosyayı
       // sonradan açabilir ve bu gerçek bir yeniliktir.
-      const repeat = !old && (known.has(content) || Boolean(recent[content]));
+      const repeat = item.kind !== 'news' && !old && (known.has(content) || Boolean(recent[content]));
       // Ara ekran metni diye kaydedilmiş sayfanın gerçek içeriğe dönmesi bir değişiklik değildir.
       const stale = repeat || Boolean(old?.gate);
       const discoveredOldFiles = item.kind === 'announcement' && !scope.startsWith('classroom/') && old && !old.item.files?.length && !old.item.links?.length && (item.files?.length || item.links?.length) &&
@@ -1368,7 +1436,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       const previous = previousExamResult(state, name, item, old);
       const change = { item, previous, type: old ? 'updated' : 'new' };
       const unchangedResult = name === 'ubys' && trackedScore(name, item) && sameResult(item.fields, previous?.fields);
-      const notify = !baseline && !stale && !unchangedResult && !recoveredLinks && !discoveredOldFiles &&
+      const notify = mailEnabled(item) && !baseline && !stale && !unchangedResult && !recoveredLinks && !discoveredOldFiles &&
         !overviewIds.has(item.id) && !unpublishedGradeChange(change);
       if (notify) {
         const id = `${name}/${++state.sequence}`;
@@ -1376,7 +1444,9 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
         changes++;
         batch.push({ id, ...change, jobs: [] });
       }
-      platform.items[item.id] = { scope, fingerprint, item, content, ...(tracksDescriptionLinks(item) ? { readLinks: true } : {}) };
+      platform.items[item.id] = { scope, fingerprint, item, content, ...(tracksDescriptionLinks(item) ? { readLinks: true } : {}),
+        ...(item.kind === 'news' || item.publicPage ? { detectedAt: now } : {}),
+        ...(item.publicPage && old ? { changePreview: fieldDiff(old.item, item).slice(0, 400) } : {}) };
       // Remember each announced mark independently, without changing the raw row in the panel.
       if (item.kind === 'grade' && Object.hasOwn(item.fields || {}, 'Sınav Notu')) {
         const before = examMarks(previous?.fields), current = examMarks(item.fields);
@@ -1387,7 +1457,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       } else if (trackedScore(name, item) && !publishedGradeValue(item.fields) && publishedGradeValue(previous?.fields)) {
         platform.items[item.id].lastPublishedFields = previous.fields;
       }
-      if (!old && !baseline && !repeat) recent[content] = now;
+      if (item.kind !== 'news' && !old && !baseline && !repeat) recent[content] = now;
       if ((!baseline && !stale) || options.downloadExisting) for (const file of item.files || []) {
         if (file.browserOnly) continue;
         const key = hash(`${name}/${file.url}/${file.version}`);
@@ -1397,7 +1467,9 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
         }
       }
     }
-    const ordinary = batch.filter(entry => !gradeResults(entry).length);
+    // A rolling news feed can legitimately rotate the whole list. Keep its links
+    // in the regular digest rather than treating it as a suspicious bulk import.
+    const ordinary = batch.filter(entry => entry.item.kind !== 'news' && !gradeResults(entry).length);
     if (ordinary.length >= BULK_NEW) {
       for (const entry of ordinary) { delete state.pending[entry.id]; for (const key of entry.jobs) delete state.fileJobs[key]; }
       changes -= ordinary.length;
@@ -1416,7 +1488,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       // Kaybolan kayıt hemen silinmez: geri gelirse (site geçici olarak eksik döndüyse) yeniden bildirilmez.
       if (record.missingSince) { if (now - record.missingSince > MISSING_KEEP) delete platform.items[id]; continue; }
       const withdrawn = cancelMissingGrade(state, name, record);
-      if (!baseline && options.notifyRemoved && !withdrawn && !overviewIds.has(id) &&
+      if (record.item.kind !== 'news' && mailEnabled(record.item) && !baseline && options.notifyRemoved && !withdrawn && !overviewIds.has(id) &&
           !unpublishedGradeChange({ item: record.item, type: 'removed' })) {
         const changeId = `${name}/${++state.sequence}`;
         state.pending[changeId] = { id: changeId, platform: name, type: 'removed', item: record.item, previous: record.item, detectedAt: now, attempts: 0, nextAttempt: now };
@@ -1424,6 +1496,14 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       if (baseline) delete platform.items[id]; else record.missingSince = now;
     }
     platform.scopes[scope] = now;
+    if (site?.updatesMail !== false && format?.startsWith(NEWS_FORMAT)) compactPendingNews(state, name, scope);
+  }
+  // Rolling news feeds can replace dozens of stories per scan. Keep only a bounded
+  // history of departed stories for deduplication, independent of academic records.
+  if (snapshot.items.some(item => item.kind === 'news')) {
+    const expired = Object.values(platform.items).filter(entry => entry.missingSince && entry.item.kind === 'news')
+      .sort((a, b) => b.missingSince - a.missingSince);
+    for (const entry of expired.slice(128)) delete platform.items[entry.item.id];
   }
   if (!options.scoped) {
     if (snapshot.complete.length && !snapshot.errors.length) platform.lastSuccess = now;
@@ -1431,6 +1511,27 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     platform.partial = snapshot.errors;
   }
   return changes;
+}
+
+// During a long mail outage a fast feed would otherwise grow the encrypted
+// queue indefinitely. Keep the latest batch intact and one counted summary
+// of older news per feed, using the existing retry schedule and transport.
+function compactPendingNews(state, name, scope) {
+  const pending = Object.values(state.pending).filter(entry => entry.platform === name && entry.item?.scope === scope);
+  const news = pending.filter(entry => entry.item.kind === 'news');
+  if (news.length <= 60) return;
+  const older = news.sort((a, b) => b.detectedAt - a.detectedAt).slice(30);
+  const summary = pending.find(entry => entry.newsCount) || {
+    id: 'notice/' + ++state.sequence, noticeKey: 'bulk/news/' + name + '/' + state.sequence,
+    platform: name, type: 'notice', detectedAt: older.at(-1).detectedAt,
+    attempts: older.at(-1).attempts, nextAttempt: older.at(-1).nextAttempt, newsCount: 0,
+  };
+  summary.newsCount += older.length;
+  summary.item = { scope, kind: 'notice', title: summary.newsCount + ' eski haber güncellemesi',
+    body: 'Biriken haberleri tek iletide özetledik. Son başlıklardan bazıları\n' +
+      older.slice(0, 5).map(entry => '• ' + entry.item.title).join('\n') };
+  state.pending[summary.id] = summary;
+  for (const entry of older) delete state.pending[entry.id];
 }
 
 /** once: aynı anahtar bir kez gönderildiyse bir daha gönderilmez (durum değişmedikçe hatırlatma yok). */
@@ -1610,6 +1711,16 @@ export function fieldDiff(previous, item) {
   previous = withoutClassRank(previous);
   item = withoutClassRank(item);
   if (!previous) return item.body || '';
+  if (item.publicPage && item.kind === 'page' && previous.body && item.body && previous.body !== item.body) {
+    // A long unchanged introduction should not hide the actual change on the panel or in email.
+    let i = 0;
+    while (i < previous.body.length && previous.body[i] === item.body[i]) i++;
+    const excerpt = value => {
+      const start = Math.max(0, i - 60), end = start + 180;
+      return (start ? '…' : '') + text(value.slice(start, end)) + (value.length > end ? '…' : '');
+    };
+    return excerpt(previous.body) + ' → ' + excerpt(item.body);
+  }
   const changes = [];
   if (previous.dueAt !== item.dueAt && (previous.dueAt || item.dueAt)) {
     changes.push(`Tarih güncellendi: ${previous.dueAt ? istanbulTime(previous.dueAt) : 'Belirtilmemiş'} → ${item.dueAt ? istanbulTime(item.dueAt) : 'Kaldırıldı'} (İstanbul)`);
@@ -1628,19 +1739,25 @@ export function fieldDiff(previous, item) {
   return changes.length ? changes.join('\n') : item.body || '';
 }
 
-const PANEL_ROUTES = { grade: 'notlar', assignment: 'teslimler', quiz: 'teslimler', exam: 'teslimler', event: 'teslimler', material: 'dosyalar', file: 'dosyalar' };
+/** E-postadaki "Kadran'da gör" düğmesinin açtığı panel sayfası (panel oturumu telefonda da açık kalır). */
+const PANEL_ROUTES = {
+  grade: 'notlar', material: 'dosyalar', file: 'dosyalar',
+  announcement: 'duyurular/duyuru', assignment: 'duyurular/odev',
+  quiz: 'duyurular/sinav', exam: 'duyurular/sinav', event: 'duyurular',
+};
 export function panelLink(panelURL, item) {
   if (typeof panelURL !== 'string' || !/^https:\/\/[^/]+$/.test(panelURL)) return '';
-  if (item?.kind === 'announcement' && (item.links?.length || item.files?.length)) {
-    return `${panelURL}/#/${isAssignmentAnnouncement(item) ? 'dosyalar' : 'duyurular'}`;
-  }
-  return `${panelURL}/#/${PANEL_ROUTES[item?.kind] || 'bugun'}`;
+  if (item?.kind === 'news' || item?.publicPage) return panelURL + '/#/akis';
+  const kind = isUbysOnlineExam(item) ? 'exam' : item?.kind;
+  return `${panelURL}/#/${PANEL_ROUTES[kind] || 'bugun'}`;
 }
+
+export const examPanelLink = panelURL => panelLink(new URL(panelURL).origin, { kind: 'exam' });
 
 export function digest(name, changes, formatDate, courseCredits = gradeCredits, { panelURL = '' } = {}) {
   if (changes.length === 1 && isExamScheduleMail(changes[0])) {
     const { title, body } = changes[0].item;
-    return { subject: '[UniTakip] ' + title, body };
+    return { subject: '[Kadran] ' + title, body };
   }
   const results = changes.map(gradeResults);
   if (results.length && results.every(batch => batch.length)) {
@@ -1654,7 +1771,7 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits, 
     const scores = [...new Set(visible.map(resultHeadline))];
     const preview = scores.slice(0, 4);
     while (preview.length > 1 && preview.join(' · ').length > 110) preview.pop();
-    const subject = `[UniTakip] ${preview.join(' · ').slice(0, 110)}${scores.length > preview.length ? ` +${scores.length - preview.length}` : ''} · ${course.slice(0, 80)}`;
+    const subject = `[Kadran] ${preview.join(' · ').slice(0, 110)}${scores.length > preview.length ? ` +${scores.length - preview.length}` : ''} · ${course.slice(0, 80)}`;
     const credits = [...new Set(changes.map(change => courseCredits(change.item)).filter(Number.isFinite))];
     const lines = [
       ...(credits.length === 1 ? [`AKTS · ${formatEcts(credits[0])}`] : []),
@@ -1666,20 +1783,21 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits, 
     return { subject, body: details.join('\n'), html, gradeNotice: true };
   }
   const labels = { new: 'Yeni', updated: 'Güncellendi', removed: 'Kaldırıldı', notice: 'Uyarı', file_ready: 'Dosya hazır' };
+  const panels = changes.map(change => change.type === 'notice' ? '' : panelLink(panelURL, change.item));
   const lines = changes.map((change) => {
     const item = change.item;
-    const panel = (item.links?.length || item.files?.length) ? panelLink(panelURL, item) : '';
-    return `${change.noticeKey?.startsWith('reminder/') ? 'Hatırlatma' : labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${panel ? `\nUniTakip'te gör: ${panel}` : ''}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
+    return `${change.noticeKey?.startsWith('reminder/') ? 'Hatırlatma' : labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
   });
   const classroom = changes.every(change => change.item?.scope?.startsWith('classroom/'));
-  if (classroom) {
+  const webUpdate = changes.every(change => change.item?.kind === 'news' || change.item?.publicPage);
+  if (classroom || webUpdate) {
     // A worksheet and regular slides can arrive together. Put the assignment first.
     const focus = changes.find(change => change.item.kind === 'assignment') || changes[0];
-    const kind = { assignment: 'ödev', material: 'dosya', announcement: 'duyuru' }[focus.item.kind] || 'içerik';
+    const kind = { assignment: 'ödev', material: 'dosya', announcement: 'duyuru', news: 'haber', page: 'sayfa' }[focus.item.kind] || 'içerik';
     const lead = `${focus.type === 'new' ? 'Yeni ' + kind : labels[focus.type]}: ${text(focus.item.title).slice(0, 110)}`;
-    const subject = `[UniTakip] ${lead}${changes.length > 1 ? ' +' + (changes.length - 1) : ''} · ${name}`;
+    const subject = `[Kadran] ${lead}${changes.length > 1 ? ' +' + (changes.length - 1) : ''} · ${name}`;
     const panel = panelLink(panelURL, focus.item);
-    const body = [lead, ...lines, ...(panel ? [`UniTakip'te gör: ${panel}`] : [])].join('\n\n').slice(0, 90000);
+    const body = [lead, ...lines, ...(panel ? [`Kadran'da gör: ${panel}`] : [])].join('\n\n').slice(0, 90000);
     const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><p>${escapeHTML(name)}</p><h2>${escapeHTML(lead)}</h2>` +
       lines.map((line, index) => {
         const url = changes[index].item.url;
@@ -1688,11 +1806,14 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits, 
         return `<p>${escapeHTML(detail).replace(/\n/g, '<br>')}` +
           (link ? `<a href="${escapeHTML(link)}">Classroom’da aç</a>` : '') + '</p>';
       }).join('<hr>') +
-      (panel ? `<a href="${escapeHTML(panel)}">UniTakip’te gör</a>` : '') + '</div>';
-    return { subject, body, html, classroomNotice: true };
+      (panel ? `<a href="${escapeHTML(panel)}">Kadran’da gör</a>` : '') + '</div>';
+    return { subject, body, html, ...(classroom ? { classroomNotice: true } : { webNotice: true }) };
   }
-  const subject = `[UniTakip] ${name} · ${changes.length} değişiklik`;
-  const body = lines.join('\n\n────────────────\n\n').slice(0, 90000);
-  const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><h2>${escapeHTML(name)}</h2>${lines.map((line) => `<p>${escapeHTML(line).replace(/\n/g, '<br>')}</p>`).join('<hr>')}</div>`;
-  return { subject, body, html };
+  const subject = `[Kadran] ${name} · ${changes.length} değişiklik`;
+  const body = lines.map((line, i) => panels[i] ? `${line}\nKadran'da gör: ${panels[i]}` : line)
+    .join('\n\n────────────────\n\n').slice(0, 90000);
+  const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><h2>${escapeHTML(name)}</h2>` +
+    lines.map((line, i) => `<p>${escapeHTML(line).replace(/\n/g, '<br>')}` +
+      (panels[i] ? `<br><a href="${escapeHTML(panels[i])}">Kadran'da gör</a>` : '') + '</p>').join('<hr>') + '</div>';
+  return { subject, body, html, panelNotice: panels.some(Boolean) };
 }

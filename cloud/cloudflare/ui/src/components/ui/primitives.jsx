@@ -3,12 +3,12 @@ import { cva } from "class-variance-authority";
 import { motion } from "motion/react";
 import { ChevronDown, LoaderCircle, Search, X } from "lucide-react";
 import { cn } from "../../lib/utils.js";
-import { platformColor } from "../../lib/meta.js";
 import { DrawRule } from "../motion.jsx";
+import { platformColor } from "../../lib/meta.js";
 
 /* ---------------------------------------------------------------- Button */
 export const buttonVariants = cva(
-  "relative isolate inline-flex items-center justify-center gap-2 overflow-hidden rounded-xl font-medium whitespace-nowrap select-none transition-[background-color,color,border-color,transform] duration-150 ease-[var(--ease-soft)] active:scale-[0.98] before:absolute before:inset-0 before:-z-10 before:translate-y-[101%] before:transition-transform before:duration-500 before:ease-[var(--ease-out)] hover:before:translate-y-0 disabled:before:hidden disabled:opacity-55 disabled:active:scale-100 [&_svg]:shrink-0",
+  "relative isolate inline-flex items-center justify-center gap-2 overflow-hidden rounded-xl font-medium whitespace-nowrap select-none transition-[background-color,color,border-color,transform] duration-150 ease-[var(--ease-soft)] active:scale-[0.98] before:absolute before:inset-0 before:-z-10 before:translate-y-[101%] before:transition-transform before:duration-200 before:ease-[var(--ease-out)] hover:before:translate-y-0 disabled:before:hidden disabled:opacity-55 disabled:active:scale-100 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -91,18 +91,31 @@ export function PlatformDot({ platform, className }) {
 export function Segmented({ value, onChange, options, label, className, layoutId }) {
   const many = options.length >= 4;
   const stacked = many && options.some(([, , count]) => count !== undefined);
+  const current = Math.max(0, options.findIndex(([id]) => id === value));
+  function navigate(event) {
+    if (event.altKey || event.metaKey || event.ctrlKey || !options.length) return;
+    const prev = (current + options.length - 1) % options.length;
+    const next = (current + 1) % options.length;
+    const index = { ArrowLeft: prev, ArrowUp: prev, ArrowRight: next, ArrowDown: next, Home: 0, End: options.length - 1 }[event.key];
+    if (!Number.isInteger(index)) return;
+    event.preventDefault();
+    event.currentTarget.children[index].focus();
+    if (options[index][0] !== value) onChange(options[index][0]);
+  }
   return (
-    <div role="radiogroup" aria-label={label} className={cn(
+    <div role="radiogroup" aria-label={label} onKeyDown={navigate} className={cn(
       "inline-flex max-w-full rounded-full bg-wash p-1",
       many && "max-sm:w-full",
       className,
     )}>
-      {options.map(([id, text, count]) => {
+      {options.map(([id, text, count], index) => {
         const selected = value === id;
         return (
           <button
             key={id}
+            type="button"
             role="radio"
+            tabIndex={index === current ? 0 : -1}
             aria-checked={selected}
             onClick={() => onChange(id)}
             className={cn(
@@ -166,7 +179,8 @@ export function SearchField({ value, onChange, placeholder, className }) {
 /* ---------------------------------------------------------------- FilterChips (platform) */
 export function FilterChips({ value, onChange, options, label }) {
   if (options.length <= 2) return null; // tek site: platform süzgecine gerek yok
-  const compact = options.length > 3 || options.some(([, text]) => text.length > 16);
+  const compact = options.length > 3 || options.some(([, text]) => text.length > 16)
+    || options.reduce((n, [, text]) => n + text.length, 0) > 25;
   return (
     <>
       {compact && (
@@ -232,14 +246,14 @@ export function Switch({ checked, onChange, label, disabled }) {
 /* ---------------------------------------------------------------- Card & section */
 export function Card({ as: Tag = "section", className, children, reveal = true, ...props }) {
   const Motion = motion[Tag] || motion.section;
-  if (!reveal) return <Tag className={cn("rounded-[1.25rem] border border-rule/70 bg-card", className)} {...props}>{children}</Tag>;
+  if (!reveal) return <Tag className={cn("spotlight rounded-[1.25rem] border border-rule bg-card shadow-lift", className)} {...props}>{children}</Tag>;
   return (
     <Motion
-      className={cn("rounded-[1.25rem] border border-rule/70 bg-card", className)}
-      initial={{ opacity: 0, y: 18 }}
+      className={cn("spotlight rounded-[1.25rem] border border-rule bg-card shadow-lift", className)}
+      initial={{ opacity: 0.6, y: 7 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, margin: "0px 0px -6% 0px" }}
-      transition={{ duration: 0.7, ease: [0.23, 1, 0.32, 1] }}
+      transition={{ duration: 0.28, ease: [0.23, 1, 0.32, 1] }}
       {...props}
     >
       {children}
@@ -249,13 +263,13 @@ export function Card({ as: Tag = "section", className, children, reveal = true, 
 
 export function SectionTitle({ index, title, aside, className, id }) {
   return (
-    <div className={cn("mb-5 flex items-center gap-3", className)}>
-      <h2 id={id} className="flex shrink-0 items-baseline gap-2.5">
+    <div className={cn("mb-5 flex flex-wrap items-center gap-x-3 gap-y-2", className)}>
+      <h2 id={id} className="flex max-w-full items-baseline gap-2.5 wrap-anywhere">
         {index && <span className="font-mono text-[0.6875rem] text-ink-3 tabular">[{index}]</span>}
         <span className="text-lg leading-none font-semibold tracking-[-0.025em]">{title}</span>
       </h2>
-      <DrawRule dotted className="min-w-4 flex-1" />
-      {aside && <div className="shrink-0">{aside}</div>}
+      <DrawRule dotted className="min-w-0 flex-1" />
+      {aside && <div className="ml-auto max-w-full">{aside}</div>}
     </div>
   );
 }
@@ -283,10 +297,8 @@ export function Sheet({ title, eyebrow, onClose, children, footer }) {
     el.showModal();
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    window.__lenis?.stop(); // yumuşak kaydırma açıkken arka sayfa kaymasın
     return () => {
       document.body.style.overflow = prev;
-      window.__lenis?.start();
       el.close();
     };
   }, []);
@@ -294,7 +306,6 @@ export function Sheet({ title, eyebrow, onClose, children, footer }) {
     <dialog
       ref={ref}
       className="sheet"
-      data-lenis-prevent
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();

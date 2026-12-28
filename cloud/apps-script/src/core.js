@@ -319,7 +319,7 @@ export function digest(name, changes, formatDate) {
     const item = change.item;
     return `${labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
   });
-  const subject = `[UniTakip] ${name} · ${changes.length} değişiklik`;
+  const subject = `[Kadran] ${name} · ${changes.length} değişiklik`;
   const body = lines.join('\n\n────────────────\n\n').slice(0, 90000);
   const html = `<div style="font:15px Arial,sans-serif;line-height:1.6"><h2>${escapeHTML(name)}</h2>${lines.map((line) => `<p>${escapeHTML(line).replace(/\n/g, '<br>')}</p>`).join('<hr>')}</div>`;
   return { subject, body, html };

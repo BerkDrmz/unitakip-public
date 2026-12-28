@@ -83,6 +83,11 @@ export function importClassroomScriptSnapshot(state, site, bridge, update, now) 
   if (bridge.source !== update.source) {
     // Never replace a paired account with an incomplete first snapshot.
     if (update.errors.length && bridge.source) throw invalid();
+    // The trigger can start while the existing Google connection handles monitoring.
+    const current = state.platforms[site.id]?.classroom;
+    if (update.errors.length && (current?.refreshToken || current?.broker)) {
+      return { ok: true, items: 0, partial: true };
+    }
     clearSiteRecords(state, site.id);
     (state.classroomBridges ||= {})[site.id] = bridge;
   } else {
