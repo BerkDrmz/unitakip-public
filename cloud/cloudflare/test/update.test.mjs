@@ -124,3 +124,64 @@ test('a rejected workflow dispatch does not leave a non-existent job pending', a
     assert.equal(calls.filter(c => c.method === 'POST').length, 1);
   }
 });
+
+const official = { KADRAN_UPDATE_SOURCE: 'official' };
+const source = 'BerkDrmz/unitakip-public';
+const installer = 'c'.repeat(40);
+const installerHead = { object: { type: 'commit', sha: installer } };
+const discover = { action: 'discover' };
+
+test('official release discovery is cached per installed version and never dispatches', async () => {
+  const { request, calls } = scenario(head, ahead, head, ahead, head);
+  assert.equal((await request(discover)).state, undefined);
+  assert.equal((await request(discover, { ...official, KADRAN_GITHUB_TOKEN: '' })).enabled, false);
+  assert.equal(calls.length, 0);
+  const available = await request(discover, official);
+  assert.equal(available.source, source);
+  assert.equal(available.repository, env.KADRAN_GITHUB_REPO);
+  assert.equal(available.state, 'available');
+  assert.equal(available.latest, latest);
+  assert.deepEqual(await request(discover, official, 3600000), available);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await request(discover, official, 3600001), available);
+  assert.equal((await request(discover, { ...official, KADRAN_REVISION: latest }, 3600002)).state, 'current');
+  assert.equal(calls.length, 5);
+  assert.ok(calls.every(c => c.method === 'GET' && !c.headers.Authorization && c.redirect === 'manual'
+    && c.url.startsWith('https://api.github.com/repos/' + source + '/')));
+});
+
+test('an unsynced installer runs the exact approved public commit and tracks its own workflow SHA', async () => {
+  const { request, calls } = scenario(head, ahead, head, ahead, installerHead, { workflow_run_id: 42 },
+    { head_sha: installer, status: 'completed', conclusion: 'success' });
+  await request(discover, official);
+  const job = await request({ ...install, source: 'other/repo', repository: 'other/repo', installer: latest }, official);
+  assert.equal(job.runUrl, 'https://github.com/sample/kadran/actions/runs/42');
+  assert.equal(job.latest, latest);
+  assert.equal(calls[4].url, 'https://api.github.com/repos/sample/kadran/git/ref/heads/main');
+  assert.equal(calls[5].url, 'https://api.github.com/repos/sample/kadran/actions/workflows/kadran-update.yml/dispatches');
+  assert.deepEqual(JSON.parse(calls[5].body), { ref: 'main', inputs: { revision: latest, previous: current, installer } });
+  assert.equal((await request(discover, official)).state, 'pending');
+  assert.equal((await request({ action: 'status' }, official)).state, 'pending');
+  assert.ok(calls.slice(0, 4).every(c => !c.headers.Authorization));
+  assert.ok(calls.slice(4).every(c => c.headers.Authorization === 'Bearer synthetic-token'));
+  assert.equal(calls.length, 7);
+  assert.equal((await request({ action: 'status' }, { ...official, KADRAN_REVISION: latest })).state, 'installed');
+});
+
+test('official approvals cannot replay a cached release after the source changes or diverges', async () => {
+  const { request, calls } = scenario(head, ahead, installerHead, head, { ...ahead, status: 'diverged' });
+  await request(discover, official);
+  await assert.rejects(request(install, official), { code: 'update_changed' });
+  await assert.rejects(request(install, official), { code: 'update_diverged' });
+  await assert.rejects(request(install, { KADRAN_UPDATE_SOURCE: 'attacker/repo' }), { code: 'update_setup' });
+  assert.ok(calls.every(c => c.method === 'GET' && !c.headers.Authorization));
+});
+
+test('outages back off on discovery without disabling an explicit check or exposing a token', async () => {
+  const { request, calls } = scenario(new Response(null, { status: 503 }), head, ahead);
+  assert.equal((await request(discover, official)).state, undefined);
+  assert.equal((await request(discover, official, 60000)).state, undefined);
+  assert.equal(calls.length, 1);
+  assert.equal((await request({ action: 'check' }, official)).state, 'available');
+  assert.equal(calls.length, 3);
+});

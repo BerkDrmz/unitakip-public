@@ -1,11 +1,20 @@
 # Panelden Kadran güncelleme
 
-Bu işlem [kurulmuş bir Cloudflare Worker](../cloud/cloudflare/README.md) içindir. Panel, kendi
-GitHub deponun `main` dalını kontrol eder. Kurulumu onayladığında GitHub Actions o sürümü
-test eder ve aynı Worker'a yükler. Her push otomatik dağıtım başlatmaz. Fork kullanıyorsan
-önce istediğin değişiklikleri inceleyip kendi `main` dalına al.
+[Kendi Cloudflare panelini kurduktan](../README.md#cloudflare-kurulumu) sonra aşağıdaki bağlantıyı bir kez yap.
+Bu özellik Cloudflare Worker ve web panelini günceller. Bilgisayarındaki dosyaları, Python yardımcılarını ve VPS kurulumunu güncellemez.
+
+## Yeni sürüm çıktığında
+
+- Panel açıldığında ve açıkken saatte bir [resmî deponun main dalına](https://github.com/BerkDrmz/unitakip-public/commits/main/) bakar. Başarılı otomatik kontroller bir saat önbelleğe alınır. **Ayarlar → Sürüm → Güncellemeleri kontrol et** her zaman yeniden sorgular.
+- **Güncelle** düğmesine dokun, kurulu ve yeni sürümü karşılaştır. **Vazgeç** hiçbir yükleme başlatmaz. **Onayla ve güncelle** yalnızca gördüğün sürümü seçer. GitHub veya Cloudflare yetkilerini panelde tekrar girmen gerekmez.
+- Kendi GitHub Actions işin seçtiğin resmî kodu indirir, test eder ve paketler. Başarılı olursa aynı Worker’a yükler. **Paneli yenile** göründüğünde dokun. Kurulu sürüm değişmeden başarı gösterilmez.
+- Sürümü kendi fork’una alman gerekmez. Kodda yaptığın özel değişiklikler resmî pakete eklenmez. Kendi kodunu yayımlıyorsan resmî kanala geçmeden önce farkları incele.
 
 ## Bir kez yapılacak ayarlar
+
+**Fork kullananlar** kendi depolarında `.github/workflows/kadran-update.yml` dosyasının [güncel kurulum dosyasıyla](https://github.com/BerkDrmz/unitakip-public/blob/main/.github/workflows/kadran-update.yml) aynı olduğuna baksın. Eski sürümdeysen yalnızca bu dosyayı kendi `main` dalında bir kez yenile. Ardından aşağıdaki ilk dağıtımı yap.
+
+**ZIP indirenler** kendi GitHub hesaplarında bir depo oluşturabilir. Varsayılan dal `main` olsun. **Add file → Create new file** ile yukarıdaki dosyanın içeriğini aynı yola kaydet. Yalnızca bu dosya yeterli. Bilgisayarındaki projeyi, okul bilgilerini, `.env` veya `data/` klasörünü yükleme. İş akışını kendi hesabında çalıştır. Bakımcının deposuna anahtar veya yazma yetkisi verme.
 
 > **Özel depoda GitHub Free kullanıyorsan** [GitHub ortam koruması](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
 > kullanılamaz. Depoya yazabilen herkese ve tüm iş akışlarına güveniyorsan
@@ -13,10 +22,7 @@ test eder ve aynı Worker'a yükler. Her push otomatik dağıtım başlatmaz. Fo
 > değişkeni **Settings → Secrets and variables → Actions** altında tanımlayabilirsin.
 > Bu durumda diğer dallardaki iş akışları da depo sırlarına erişebilir.
 
-1. [İş akışının](../.github/workflows/kadran-update.yml) ve panel kodunun GitHub'da
-   kendi deponun varsayılan dalı olan `main` üzerinde bulunduğunu doğrula. Actions'ı aç.
-   `main` dalına yazma yetkisini güvendiğin kişilerle sınırla. İş akışı ve bağımlılık
-   değişikliklerini birleştirmeden önce incele.
+1. GitHub’da kendi deponda **Actions** sekmesini açıp iş akışlarını etkinleştir. `main` dalına yazma yetkisini güvendiğin kişilerle sınırla. İş akışını değiştirirsen değişiklikleri dağıtımdan önce incele.
 2. GitHub'da **Settings → Environments → kadran** ortamı oluştur. Dağıtıma yalnızca
    `main` dalından izin ver. Ortamın **Secrets** bölümüne `CLOUDFLARE_ACCOUNT_ID`
    ve `CLOUDFLARE_API_TOKEN` ekle. Hesap kimliğini Worker'ın bulunduğu hesaptan al.
@@ -49,29 +55,20 @@ test eder ve aynı Worker'a yükler. Her push otomatik dağıtım başlatmaz. Fo
    ./node_modules/.bin/wrangler secret put KADRAN_GITHUB_TOKEN --name worker-adin
    ```
 
-## İlk dağıtım
+## İlk dağıtım ve eski kurulumdan geçiş
 
-GitHub'da kendi deponun `main` dalındaki en son commit'in **40 karakterlik tam SHA**
-değerini kopyala. **Actions → Kadran güncellemesi → Run workflow** ekranında
-`main` dalını seç. Tam değeri `revision` alanına yapıştır. İlk kurulumda Worker'da
-`KADRAN_REVISION` yoksa `previous` alanını boş bırak. Değer varsa o an kurulu
-olan 40 karakterlik değeri `previous` alanına yaz. Panelden yapılan güncellemelerde
-Kadran bu alanı otomatik doldurur. İş akışını çalıştır. Yalnızca GitHub'a
-ulaşmış dosyalar dağıtılır.
+1. [Resmî sürüm listesindeki](https://github.com/BerkDrmz/unitakip-public/commits/main/) en üst commit’in **40 karakterlik tam SHA** değerini kopyala. Kendi kurulum deponun SHA değerini kullanma.
+2. Kendi deponda **Actions → Kadran güncellemesi → Run workflow** ekranını aç. Dal olarak `main` seç. Kopyaladığın değeri `revision` alanına yapıştır. Cloudflare Worker ayarlarında `KADRAN_REVISION` varsa bu eski değeri `previous` alanına yaz. Yoksa boş bırak. `installer` boş kalsın.
+3. İstersen önce **Yalnızca test ve dağıtım provası yap** seçeneğiyle çalıştır. Bu adım Cloudflare'a yükleme yapmaz ve yetkileri doğrulamaz. Kurulumu tamamlamak için bu seçeneği kapalı tutarak **Run workflow** düğmesine bas.
+4. İşlem başarıyla bitince kendi panelini yenile. **Ayarlar → Sürüm** altında sürüm kaynağı `BerkDrmz/unitakip-public`, kurulum ise kendi depon olmalı. Sonraki yüklemelerde bu alanları panel doldurur.
 
-İş akışı Node 24 üzerinde Worker ve panel bağımlılıklarını kilit dosyalarından kurar,
-`npm test` ve `npm run check` çalıştırır. Cloudflare erişim bilgileri yalnızca bu adımlar
-geçtikten sonra kullanılır. Veri bağlantısı (`MONITOR`), panel adresi, canlı takip ve
-Cron zamanlamaları doğrulanır. Worker'da GitHub anahtarı yoksa veya onaydan sonra
-kurulu sürüm ya da `main` değişmişse işlem durur.
-Başarılı dağıtım `KADRAN_REVISION` ve `KADRAN_GITHUB_REPO` değerlerini kaydeder.
-[Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy)
-diğer ortam değişkenlerini ve gizli değerleri korur.
+### Neler korunur?
 
-Paneli yenile ve kurulu sürümü GitHub'daki SHA ile karşılaştır. Sonraki sürümleri
-panelden kontrol edip onaylayabilirsin. Bu kurulumdan sonra dağıtımlar için aynı
-iş akışını kullan. Doğrudan `wrangler deploy` çalıştırmak depodaki varsayılanları
-yazabilir ve sürüm bilgisini silebilir.
+Derleme işinde Cloudflare anahtarları kullanılmaz. Ayrı dağıtım işi hazır paketi mevcut Worker’a gönderir. Depodaki varsayılan değişkenleri uygulamaz. [Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/workers/#deploy) ile `--keep-vars` kullanılır. Sadece `KADRAN_REVISION`, `KADRAN_GITHUB_REPO` ve `KADRAN_UPDATE_SOURCE` güncellenir.
+
+Aynı `MONITOR` veri bağlantısı, şifreleme anahtarı, site ayarları, Gmail ve takvim yapılandırması kullanılmaya devam eder. İş akışı yeni bir hesap veya veri deposu oluşturmaz. Worker adı, panel adresi, canlı takip, zamanlama, veri bağlantısı, gerekli sırlar ve onaylanan sürüm kontrol edilir. Özel bağlantı veya desteklenmeyen bir veri geçişi bulunursa yükleme durur. Bu işlem yedek oluşturmaz. Yerel yapılandırmanı ve anahtarlarını güvenli bir yerde sakla.
+
+Resmî kod kendi Worker’ında çalışacağı için yalnızca güvendiğin sürümleri onayla. Bağlantı kurulduktan sonra doğrudan `wrangler deploy` çalıştırmak kurulu sürüm bilgisini ve özel ayarları değiştirebilir. Gelecekte dağıtım aracının kendisi veya veri şeması değişirse yeni iş akışı dosyasını inceleyip bir kez güncellemen gerekebilir.
 
 ## Sorun çıkarsa
 

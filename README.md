@@ -19,7 +19,7 @@ Daha önce UniTakip adıyla kurduysan aynı adresi ve takvim bağlantılarını 
 - **ÜBYS** ders kartlarında vize, mazeret, final ve bütünleme sonuçlarını takip et. Sınav ve mazeret puanları aynı yazı boyutunda görünür. ÜBYS paylaşıyorsa dersin AKTS’sini ve sınavın sınıf ortalamasını da görürsün. **Girmedi (GR)** yalnızca sonuç ilan edildiğinde gösterilir.
 - **Duyurular → Duyuru** altında ÜBYS duyurusunun eklerini ve bağlantılarını aç. Duyuruda son tarih yazsa bile bu paylaşım Dosyalar’a eklenmez ve teslim hatırlatması oluşturmaz. ÜBYS’de ayrıca açılan ödevler **Duyurular → Ödev** altında görünür.
 - **Siteler** ekranından yeni bir adres ekle veya bağlantıyı kontrol et. Telefonda **Menü → Siteler** yolunu kullan. Bildirim geçmişi için üstteki zil simgesine dokun.
-- **Ayarlar → Sürüm** bölümünden GitHub’daki güncellemeleri kontrol et. [Bir defalık kurulumdan](docs/kadran-update.md) sonra **Güncelle** ile sürümü incele. **Onayla ve güncelle** dediğinde testler başlar. Testleri geçen sürüm Cloudflare’a yüklenir.
+- **Panelden güncelleme** · [GitHub bağlantısını bir kez kur](docs/kadran-update.md). ZIP indirdiysen de kullanabilirsin. Panel resmî sürümü kendisi bulur. **Güncelle → Onayla ve güncelle** ile testlerden geçen sürümü kendi Cloudflare Worker’ına yükle. Fork eşitlemen gerekmez.
 
 ## Ekran görüntüleri
 
@@ -179,6 +179,8 @@ node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.w
 3. **Bugün → Şimdi kontrol et** ile ilk taramayı iste. Telefonda üstteki yenileme simgesini kullan. **Siteler** bölümündeki kartta **Son başarılı kontrol** zamanını ve okunan içerikleri doğrula. İlk tarama bir başlangıç kaydı oluşturur. Bildirimler sonraki değişikliklerde gelir.
 
 `.env`, yerel `config/` dosyalarını ve `data/` klasörünü güvenli bir yerde yedekle.
+
+**Sonraki sürümler için** [panelden güncellemeyi etkinleştir](docs/kadran-update.md). Bunun için kendi GitHub hesabın ve Actions bağlantın gerekir. Mevcut kurulumunu yeniden oluşturma. Yeni sürüm varsa panelde **Güncelle** görünür. Dilersen **Ayarlar → Sürüm** bölümünden elle de kontrol edebilirsin.
 
 ## Apple ve Android’de iki renkli takvim
 

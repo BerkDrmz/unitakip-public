@@ -93,3 +93,38 @@ test('the Worker does not follow a redirect from the update API', async t => {
   assert.equal((await post({ action: 'check' })).status, 502);
   assert.deepEqual(seen, ['https://api.github.com/repos/example/kadran/git/ref/heads/main']);
 });
+
+test('the panel discovers an official release without any fork sync, preserving its existing session and settings', async t => {
+  const current = 'a'.repeat(40), latest = 'b'.repeat(40), installer = 'c'.repeat(40);
+  const repo = 'example/zip-installer', source = 'BerkDrmz/unitakip-public', calls = [];
+  const { mf, headers, post } = await updateWorker(t, {
+    KADRAN_REVISION: current, KADRAN_GITHUB_REPO: repo, KADRAN_GITHUB_TOKEN: 'synthetic-token', KADRAN_UPDATE_SOURCE: 'official',
+  }, async request => {
+    const path = new URL(request.url).pathname;
+    calls.push([path, request.headers.get('Authorization')]);
+    if (path === '/repos/' + source + '/git/ref/heads/main') return Response.json({ object: { type: 'commit', sha: latest } });
+    if (path === '/repos/' + source + '/compare/' + current + '...' + latest)
+      return Response.json({ status: 'ahead', merge_base_commit: { sha: current } });
+    if (path === '/repos/' + repo + '/git/ref/heads/main') return Response.json({ object: { type: 'commit', sha: installer } });
+    if (path === '/repos/' + repo + '/actions/workflows/kadran-update.yml/dispatches')
+      return Response.json({ workflow_run_id: 567 });
+    return new Response(null, { status: 404 });
+  });
+  const dashboard = async () => {
+    const response = await mf.dispatchFetch(origin + '/api/dashboard', { headers });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    return [data.settings, data.sites, data.tasks, data.calendar];
+  };
+  const before = await dashboard();
+  const discover = { action: 'discover' };
+  assert.equal((await post(discover, { ...headers, Origin: 'https://other.test' })).status, 403);
+  assert.equal((await (await post(discover)).json()).state, 'available');
+  assert.equal((await (await post(discover)).json()).latest, latest);
+  assert.equal(calls.length, 2);
+  const install = { action: 'install', current, revision: latest, confirm: true };
+  assert.equal((await (await post(install)).json()).state, 'pending');
+  assert.equal((await post(install)).status, 409);
+  assert.deepEqual(calls.map(c => c[1]), [null, null, null, null, 'Bearer synthetic-token', 'Bearer synthetic-token']);
+  assert.deepEqual(await dashboard(), before);
+});

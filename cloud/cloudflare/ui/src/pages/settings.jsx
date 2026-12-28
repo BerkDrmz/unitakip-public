@@ -131,7 +131,7 @@ function ManualCalendar({ calendar, busy, onAction, platform }) {
   );
 }
 
-export function SettingsPage({ data, active, working, busy, onAction, onTestMail, onLogout, navigate }) {
+export function SettingsPage({ update, data, active, working, busy, onAction, onTestMail, onLogout, navigate }) {
   return (
     <>
       <PageHeader eyebrow="Tercihler" title="Ayarlar">
@@ -282,7 +282,7 @@ export function SettingsPage({ data, active, working, busy, onAction, onTestMail
           </Block>
           <CalendarBlock calendar={data.calendar} program={data.calendarProgram} busy={busy} onAction={onAction} />
           <Block icon={PackageCheck} title="Sürüm">
-            <VersionUpdate />
+            <VersionUpdate update={update} />
           </Block>
           <Block icon={ShieldCheck} title="Hesap">
             <Row

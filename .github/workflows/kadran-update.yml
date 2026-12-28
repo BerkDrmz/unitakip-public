@@ -4,11 +4,19 @@ on:
   workflow_dispatch:
     inputs:
       revision:
-        description: "main dalının tam commit SHA değeri (40 küçük onaltılık karakter)"
+        description: "BerkDrmz/unitakip-public main sürümünün tam SHA değeri"
         type: string
         required: true
       previous:
-        description: "Kurulu KADRAN_REVISION değeri. İlk kurulumda boş bırak."
+        description: "Kurulu KADRAN_REVISION. Hiç yoksa boş bırak."
+        type: string
+        required: false
+      verify_only:
+        description: "Yalnızca test ve dağıtım provası yap"
+        type: boolean
+        default: false
+      installer:
+        description: "Panel otomatik doldurur. İlk geçişte boş bırak."
         type: string
         required: false
 
@@ -19,27 +27,31 @@ concurrency:
   group: kadran-update
   cancel-in-progress: false
 
+env:
+  REVISION: ${{ inputs.revision }}
+  APPROVED_FROM: ${{ inputs.previous }}
+  INSTALLER: ${{ inputs.installer }}
+  SOURCE_REPO: BerkDrmz/unitakip-public
+
 jobs:
-  update:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: kadran
-    defaults:
-      run:
-        shell: bash
     steps:
-      - name: Yalnızca seçilen main sürümünü kabul et
+      - name: Onaylanan resmî sürümü doğrula
+        shell: bash
         env:
-          REVISION: ${{ inputs.revision }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF" != refs/heads/main || ! "$REVISION" =~ ^[0-9a-f]{40}$ || "$REVISION" != "$GITHUB_SHA" ]]; then
-            echo "::error::main dalını ve güncel commit'in tam SHA değerini seç."
-            exit 1
-          fi
+          [[ "$GITHUB_REF" == refs/heads/main && "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "$APPROVED_FROM" || "$APPROVED_FROM" =~ ^[0-9a-f]{40}$ ]]
+          [[ -z "$INSTALLER" || "$INSTALLER" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "repos/$SOURCE_REPO/git/ref/heads/main" --jq .object.sha)" == "$REVISION" ]]
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          repository: BerkDrmz/unitakip-public
+          ref: ${{ inputs.revision }}
           persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -47,20 +59,79 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Worker ve paneli test et, dağıtımı prova et
+      - name: Cloudflare anahtarları olmadan test et ve derle
         working-directory: cloud/cloudflare
+        shell: bash
         run: |
+          [[ "$(git rev-parse HEAD)" == "$REVISION" ]]
           npm ci
           npm ci --prefix ui
           npm test
           npm run check
-          git diff --quiet HEAD -- . ../../.github/workflows/kadran-update.yml || {
-            echo "::error::Testlerden sonra kaynak dosyaları değişti."
-            exit 1
-          }
+          git diff --quiet HEAD -- .
+          mkdir -p ../../bundle/runtime
+          cp dist/worker.js ../../bundle/runtime/
+          cp -R ui/dist ../../bundle/panel
+          cp wrangler.jsonc ../../bundle/source.jsonc
 
-      - name: Mevcut kurulumu ve main dalını doğrula, aynı Worker'ı güncelle
-        working-directory: cloud/cloudflare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kadran-${{ github.run_attempt }}
+          path: bundle/
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: kadran
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      # No checkout, package scripts or release-provided commands in this job.
+      - name: Dağıtım aracını ayrı kur
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund wrangler@4.158.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kadran-${{ github.run_attempt }}
+          path: bundle
+
+      - name: Paketi doğrula ve dağıtımı prova et
+        shell: bash
+        run: |
+          test -s bundle/runtime/worker.js
+          test -s bundle/panel/index.html
+          test -z "$(find bundle -type l -print -quit)"
+          test -z "$(find bundle/runtime -mindepth 1 ! -name worker.js -print -quit)"
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { deepStrictEqual } from 'node:assert/strict';
+          // Only accept the supported Worker layout. Never deploy the release's default vars.
+          const src = JSON.parse(readFileSync('bundle/source.jsonc', 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+          const { $schema, vars, name, main, ...layout } = src;
+          const supported = {
+            compatibility_date: '2026-11-01', workers_dev: true,
+            assets: { directory: './ui/dist', binding: 'ASSETS', not_found_handling: 'single-page-application',
+              run_worker_first: ['/*', '!/assets/*', '!/favicon.svg'] },
+            observability: { enabled: false },
+            triggers: { crons: ['7,17,27,37,47,57 * * * *', '2,12,22,32,42,52 * * * *'] },
+            durable_objects: { bindings: [{ name: 'MONITOR', class_name: 'Monitor' }] },
+            migrations: [{ tag: 'v1', new_sqlite_classes: ['Monitor'] }]
+          };
+          deepStrictEqual(layout, supported, 'Worker yapısı değişti. Kurulum iş akışını incele.');
+          supported.assets.directory = './bundle/panel';
+          writeFileSync('wrangler.json', JSON.stringify({ ...supported, main: './bundle/runtime/worker.js' }));
+          JS
+          ./node_modules/.bin/wrangler deploy --config wrangler.json --name kadran-check --no-bundle --dry-run
+
+      - name: Mevcut kurulumu doğrula ve aynı Worker'ı güncelle
+        shell: bash
+        if: ${{ !inputs.verify_only }}
         env:
           WORKER_NAME: ${{ vars.KADRAN_WORKER_NAME }}
           PANEL_URL: ${{ vars.KADRAN_PANEL_URL }}
@@ -68,17 +139,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GH_TOKEN: ${{ github.token }}
-          APPROVED_FROM: ${{ inputs.previous }}
         run: |
-          target=(--config wrangler.jsonc --name "$WORKER_NAME" --keep-vars
-            --var "PANEL_URL:$PANEL_URL" --var "LIVE_ENABLED:$LIVE_ENABLED"
-            --var "KADRAN_REVISION:$GITHUB_SHA" --var "KADRAN_GITHUB_REPO:$GITHUB_REPOSITORY")
-          ./node_modules/.bin/wrangler deploy "${target[@]}" --dry-run
           node --input-type=module <<'JS'
-          import { unstable_readConfig as readConfig } from 'wrangler';
+          import { readFileSync } from 'node:fs';
           const { WORKER_NAME: name, PANEL_URL: panel, LIVE_ENABLED: live,
-            CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account,
-            GITHUB_REPOSITORY: repo, GITHUB_SHA: sha, GH_TOKEN: github } = process.env;
+            CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account, SOURCE_REPO: source,
+            GITHUB_REPOSITORY: repo, GITHUB_SHA: installer, GH_TOKEN: github, REVISION: sha } = process.env;
           if (!token || !/^[a-f0-9]{32}$/.test(account)) throw Error('Cloudflare erişim bilgilerini kontrol et.');
           if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name) || !['true', 'false'].includes(live))
             throw Error('KADRAN_WORKER_NAME veya KADRAN_LIVE_ENABLED geçersiz.');
@@ -102,22 +168,35 @@ jobs:
           if (monitor?.type !== 'durable_object_namespace' || monitor.class_name !== 'Monitor' ||
               (monitor.script_name && monitor.script_name !== name))
             throw Error('Mevcut Kadran veri bağlantısı doğrulanamadı.');
+          if (bindings.some(b => !['plain_text', 'json', 'secret_text'].includes(b.type) &&
+              b.name !== 'MONITOR' && !(b.name === 'ASSETS' && b.type === 'assets')))
+            throw Error('Özel Worker bağlantısı bulundu. Kurulumu elle incele.');
           if (binding('PANEL_URL')?.text !== panel || binding('LIVE_ENABLED')?.text !== live ||
               (binding('KADRAN_GITHUB_REPO') && binding('KADRAN_GITHUB_REPO').text !== repo))
             throw Error('Mevcut Worker ayarları ile GitHub yapılandırması uyuşmuyor.');
           const current = binding('KADRAN_REVISION')?.text ?? '';
-          if (current !== (process.env.APPROVED_FROM || '') || current === sha)
-            throw Error('Kurulu sürüm değişti veya seçilen sürüm zaten yüklü. Panelden yeniden kontrol et.');
+          const channel = binding('KADRAN_UPDATE_SOURCE')?.text;
+          if (current !== (process.env.APPROVED_FROM || '') || (channel && channel !== 'official') ||
+              (process.env.INSTALLER && channel !== 'official'))
+            throw Error('Kurulu sürüm veya kaynak değişti. Panelden yeniden kontrol et.');
           const { result: keys } = await get(base + '/secrets', token);
-          if (!keys.some(key => key.name === 'KADRAN_GITHUB_TOKEN'))
-            throw Error('Worker için GitHub güncelleme bağlantısını kur.');
+          if (!['KADRAN_GITHUB_TOKEN', 'STATE_KEY', 'ADMIN_TOKEN', 'CONFIG_PARTS', 'CONFIG_0'].every(k => keys.some(key => key.name === k)))
+            throw Error('GitHub bağlantısını ve mevcut Worker sırlarını kontrol et.');
           const { result: { schedules } } = await get(base + '/schedules', token);
-          const config = readConfig({ config: 'wrangler.jsonc' });
+          const config = JSON.parse(readFileSync('wrangler.json', 'utf8'));
           if (JSON.stringify(schedules.map(s => s.cron).sort()) !== JSON.stringify(config.triggers.crons.sort()))
-            throw Error('Cron zamanlaması farklı. Dağıtımdan önce wrangler.jsonc dosyasını incele.');
-
-          const head = await get('https://api.github.com/repos/' + repo + '/git/ref/heads/main', github);
-          if (head.object?.sha !== sha) throw Error('main değişti. Güncel sürümü yeniden seç.');
+            throw Error('Cron zamanlaması farklı. Kurulumu elle incele.');
+          const api = 'https://api.github.com/repos/';
+          if (channel === 'official') {
+            if (!/^[0-9a-f]{40}$/.test(current) || current === sha) throw Error('Kurulu sürümü kontrol et.');
+            const diff = await get(api + source + '/compare/' + current + '...' + sha + '?per_page=1&page=2', github);
+            if (diff.status !== 'ahead' || diff.merge_base_commit?.sha !== current) throw Error('Sürüm geçmişi uyuşmuyor.');
+          }
+          for (const [repository, expected] of [[repo, installer], [source, sha]]) {
+            const head = await get(api + repository + '/git/ref/heads/main', github);
+            if (head.object?.sha !== expected) throw Error('main değişti. Güncel sürümü yeniden seç.');
+          }
           JS
           unset GH_TOKEN
-          ./node_modules/.bin/wrangler deploy "${target[@]}"
+          ./node_modules/.bin/wrangler deploy --config wrangler.json --name "$WORKER_NAME" --no-bundle --keep-vars \
+            --var "KADRAN_REVISION:$REVISION" --var "KADRAN_GITHUB_REPO:$GITHUB_REPOSITORY" --var "KADRAN_UPDATE_SOURCE:official"

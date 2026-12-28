@@ -26,9 +26,9 @@ Yerel yapılandırmadan da site ekleyebilirsin. `config/config.yaml` dosyasında
 
 ## Kadran’ı güncelleme
 
-[GitHub Actions bağlantısını](kadran-update.md) bir kez kurduktan sonra **Ayarlar → Sürüm → Güncellemeleri kontrol et** yolunu aç. Yeni sürüm varsa **Güncelle** ile depoyu ve sürümü incele. **Vazgeç** işlemi kapatır. **Onayla ve güncelle** testi başlatır. Onayladığın sürüm değişirse yeniden kontrol etmen istenir.
+[GitHub Actions bağlantısını](kadran-update.md) bir kez kurduktan sonra panel resmî depoyu otomatik kontrol eder. Fork eşitlemen gerekmez. Yeni sürüm varsa sayfanın üstünde **Güncelle** görünür. İstediğin anda **Ayarlar → Sürüm → Güncellemeleri kontrol et** yoluyla da kontrol edebilirsin. **Vazgeç** işlemi kapatır. **Onayla ve güncelle** testi başlatır. Onayladığın sürüm değişirse yeniden kontrol etmen istenir.
 
-Yükleme sırasında **GitHub’da işlemi gör** bağlantısını kullanabilirsin. Ayarlar görünürken durum 30 saniyede bir kontrol edilir. Geçici bir kesintide yalnızca durum sorgusu 1, 2 ve 4 dakika sonra yeniden denenir. **Paneli yenile** düğmesi yeni sürümün çalıştığı doğrulanınca çıkar. Yerel önizlemede **Onayı dene** ile bu adımları örnek verilerle deneyebilirsin. GitHub’a bağlanmaz ve yükleme yapmaz.
+Yükleme sırasında **GitHub’da işlemi gör** bağlantısını kullanabilirsin. Panel görünürken durum 30 saniyede bir kontrol edilir. Geçici bir kesintide yalnızca durum sorgusu 1, 2 ve 4 dakika sonra yeniden denenir. **Paneli yenile** düğmesi yeni sürümün çalıştığı doğrulanınca çıkar. Yerel önizlemede **Onayı dene** ile bu adımları örnek verilerle deneyebilirsin. GitHub’a bağlanmaz ve yükleme yapmaz.
 
 ## Uygulama içindeki takvim
 

@@ -474,7 +474,7 @@ export class Monitor {
       this.updating = true;
       try {
         const input = read ? { action: 'info' } : await readJSON(request);
-        if (!read && !['check', 'install', 'status'].includes(input?.action)) return json({ error: 'bad_request' }, 400);
+        if (!read && !['discover', 'check', 'install', 'status'].includes(input?.action)) return json({ error: 'bad_request' }, 400);
         return json(await updateInfo(this.env, this.ctx.storage, input));
       } catch (error) {
         if (error instanceof AuthError || error instanceof UpdateError) return json({ error: error.code }, error.status);

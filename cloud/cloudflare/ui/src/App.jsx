@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/
 import { Check, CloudOff, Info, X } from "lucide-react";
 import { BrandMark } from "./components/brand.jsx";
 import { EASE_OUT, PAGE_COVER_MS, PageCurtain, ScrollRail, scrollToTop, useSpotlight } from "./components/motion.jsx";
+import { UpdateNotice, useKadranUpdate } from "./components/version-update.jsx";
 import { Shell } from "./components/shell.jsx";
 import { TaskSheet, TestMailSheet } from "./components/sheets.jsx";
 import { CommandPalette } from "./components/command-palette.jsx";
@@ -331,6 +332,7 @@ function Dashboard({ data, refresh, onLogout }) {
     await refresh();
   }
 
+  const update = useKadranUpdate(PREVIEW);
   const common = { data, now, onOpen: setTask };
   return (
     <Shell
@@ -347,6 +349,7 @@ function Dashboard({ data, refresh, onLogout }) {
     >
       <PageCurtain curtain={curtain} onDone={closeCurtain} />
       <ScrollRail />
+      <UpdateNotice update={update} settings={route === "ayarlar"} />
       <motion.div
         key={route}
         initial={reduce ? false : { opacity: 0.65, y: 7 }}
@@ -383,6 +386,7 @@ function Dashboard({ data, refresh, onLogout }) {
               {route === "bildirimler" && <ActivityPage {...common} onTestMail={() => setTestOpen(true)} />}
               {route === "ayarlar" && (
                 <SettingsPage
+                  update={update}
                   data={data}
                   active={active}
                   working={working}
