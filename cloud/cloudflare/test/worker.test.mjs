@@ -27,7 +27,7 @@ test('actual Worker runtime protects routes and retains SQLite state across rest
     const chunkedBindings = { ...bindings, CONFIG_JSON: undefined, CONFIG_PARTS: '2', CONFIG_0: serialized.slice(0, 200), CONFIG_1: serialized.slice(200) };
     delete chunkedBindings.CONFIG_JSON;
     const options = { modules: true, script, compatibilityDate: '2026-11-01', bindings: chunkedBindings,
-      durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } }, durableObjectsPersist: directory };
+      durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } }, resourcePersistencePath: directory };
     mf = new Miniflare(convertV4MiniflareOptions(options));
     const health = await mf.dispatchFetch('https://test/health');
     assert.equal(health.status, 200);
@@ -63,10 +63,49 @@ test('actual Worker runtime protects routes and retains SQLite state across rest
     assert.equal((await mf.dispatchFetch('https://test/start', { headers: auth })).status, 405);
     assert.equal((await mf.dispatchFetch('https://test/run', { method: 'POST', headers: auth })).status, 409);
     assert.equal((await mf.dispatchFetch('https://test/stop', { method: 'POST', headers: auth })).status, 200);
+    // /stop writes to SQLite even when tracking is already off. Compare the committed state.
+    const saved = await (await mf.dispatchFetch('https://test/status', { headers: auth })).json();
+    assert.ok(saved.usage.rowsWritten > before.usage.rowsWritten);
     await mf.dispose();
     mf = new Miniflare(convertV4MiniflareOptions(options));
     const after = await (await mf.dispatchFetch('https://test/status', { headers: auth })).json();
-    assert.deepEqual(after, before);
+    assert.deepEqual(after, saved);
+  } finally { await mf?.dispose(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('a new official revision reads the existing panel session, paused site and calendar from the same SQLite store', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'kadran-update-'));
+  let mf;
+  try {
+    const script = await bundle({ entryPoints: [new URL('../src/worker.js', import.meta.url).pathname] });
+    const start = revision => new Miniflare(convertV4MiniflareOptions({
+      modules: true, script, compatibilityDate: '2026-11-01', resourcePersistencePath: directory,
+      bindings: { ...bindings, KADRAN_REVISION: revision, KADRAN_GITHUB_REPO: 'student/installer',
+        KADRAN_UPDATE_SOURCE: 'official', KADRAN_GITHUB_TOKEN: 'synthetic-token' },
+      durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } },
+      outboundService: () => new Response(null, { status: 503 }),
+    }));
+    const headers = { 'Content-Type': 'application/json', Origin: 'https://test',
+      Cookie: `${SESSION_COOKIE}=${await issueSession(bindings.STATE_KEY)}` };
+    const api = async (path, data) => {
+      const response = await mf.dispatchFetch('https://test/api/' + path, {
+        headers, ...(data ? { method: 'POST', body: JSON.stringify(data) } : {}),
+      });
+      assert.equal(response.status, 200, path);
+      return response.json();
+    };
+    mf = start('a'.repeat(40));
+    const { site } = await api('sites/save', { name: 'Bölüm Duyuruları', base_url: 'https://www.uni.edu.tr/duyurular',
+      type: 'webpages', wants: ['announcements'] });
+    await api('sites/pause', { id: site });
+    await api('calendar', { action: 'enable' });
+    const before = await api('dashboard');
+    assert.ok(before.sites.find(s => s.id === site)?.paused && before.calendar?.path);
+    await mf.dispose();
+    mf = start('b'.repeat(40));
+    assert.equal((await api('update')).current, 'b'.repeat(40));
+    const after = await api('dashboard');
+    for (const key of ['profile', 'sites', 'calendar', 'tasks', 'armed']) assert.deepEqual(after[key], before[key], key);
   } finally { await mf?.dispose(); await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -250,7 +289,7 @@ test('site management API requires a panel session and same origin, persists sit
       }
     `, resolveDir: path.resolve('.'), sourcefile: 'site-management-test.js' } });
     mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script, compatibilityDate: '2026-11-01', bindings,
-      durableObjects: { MONITOR: { className: 'TestMonitor', useSQLite: true } }, durableObjectsPersist: directory }));
+      durableObjects: { MONITOR: { className: 'TestMonitor', useSQLite: true } }, resourcePersistencePath: directory }));
     const session = await issueSession(bindings.STATE_KEY);
     const post = (route, body, headers = {}) => mf.dispatchFetch(`https://test${route}`, { method: 'POST', body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', Cookie: `${SESSION_COOKIE}=${session}`, Origin: 'https://test', ...headers } });
