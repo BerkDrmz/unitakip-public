@@ -25,7 +25,7 @@ main() {
       die "$dir klasörü dolu ve Kadran'a ait değil. Taşı ya da başına KADRAN_KLASOR=/başka/yol yazarak dene."
     fi
     if [ -d "$dir/.git" ]; then die "$dir bir Git kopyası. İçinde 'git pull' çalıştır, sonra 'bash kur.sh' ile devam et."; fi
-    say "Kadran indiriliyor (yaklaşık 80 MB)…"
+    say "Kadran indiriliyor (yaklaşık 70 MB, bağlantına göre 1-3 dakika)…"
     curl -fL --progress-bar "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" -o "$tmp/kadran.tar.gz" || die "İndirilemedi. İnternetini kontrol edip yeniden dene."
     mkdir -p "$tmp/yeni" "$dir"
     tar -xzf "$tmp/kadran.tar.gz" -C "$tmp/yeni" --strip-components 1

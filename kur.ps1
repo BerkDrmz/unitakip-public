@@ -15,7 +15,7 @@
       $dir = Join-Path $env:USERPROFILE 'Kadran'
       if ((Test-Path $dir) -and -not (Test-Path (Join-Path $dir 'kurulum\kur.mjs')) -and (Get-ChildItem $dir -Force | Select-Object -First 1)) { throw "$dir klasörü dolu ve Kadran'a ait değil. Taşıyıp yeniden dene." }
       if (Test-Path (Join-Path $dir '.git')) { throw "$dir bir Git kopyası. İçinde 'git pull' çalıştır, sonra 'Kadran Kur.bat' dosyasını aç." }
-      Write-Host '  Kadran indiriliyor (yaklaşık 80 MB)...'
+      Write-Host '  Kadran indiriliyor (yaklaşık 70 MB, bağlantına göre 1-3 dakika)...'
       Invoke-WebRequest -UseBasicParsing "https://codeload.github.com/$repo/zip/refs/heads/main" -OutFile "$temp\kadran.zip"
       Expand-Archive "$temp\kadran.zip" "$temp\yeni"
       $source = (Get-ChildItem "$temp\yeni" -Directory | Select-Object -First 1).FullName
