@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowRight, Newspaper, CalendarDays, CornerDownLeft, Monitor, Moon, RefreshCw, Search, Sun } from "lucide-react";
+import { CalendarDays, ArrowRight, Newspaper, CornerDownLeft, Monitor, Moon, RefreshCw, Search, Sun } from "lucide-react";
 import { PlatformDot } from "./ui/primitives.jsx";
 import { kindLabel } from "./agenda.jsx";
 import { EASE_OUT } from "./motion.jsx";
 import { clean, day, time } from "../lib/format.js";
-import { ROUTES, platformLabel } from "../lib/meta.js";
+import { examParts, ROUTES, platformLabel } from "../lib/meta.js";
 import { setTheme } from "../lib/theme.js";
 import { cn } from "../lib/utils.js";
 
@@ -20,7 +20,7 @@ export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(
  * Komut paleti (⌘K / Ctrl+K ya da "/"): sayfalara git, duyurularda ara, kontrol başlat, görünümü değiştir.
  * Klavyeyle tamamen kullanılır (↑ ↓ seç, ↵ aç, Esc kapat). Yerel <dialog> ile odak sayfanın içinde hapsolur.
  */
-export function CommandPalette({ tasks, now, active, working, onClose, onAgenda, onNavigate, onOpenTask, onCheck }) {
+export function CommandPalette({ tasks, sites, materials, now, active, working, onClose, onNavigate, onOpenTask, onCheck }) {
   const ref = useRef(null);
   const listRef = useRef(null);
   const [query, setQuery] = useState("");
@@ -61,25 +61,37 @@ export function CommandPalette({ tasks, now, active, working, onClose, onAgenda,
       .map((t) => ({
         id: `task-${t.id}`,
         dot: t.platform,
-        label: clean(t.title),
-        sub: clean(t.course) || platformLabel(t.platform),
+        label: clean(examParts(t)?.name || t.title),
+        sub: examParts(t)?.type || clean(t.course) || platformLabel(t.platform),
         meta: t.dueAt ? `${day(t.dueAt)} · ${time(t.dueAt)}` : kindLabel(t.kind),
         run: () => onOpenTask(t),
       }));
     const actions = [
-      { id: "act-news", icon: Newspaper, label: "Siteler › Haberler", run: () => onNavigate("siteler/haberler"), keep: match("akış haberler rss web sayfa değişiklikleri") },
-      { id: "act-agenda", icon: CalendarDays, label: "Ajandada takvimi aç", run: onAgenda, keep: match("ajanda takvim ay sınav tarihleri") },
+      { id: "act-news", icon: Newspaper, label: "Akış, haberler", run: () => onNavigate("akis"), keep: match("akış haberler rss web sayfa değişiklikleri") },
+      { id: "act-month", icon: CalendarDays, label: "Aylık takvimi aç", run: () => onNavigate("bugun/ay"), keep: match("ay aylık takvim ajanda sınav tarihleri") },
       active && !working && { id: "act-check", icon: RefreshCw, label: "Şimdi kontrol et", run: onCheck, keep: match("şimdi kontrol et tara yenile") },
       { id: "act-light", icon: Sun, label: "Aydınlık görünüm", run: () => setTheme("light"), keep: match("aydınlık açık tema görünüm light") },
       { id: "act-dark", icon: Moon, label: "Karanlık görünüm", run: () => setTheme("dark"), keep: match("karanlık koyu tema görünüm dark") },
-      { id: "act-system", icon: Monitor, label: "Sistem görünümü", run: () => setTheme("system"), keep: match("sistem tema görünüm otomatik") },
+      { id: "act-system", icon: Monitor, label: "Gün akışı görünümü", run: () => setTheme("system"), keep: match("sistem tema görünüm otomatik") },
     ].filter((x) => x && x.keep);
+    // Duyurular ve dosyalar yalnızca yazınca aranır; liste açılışta kalabalık olmaz.
+    const notices = q ? (sites || []).flatMap((s) => (s.announcements || []).map((a) => ({ ...a, site: s })))
+      .filter((a) => match(a.title, a.course, a.body, a.site.name)).slice(0, 6)
+      .map((a) => ({ id: `notice-${a.site.id}-${a.id}`, dot: a.site.id, label: clean(a.title), sub: clean(a.course) || a.site.name, meta: a.date || "Duyuru", run: () => onNavigate(`duyurular/ara/${encodeURIComponent(clean(a.title))}`) })) : [];
+    const files = q ? (materials || []).filter((f) => match(f.title, f.course, f.assignmentTitle)).slice(0, 6)
+      .map((f) => ({ id: `file-${f.id}`, dot: f.platform, label: clean(f.title), sub: clean(f.course) || platformLabel(f.platform), meta: f.download ? "İndir" : "Aç", run: () => { if (f.download) window.location.assign(f.download); else window.open(f.url, "_blank", "noopener,noreferrer"); } })) : [];
+    // Bir sayfanın adı yazılıyorsa o sayfa en üstte durur; Enter dosyayı değil sayfayı açar.
+    const named = (page) => q.length > 2 && fold(page.label).startsWith(q);
+    const direct = pages.filter(named);
     return [
+      ["Sayfa", direct],
       [q ? "Ödevler ve sınavlar" : "Yaklaşanlar", open],
-      ["Sayfalar", pages],
+      ["Duyurular", notices],
+      ["Dosyalar", files],
+      ["Sayfalar", pages.filter((page) => !named(page))],
       ["Eylemler", actions],
     ].filter(([, items]) => items.length);
-  }, [query, tasks, now, active, working, onAgenda, onNavigate, onOpenTask, onCheck]);
+  }, [query, tasks, sites, materials, now, active, working, onNavigate, onOpenTask, onCheck]);
 
   const flat = groups.flatMap(([, items]) => items);
   const current = Math.min(index, Math.max(0, flat.length - 1));

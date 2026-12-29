@@ -353,3 +353,12 @@ test('each calendar preview and both feeds use only that installation’s enroll
   second.sites[0].paused = true;
   assert.equal(preview(second), null);
 });
+
+test('the panel names a department exam by its own course and keeps the exam type', async () => {
+  const state = setup();
+  await refresh(state, page());
+  const [exam] = panel(state).exams.filter(e => e.platform === 'bartin-department');
+  assert.equal(exam.course, 'İşletim Sistemleri');
+  assert.equal(exam.title.replace(' (Taslak)', ''), 'Final · İşletim Sistemleri');
+  assert.equal(exam.kind, 'exam');
+});

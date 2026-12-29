@@ -6,63 +6,74 @@ Kadran, okul sitelerini, haber kaynaklarını ve seçtiğin web sayfalarını d�
 
 Bu depo, kendi derslerim için kullandığım Kadran’ın herkese açık sürümüdür. Kurulumda kendi Gmail hesabını bağlar, okul sitelerine kendi hesaplarınla giriş yaparsın. Oturumları ve anahtarları kendi bilgisayarında ve Cloudflare hesabında yönetirsin.
 
-[Ekran görüntüleri](#ekran-görüntüleri) · [Kaynaklar](#desteklenen-kaynaklar) · [İndirme](#indirme) · [Hızlı demo](#hızlı-demo) · [Cloudflare kurulumu](#cloudflare-kurulumu) · [Classroom](#classroom-kurulumu) · [e-Devlet terminal komutu](#e-devlet-terminal) · [Yeniden giriş](#yeniden-giris) · [Destek](#destek)
+[Ekran görüntüleri](#ekran-görüntüleri) · [Kaynaklar](#desteklenen-kaynaklar) · [Tek tıkla kurulum](#kurulum) · [Hızlı demo](#hızlı-demo) · [Elle kurulum](#cloudflare-kurulumu) · [Classroom](#classroom-kurulumu) · [e-Devlet terminal komutu](#e-devlet-terminal) · [Yeniden giriş](#yeniden-giris) · [Destek](#destek)
 
 Daha önce UniTakip adıyla kurduysan aynı adresi ve takvim bağlantılarını kullanabilirsin. Kurulum komutlarındaki `unitakip` adı ve `startUniTakip` işlevi değişmedi.
 
 ## Panelde neler yapabilirsin?
 
-- **Bugün** ekranında yaklaşan teslimleri ve takvimi gör. **Duyurular** bölümünde ders veya başlık ara. **Tümü**, **Duyuru**, **Ödev** ve **Sınav** filtreleriyle kayıtları ayır.
-- **Bugün → Ajanda** başlığına veya **Ay** düğmesine dokunup bir tarih seç. **14 gün** ile şeride dön. Ödevleri, sınav saatlerini ve varsa derslikleri gör. Ayrıntı için kayda dokun.
-- **Siteler → Site ekle** ile haber sitesi, RSS veya Atom akışı ya da herkese açık bir sayfa izle. Kaynağın e-postalarını ayrı kapatabilirsin. [Haber ve sayfa takibi](docs/panel-kullanimi.md)
-- **Notlar** ekranında **Açıklanan** ve **Bekleyen** filtreleriyle sonuçları ayır. Sayaçlar aramana ve seçtiğin siteye göre güncellenir. Ayrıntılar için sınav satırına dokun.
-- **ÜBYS** ders kartlarında vize, mazeret, final ve bütünleme sonuçlarını takip et. Sınav ve mazeret puanları aynı yazı boyutunda görünür. ÜBYS paylaşıyorsa dersin AKTS’sini ve sınavın sınıf ortalamasını da görürsün. **Girmedi (GR)** yalnızca sonuç ilan edildiğinde gösterilir.
-- **Duyurular → Duyuru** altında ÜBYS duyurusunun eklerini ve bağlantılarını aç. Duyuruda son tarih yazsa bile bu paylaşım Dosyalar’a eklenmez ve teslim hatırlatması oluşturmaz. ÜBYS’de ayrıca açılan ödevler **Duyurular → Ödev** altında görünür.
-- **Siteler** ekranından yeni bir adres ekle veya bağlantıyı kontrol et. Telefonda **Menü → Siteler** yolunu kullan. Bildirim geçmişi için üstteki zil simgesine dokun.
+- **Bugün** ekranında sıradaki teslime veya sınava kalan süreyi gün, saat, dakika ve saniye olarak gör. **14 gün** görünümünde önündeki iki hafta dağın sırtında bir yol olarak uzanır. Kaydırıcıyla günler arasında gez, **Ay** ile aylık takvime geç.
+- **Teslimler** sayfasında ödevlerini ve sınavlarını en yakından uzağa sırala. **Yapıldı işaretle** ile bitirdiklerini ayır, **Geçmiş** sekmesinde eskilere bak.
+- **Duyurular** sayfasında derslerinin ve bölümünün paylaşımlarını, ekleriyle birlikte oku. **Tümü**, **Duyuru**, **Ödev** ve **Sınav** sekmeleriyle ayır. Duyuruda son tarih yazsa bile teslim hatırlatması oluşmaz ve ekler Dosyalar’a karışmaz.
+- **Notlar** sayfasında her ders bir zirvedir. Derse dokununca vize, mazeret, final ve bütünleme sonuçlarını görürsün. ÜBYS paylaşıyorsa dersin AKTS’si de yazar. **Girmedi (GR)** yalnızca sonuç ilan edildiğinde gösterilir.
+- **Dosyalar** sayfasında her ders bir yığındır, dosyası arttıkça yükselir. Ödev dosyalarını, PDF’leri ve sunumları ayrı ayrı listele.
+- **Akış** sayfasında takip ettiğin haber sitelerini ve değişen web sayfalarını oku.
+- **Siteler** sayfasında bağlantıların durumunu ışıklardan izle, yeni adres ekle veya bağlantıyı test et. Haber sitesi, RSS veya Atom akışı ya da herkese açık bir sayfa ekleyebilirsin. [Haber ve sayfa takibi](docs/panel-kullanimi.md)
+- Üstteki zil **Bildirimler**’i, büyüteç aramayı açar. Bilgisayarda aramayı ⌘K veya Ctrl K ile de açabilirsin.
 - **Panelden güncelleme** · [GitHub bağlantısını bir kez kur](docs/kadran-update.md). ZIP indirdiysen de kullanabilirsin. Panel resmî sürümü kendisi bulur. **Güncelle → Onayla ve güncelle** ile testlerden geçen sürümü kendi Cloudflare Worker’ına yükle. Fork eşitlemen gerekmez.
+
+Bartın BTBS’nin yayımladığı sınav programı ÜBYS’deki derslerinle eşleşirse sınavların **Final sınavı**, **Vize sınavı** veya **Bütünleme sınavı** olarak, dersin adı, saati ve dersliğiyle görünür. Program taslaksa dersin yanında **(Taslak)** yazar.
 
 ## Ekran görüntüleri
 
 Görüntüler örnek dersler, notlar, dosyalar ve haberlerle hazırlandı. Görünen oturum uyarısı da örnektir. Büyütmek için görsele tıkla.
 
-[![Bugün ekranında yaklaşan ödevler ve takvim](docs/gorseller/bugun.png)](docs/gorseller/bugun.png)
+[![Bugün ekranında geri sayım ve dağın sırtında uzanan 14 günlük takvim](docs/gorseller/bugun.webp)](docs/gorseller/bugun.webp)
 
-| Ajanda | Haberler |
-| --- | --- |
-| [![Aylık takvim ve günün ayrıntıları](docs/gorseller/takvim.png)](docs/gorseller/takvim.png) | [![Haberler ve sayfa değişiklikleri](docs/gorseller/akis.png)](docs/gorseller/akis.png) |
+Her sayfanın kendi manzarası var. Işık İstanbul saatine göre değişir: şafak, sabah, öğle, akşam ve gece.
 
-| Duyurular → Ödev | Notlar |
+| Şafak | Akşam | Gece |
+| --- | --- | --- |
+| [![Bugün ekranı şafakta](docs/gorseller/bugun-safak.webp)](docs/gorseller/bugun-safak.webp) | [![Bugün ekranı akşam](docs/gorseller/bugun-aksam.webp)](docs/gorseller/bugun-aksam.webp) | [![Bugün ekranı gece](docs/gorseller/bugun-gece.webp)](docs/gorseller/bugun-gece.webp) |
+
+| Teslimler | Notlar |
 | --- | --- |
-| [![Teslim tarihleri ve kalan süreleriyle ödev listesi](docs/gorseller/duyurular-odev.png)](docs/gorseller/duyurular-odev.png) | [![Ders kartında sınav ve mazeret puanları, AKTS ve sınıf ortalaması](docs/gorseller/notlar.png)](docs/gorseller/notlar.png) |
+| [![Kalan süreleriyle teslim listesi ve sıradaki ödev](docs/gorseller/teslimler.webp)](docs/gorseller/teslimler.webp) | [![Her dersin bir zirve olduğu notlar sayfası](docs/gorseller/notlar.webp)](docs/gorseller/notlar.webp) |
+
+| Dosyalar | Duyurular |
+| --- | --- |
+| [![Derslere göre dosya yığınları](docs/gorseller/dosyalar.webp)](docs/gorseller/dosyalar.webp) | [![Duyuru listesi ve ekleriyle açık duyuru](docs/gorseller/duyurular.webp)](docs/gorseller/duyurular.webp) |
 
 ### Telefonda
 
-| Bugün | Ajanda | Haberler | Siteler |
+| Bugün | Aylık takvim | Teslimler | Notlar |
 | --- | --- | --- | --- |
-| [![Günün özeti](docs/gorseller/mobil-bugun.png)](docs/gorseller/mobil-bugun.png) | [![Seçili gün](docs/gorseller/mobil-takvim.png)](docs/gorseller/mobil-takvim.png) | [![Telefonda haber akışı](docs/gorseller/mobil-akis.png)](docs/gorseller/mobil-akis.png) | [![Kaynaklar ve takip durumu](docs/gorseller/mobil-siteler.png)](docs/gorseller/mobil-siteler.png) |
+| [![Telefonda geri sayım ve 14 günlük takvim](docs/gorseller/mobil-bugun.webp)](docs/gorseller/mobil-bugun.webp) | [![Telefonda aylık takvim](docs/gorseller/mobil-takvim.webp)](docs/gorseller/mobil-takvim.webp) | [![Telefonda sıradaki teslim](docs/gorseller/mobil-teslimler.webp)](docs/gorseller/mobil-teslimler.webp) | [![Telefonda sınav sonuçları](docs/gorseller/mobil-notlar.webp)](docs/gorseller/mobil-notlar.webp) |
 
-Dar ekranlarda uzun başlıklar alt satıra geçer. Çok sayıda kaynak varsa **Site** menüsünden birini seçerek listeyi daraltabilirsin. **Ayarlar → Görünüm** bölümünden açık veya koyu temayı seçebilirsin.
-
-| Duyurular → Ödev | Notlar | Dosyalar | Ayarlar |
+| Akış | Duyurular | Dosyalar | Siteler |
 | --- | --- | --- | --- |
-| [![Telefonda teslim tarihleri ve kalan süreleriyle ödev listesi](docs/gorseller/mobil-duyurular-odev.png)](docs/gorseller/mobil-duyurular-odev.png) | [![Telefonda ders kartında sınav ve mazeret puanları, AKTS ve sınıf ortalaması](docs/gorseller/mobil-notlar.png)](docs/gorseller/mobil-notlar.png) | [![Telefonda ödev filtresiyle listelenen ders dosyaları](docs/gorseller/mobil-dosyalar.png)](docs/gorseller/mobil-dosyalar.png) | [![Telefonda görünüm seçenekleri ve bildirim ayarları](docs/gorseller/mobil-ayarlar.png)](docs/gorseller/mobil-ayarlar.png) |
+| [![Telefonda haber akışı](docs/gorseller/mobil-akis.webp)](docs/gorseller/mobil-akis.webp) | [![Telefonda açık duyuru](docs/gorseller/mobil-duyurular.webp)](docs/gorseller/mobil-duyurular.webp) | [![Telefonda ders dosyaları](docs/gorseller/mobil-dosyalar.webp)](docs/gorseller/mobil-dosyalar.webp) | [![Telefonda kaynaklar ve bağlantı durumu](docs/gorseller/mobil-siteler.webp)](docs/gorseller/mobil-siteler.webp) |
+
+Telefonda alttaki çubukta **Bugün**, **Teslimler**, **Notlar** ve **Akış** durur. Öteki sayfalar **Menü** altındadır. **Ayarlar → Görünüm** bölümünde **Gün akışı**, **Aydınlık** veya **Karanlık** seçebilirsin.
 
 <details>
-<summary>Masaüstünde dosyalar, duyurular, siteler, bildirimler ve ayarlar</summary>
+<summary>Aylık takvim, akış, siteler, bildirimler, ayarlar ve giriş</summary>
 
-| Giriş | Site ekleme |
+| Aylık takvim | Akış |
 | --- | --- |
-| [![Demo giriş sayfası](docs/gorseller/giris.png)](docs/gorseller/giris.png) | [![Takip biçimi ve e-posta tercihi](docs/gorseller/ekle.png)](docs/gorseller/ekle.png) |
+| [![Aylık takvim ve seçilen günün kayıtları](docs/gorseller/takvim.webp)](docs/gorseller/takvim.webp) | [![Haberler ve sayfa değişiklikleri](docs/gorseller/akis.webp)](docs/gorseller/akis.webp) |
 
-| Dosyalar | Siteler |
+| Siteler | Site ekleme |
 | --- | --- |
-| [![Ödev filtresiyle listelenen ders dosyaları](docs/gorseller/dosyalar.png)](docs/gorseller/dosyalar.png) | [![Bağlı siteler ve kontrol durumları](docs/gorseller/siteler.png)](docs/gorseller/siteler.png) |
+| [![Bağlı siteler ve kontrol durumları](docs/gorseller/siteler.webp)](docs/gorseller/siteler.webp) | [![Site listesi ve yeni adres ekleme](docs/gorseller/ekle.webp)](docs/gorseller/ekle.webp) |
 
 | Bildirimler | Ayarlar |
 | --- | --- |
-| [![Bildirim geçmişi ve gönderim durumu](docs/gorseller/bildirimler.png)](docs/gorseller/bildirimler.png) | [![Görünüm seçenekleri ve bildirim ayarları](docs/gorseller/ayarlar.png)](docs/gorseller/ayarlar.png) |
+| [![Gönderilen bildirimler](docs/gorseller/bildirimler.webp)](docs/gorseller/bildirimler.webp) | [![Kontrol sıklığı, kullanım ve takip ayarları](docs/gorseller/ayarlar.webp)](docs/gorseller/ayarlar.webp) |
 
-[![Ders ve site duyuruları](docs/gorseller/duyuru-ekleri.png)](docs/gorseller/duyuru-ekleri.png)
+| Giriş | Telefonda ayarlar |
+| --- | --- |
+| [![Giriş ekranı](docs/gorseller/giris.webp)](docs/gorseller/giris.webp) | [![Telefonda ayarlar](docs/gorseller/mobil-ayarlar.webp)](docs/gorseller/mobil-ayarlar.webp) |
 
 </details>
 
@@ -79,9 +90,47 @@ Kadran eklediğin adresi test eder. Herkese açık sitelerde duyuru arşivi veya
 | **Google Classroom** | Ödevler, duyurular ve Apps Script ile ders materyalleri | [Apps Script kurulumu](docs/google-classroom.md#otomatik-kurulum) · [Ortak Google bağlantısı pilotu](docs/google-classroom.md#ortak-google-bağlantısı) |
 | **ÜBYS** | Tanımlanan dersler, sınav sonuçları ve erişilebilen ekler | ÜBYS kullanıcı adı ve şifresiyle panelden, e-Devlet için kurulum bilgisayarından veya Windows yardımcısıyla. [Yeniden giriş adımları](#yeniden-giris) |
 
+<a id="kurulum"></a>
+
+## Tek tıkla kurulum
+
+Ücretsiz bir [Cloudflare hesabı](https://dash.cloudflare.com/sign-up) ve bir Gmail adresi yeterli. Git, Node.js veya Python kurman gerekmez. Eksik olan parçaları kurulum kendi klasörüne indirir ve yönetici şifresi istemez.
+
+**Mac veya Linux:** Terminal’i aç, şunu yapıştırıp Enter’a bas.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/BerkDrmz/unitakip-public/main/kur.sh | bash
+```
+
+**Windows:** Başlat menüsünden PowerShell’i aç, şunu yapıştırıp Enter’a bas.
+
+```powershell
+irm https://raw.githubusercontent.com/BerkDrmz/unitakip-public/main/kur.ps1 | iex
+```
+
+**Dosyaya tıklayarak:** [ZIP’i indir](https://github.com/BerkDrmz/unitakip-public/archive/refs/heads/main.zip), arşivi aç. Mac’te **Kadran Kur.command**, Windows’ta **Kadran Kur.bat** dosyasına çift tıkla. İndirilen dosya olduğu için sistem uyarı gösterebilir. Mac’te **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**, Windows’ta **Ek bilgi → Yine de çalıştır** yolunu kullan.
+
+Kurulum tarayıcında açılır ve seni üç adımda götürür.
+
+| Adım | Ne yaparsın? |
+| --- | --- |
+| **1. Cloudflare’a bağlan** | Açılan sayfada **Allow** düğmesine basarsın. |
+| **2. Gmail’i bağla** | Sayfadaki bağlantıdan 16 harflik bir uygulama şifresi alıp yapıştırırsın. Asıl Gmail şifren istenmez. |
+| **3. Kur** | Panelin yüklenir, takip açılır ve panel kendiliğinden açılır. |
+
+Panele Gmail’ine gelen kodla girersin. İlk ekranda **Hesaplarını bağla** bölümü çıkar: ÜBYS, Sanal Öğrenme, Öğreniyorum.net, Google Classroom ve BTBS. Kullandığın hesapta **Bağla**’ya bas, bilgilerini gir. ÜBYS’de dönem notların ve derslerin kendiliğinden bulunur. Bu ekrana sonradan **Siteler → Hazır hesapları göster** ile dönebilirsin.
+
+Panel kurulduktan sonra bilgisayarını kapatabilirsin. Telefonunda da aynı adresi açman yeterli.
+
+- **Yeniden çalıştırırsan** var olan panelin yenilenir. Hesapların ve kayıtların olduğu gibi kalır.
+- **Kadran klasörünü sakla.** İçindeki `data` klasöründe paneline ait anahtarlar durur. Bu klasörü kimseyle paylaşma.
+- **ÜBYS’ye e-Devlet ile giriyorsan** ÜBYS’de bir kez okul şifresi oluşturman en kolay yoldur. Öteki yollar için [yeniden giriş adımlarına](#yeniden-giris) bak.
+
 <a id="indirme"></a>
 
-## Projeyi indir
+## Geliştiriciler için indirme
+
+Paneli denemek, kodu değiştirmek veya elle kurmak istiyorsan devam et. Tek tıkla kurulumu kullandıysan bu bölüme ihtiyacın yok.
 
 Git ve npm içeren **Node.js 24** kur. Cloudflare üzerinde gerçek takip için ayrıca **Python 3.12 veya üzeri**, bir Cloudflare hesabı ve uygulama şifresi oluşturabilen bir Gmail hesabı gerekir. Bu kurulum komutlarını macOS veya Linux terminalinde, Windows’ta ise **WSL** terminalinde çalıştır. WSL kullanıyorsan Git, Node.js ve Python’u WSL içine kur.
 
@@ -107,7 +156,9 @@ UNITAKIP_UI_DEMO=1 UNITAKIP_UI_DEMO_RICH=1 npm --prefix cloud/cloudflare/ui run 
 
 <a id="cloudflare-kurulumu"></a>
 
-## Cloudflare kurulumu ve arka plan takibi
+## Elle Cloudflare kurulumu
+
+[Tek tıkla kurulum](#kurulum) bu adımların hepsini yapar. Her adımı kendin yürütmek istersen buradan ilerle.
 
 İndirme ve bağımlılık kurulumundan sonra bu adımları sırayla tamamla. Cloudflare paneli, takip kayıtlarını ve zamanlanmış kontrolleri kendi hesabında barındırır. Kurulum bittiğinde terminali kapatıp paneli telefondan veya bilgisayardan kullanabilirsin.
 
@@ -175,8 +226,8 @@ node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.w
 ### 5. Panele gir ve bir siteyi bağla
 
 1. Kendi `workers.dev` adresini telefondan veya bilgisayardan aç. **Giriş kodu gönder** ile Gmail’e gelen kodu gir.
-2. **Siteler → Site ekle** bölümüne okul sitesinin HTTPS adresini yapıştır ve **Ekle**’ye bas. Kadran bağlantıyı test eder. Kart, ödev, not ve duyuru gibi hangi verileri okuyabildiğini gösterir. Site giriş isterse [yeniden giriş adımlarını](#yeniden-giris) kullan. Classroom için [kurulum komutu](#classroom-kurulumu) siteyi de otomatik ekleyebilir.
-3. **Bugün → Şimdi kontrol et** ile ilk taramayı iste. Telefonda üstteki yenileme simgesini kullan. **Siteler** bölümündeki kartta **Son başarılı kontrol** zamanını ve okunan içerikleri doğrula. İlk tarama bir başlangıç kaydı oluşturur. Bildirimler sonraki değişikliklerde gelir.
+2. **Siteler → Site ekle** bölümüne okul sitesinin HTTPS adresini yapıştır ve **Ekle ve test et**’e bas. Kadran bağlantıyı test eder. Kart, ödev, not ve duyuru gibi hangi verileri okuyabildiğini gösterir. Site giriş isterse [yeniden giriş adımlarını](#yeniden-giris) kullan. Classroom için [kurulum komutu](#classroom-kurulumu) siteyi de otomatik ekleyebilir.
+3. **Bugün → Şimdi kontrol et** ile ilk taramayı iste. **Siteler** bölümündeki kartta **Son başarılı kontrol** zamanını ve okunan içerikleri doğrula. İlk tarama bir başlangıç kaydı oluşturur. Bildirimler sonraki değişikliklerde gelir.
 
 `.env`, yerel `config/` dosyalarını ve `data/` klasörünü güvenli bir yerde yedekle.
 
@@ -184,7 +235,7 @@ node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.w
 
 ## Apple ve Android’de iki renkli takvim
 
-**Ayarlar → Takvim aboneliği → İki renkli takvim** bölümünü aç. Kendi Kadran panelini kullan. Bağlantıyı bilen herkes takvimindeki ayrıntıları görebilir.
+**Ayarlar → Takvim aboneliği** bölümünde **Apple** veya **Android** seçip **Takvime ekle**’ye bas. Kendi Kadran panelini kullan. Bağlantıyı bilen herkes takvimindeki ayrıntıları görebilir.
 
 - **Apple** cihazlarında iki abonelik için de [iCloud’u seç](https://support.apple.com/tr-tr/102301).
 - **Android** telefonunda önce [ICSx⁵](https://icsx5.bitfire.at/) uygulamasını kur. Uygulama sorulursa ICSx⁵ seç. [Google Takvim’in Android uygulaması](https://support.google.com/calendar/answer/37100?co=GENIE.Platform%3DAndroid&hl=tr) yeni URL aboneliği başlatamaz.
@@ -193,7 +244,7 @@ node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.w
 2. Kadran’a dön. Aynı düğmede **Sınavları ekle** yazacak. Ona bas, turuncuyu kontrol et ve ikinci aboneliği onayla.
 3. İki takvim de görünüyorsa kurulum tamam. Eski **Tümü** aboneliğin varsa çift kayıtları önlemek için kaldır. Uygulama açılmazsa **Tek renk, Google Takvim ve bağlantılar** bölümünden ilgili adresi kopyalayıp takvim uygulamana URL aboneliği olarak ekleyebilirsin.
 
-Bartın BTBS programı ÜBYS’deki derslerinle eşleştiğinde çalışma şeridi ilk sınavından 14 gün önce başlar ve sınavdan önceki gün biter. Final şeridini açtığında kendi derslerini gün, saat ve derslikleriyle görürsün. Bütünleme için yalnızca **Duyurular → Sınav** bölümünde seçtiğin dersler eklenir. Değişiklikler takvim uygulamanın yenileme aralığına göre görünür.
+Bartın BTBS programı ÜBYS’deki derslerinle eşleştiğinde çalışma şeridi ilk sınavından 14 gün önce başlar ve sınavdan önceki gün biter. Final şeridini açtığında kendi derslerini gün, saat ve derslikleriyle görürsün. Bütünleme için yalnızca **Duyurular** sayfasının altındaki bütünleme bölümünde seçtiğin dersler eklenir. Değişiklikler takvim uygulamanın yenileme aralığına göre görünür.
 
 <a id="classroom-kurulumu"></a>
 
@@ -207,13 +258,15 @@ npm --prefix cloud/cloudflare run classroom:setup
 
 Tarayıcıda derslerini gördüğün Google hesabını seç. Kurulum aracının ve Kadran Classroom’un izinlerini incele. Ders materyallerini görüntüleme iznini de verdiğinde ilk aktarım otomatik başlar. **Siteler → Google Classroom** kartından son aktarım saatini kontrol et.
 
-Apps Script yaklaşık **5 dakikada bir** kontrol eder. Başlığında veya ek adında “Ödev” ya da “Quiz” gibi bir ifade bulunan materyaller **Duyurular → Ödev** ve **Dosyalar → Ödev** altında görünür. Diğer materyaller **Dosyalar** bölümüne gelir. İlk aktarımda eski kayıtlar için toplu e-posta gönderilmez. Sonraki yeni kayıtlar Gmail’den bildirilir.
+Apps Script yaklaşık **5 dakikada bir** kontrol eder. Başlığında veya ek adında “Ödev” ya da “Quiz” gibi bir ifade bulunan materyaller **Teslimler** ve **Dosyalar → Ödev** altında görünür. Diğer materyaller **Dosyalar** bölümüne gelir. İlk aktarımda eski kayıtlar için toplu e-posta gönderilmez. Sonraki yeni kayıtlar Gmail’den bildirilir.
 
 **Daha önce kurduysan** [mevcut Classroom bağlantısını güncelle](docs/google-classroom.md#classroom-guncelleme). [Kurulum ve hata çözümleri](docs/google-classroom.md#otomatik-kurulum)
 
 <a id="ubys-sayfalari"></a>
 
 ### ÜBYS’de ilk kez hangi sayfalar izlenecek?
+
+ÜBYS’ye panelden kullanıcı adın ve şifrenle bağlandığında Kadran **Ders İşlemlerim** sayfasını ve dönem derslerini kendisi bulur. Yeni dönemde bir kez daha bağlanman yeterlidir. Dersler bulunamazsa bu sayfanın adresini **Siteler → ÜBYS → Düzenle** bölümüne yapıştırabilir veya aşağıdaki yerel yolu kullanabilirsin.
 
 Önce [Mac, Linux veya WSL komutuyla](#ubys-kurulum-bilgisayari) kurulum bilgisayarında ÜBYS oturumunu aç. Ardından proje klasöründe şu komutu **ilk kurulumda** çalıştır. Bu komut sayfa önerilerini yazar. Önceden elle düzenlediğin bir `config/ubys.pages.yaml` varsa önce yedeğini al.
 

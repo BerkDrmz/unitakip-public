@@ -10,7 +10,8 @@ import { hash } from './hash.js';
 import { address, smtp } from './smtp.js';
 import { intervalMinutes, fileSource } from './panel.js';
 import { queueStatusReport, queueDeadlineReminders, reportStatus, platformFailure, platformRecovered } from './health.js';
-import { ensureSites, effectiveSites, publicSiteURL, validId, credentialStatus, capabilities, panelLogin, credentialHash, sameBase, PRESETS } from './sites.js';
+import { ensureSites, effectiveSites, withGradeSource, publicSiteURL, validId, credentialStatus, capabilities, panelLogin, credentialHash, sameBase, localPages, PRESETS } from './sites.js';
+import { automaticUbysPages, findUbysPages, setUbysPages } from './ubys-pages.js';
 import { startLogin, finishLogin, LOGIN_TTL } from './relogin.js';
 const date = (time) => new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'short', timeStyle: 'short' }).format(time);
 
@@ -116,7 +117,7 @@ export async function probe(config, options = {}) {
   const result = {};
   for (const [name, platform] of Object.entries(config.platforms)) {
     try {
-      const data = await snapshot(platform, clientFor(platform, null, Date.now() + 240000, options), Date.now());
+      const data = await snapshot(withGradeSource(platform, config), clientFor(platform, null, Date.now() + 240000, options), Date.now());
       result[name] = { ok: !data.errors.length, items: data.items.length, scopes: data.complete.length, errors: data.errors };
     } catch (error) { result[name] = { ok: false, code: error.code || 'site' }; }
   }
@@ -1083,5 +1084,15 @@ export async function siteLogin(config, state, id, payload, pending, now = Date.
   platformRecovered(state, id, now, { full: false });
   if (record.error === 'auth') record.error = null;
   if (state.fullRound) state.fullRound.done = state.fullRound.done.filter(name => name !== id);
+  if (site.preset === 'bartin-ubys' && result.cookies && automaticUbysPages(site) && !localPages(site, local)) {
+    // Giriş tamamlandı. Sayfalar bulunamazsa oturum yine geçerlidir; panel adresi elle eklemeyi gösterir.
+    let found = [];
+    try {
+      const search = await findUbysPages(site, result.cookies, fetcher);
+      found = search.pages;
+      if (setUbysPages(state, site, found, now)) record.login.cookies = search.cookies;
+    } catch { /* Bir sonraki girişte yeniden denenir. */ }
+    return { ok: true, step: 'done', pages: found.length };
+  }
   return { ok: true, step: 'done' };
 }

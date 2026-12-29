@@ -1,18 +1,18 @@
-import { calendarLinks } from "../lib/calendar-links.js";
-import { CalendarSetup } from "../components/calendar-setup.jsx";
 import { useState } from "react";
-import { ArrowRight, CalendarClock, CalendarDays, Check, Cloud, Copy, Gauge, LogOut, Mail, MailCheck, PackageCheck, Palette, RefreshCw, RotateCw, ShieldCheck } from "lucide-react";
+import { CalendarDays, Check, Copy, LogOut, Mail, RotateCw } from "lucide-react";
+import { CalendarSetup } from "../components/calendar-setup.jsx";
+import { Button, Sheet, buttonVariants } from "../components/ui/primitives.jsx";
 import { VersionUpdate } from "../components/version-update.jsx";
-import { ThemeSwitch } from "../components/theme-switch.jsx";
-import { PlatformList } from "../components/agenda.jsx";
-import { Button, Card, Segmented, Switch, buttonVariants } from "../components/ui/primitives.jsx";
+import { calendarLinks } from "../lib/calendar-links.js";
 import { intervalLabel, relative, time } from "../lib/format.js";
-import { PageHeader } from "./page-header.jsx";
+import { setTheme, useTheme } from "../lib/theme.js";
+import { Ground, Meter, Row, Section, Switch } from "../ufuk/ground.jsx";
+import { Button as Pill, Tabs } from "../ufuk/components/ui/primitives.jsx";
 
 const count = (value) => Number(value).toLocaleString("tr-TR");
 const megabytes = (bytes) => `${(bytes / 1024 ** 2).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} MB`;
 
-function Row({ title, children, control, stack = false }) {
+function SheetRow({ title, children, control, stack = false }) {
   return (
     <div className={stack ? "flex flex-col gap-3 py-5" : "flex flex-col gap-3 py-5 @min-[27rem]:flex-row @min-[27rem]:items-center @min-[27rem]:justify-between @min-[27rem]:gap-6"}>
       <div className="min-w-0">
@@ -21,44 +21,6 @@ function Row({ title, children, control, stack = false }) {
       </div>
       {control && <div className="max-w-full shrink-0">{control}</div>}
     </div>
-  );
-}
-
-function Block({ icon: Icon, title, children }) {
-  return (
-    <Card className="@container px-5 pt-5 pb-1 sm:px-7 sm:pt-6">
-      <h2 className="flex items-center gap-3 font-display text-lg font-semibold">
-        <Icon className="size-5 text-ink-3" strokeWidth={1.7} aria-hidden />
-        {title}
-      </h2>
-      <div className="mt-1 divide-y divide-rule/70">{children}</div>
-    </Card>
-  );
-}
-
-const STEPS = [
-  ["Düzenli kontrol", "Siteler seçtiğin aralıkla kendi Cloudflare hesabında kontrol edilir; bilgisayarının açık olması gerekmez."],
-  ["Yalnızca değişiklikler", "İlk taramadaki mevcut içerikler için toplu e-posta gelmez; sonraki her değişiklik bildirilir."],
-  ["Oturum yenileme", "Bir sitede yeniden giriş gerekirse e-postayla haber verilir; diğerleri çalışmaya devam eder."],
-];
-
-/** Takvim aboneliği: ödev ve sınav tarihleri Google/Apple Takvim'e kendiliğinden düşer. */
-function CalendarBlock({ calendar, program, busy, onAction }) {
-  const [platform, setPlatform] = useState(() => /Android/i.test(navigator.userAgent) ? "android" : "apple");
-  return (
-    <Block icon={CalendarDays} title="Takvim aboneliği">
-      <CalendarSetup key={platform} platform={platform} onPlatform={setPlatform} calendar={calendar} program={program} busy={busy} onAction={onAction} />
-      {!calendar ? (
-        <Row
-          title="Yalnızca bağlantı oluştur"
-          control={<Button variant="outline" size="sm" busy={busy} onClick={() => onAction("calendar", { action: "enable" })}>Bağlantı oluştur</Button>}
-        >
-          İlk adım kişisel bağlantını da oluşturur. Tek renk veya başka bir uygulama için yalnızca bağlantı oluşturabilirsin.
-        </Row>
-      ) : (
-        <ManualCalendar platform={platform} key={calendar.path} calendar={calendar} busy={busy} onAction={onAction} />
-      )}
-    </Block>
   );
 }
 
@@ -112,7 +74,7 @@ function ManualCalendar({ calendar, busy, onAction, platform }) {
           </p>
         </div>
       </details>
-      <Row
+      <SheetRow
         title="Bağlantıyı yenile veya kapat"
         control={
           <div className="flex gap-2">
@@ -126,192 +88,87 @@ function ManualCalendar({ calendar, busy, onAction, platform }) {
         }
       >
         Yenilersen mevcut aboneliklerin çalışmayı durdurur. Kullandığın takvimleri yeniden eklemen gerekir.
-      </Row>
+      </SheetRow>
     </>
   );
 }
 
-export function SettingsPage({ update, data, active, working, busy, onAction, onTestMail, onLogout, navigate }) {
+/** Takvim penceresi: iki renkli kurulum, tek bağlantı, yenileme ve kapatma. */
+function CalendarSheet({ data, busy, onAction, platform, onPlatform, onClose }) {
+  const calendar = data.calendar;
+  return (
+    <Sheet title="Takvime ekle" eyebrow="Takvim aboneliği" onClose={onClose}>
+      <div className="@container divide-y divide-rule/70">
+        <CalendarSetup key={platform} platform={platform} onPlatform={onPlatform} calendar={calendar} program={data.calendarProgram} busy={busy} onAction={onAction} />
+        {!calendar ? (
+          <SheetRow title="Yalnızca bağlantı oluştur" control={<Button variant="outline" size="sm" busy={busy} onClick={() => onAction("calendar", { action: "enable" })}>Bağlantı oluştur</Button>}>
+            İlk adım kişisel bağlantını da oluşturur. Tek renk veya başka bir uygulama için yalnızca bağlantı oluşturabilirsin.
+          </SheetRow>
+        ) : <ManualCalendar platform={platform} key={calendar.path} calendar={calendar} busy={busy} onAction={onAction} />}
+      </div>
+    </Sheet>
+  );
+}
+
+/** Ayarlar'ın altı: iki sütunda bütün tercihler. */
+export function SettingsPage({ update, data, active, working, busy, onAction, onTestMail, onLogout }) {
+  const { mode } = useTheme(), usage = data.usage, locked = busy || working || !data.liveEnabled;
+  const [platform, setPlatform] = useState(() => /Android/i.test(navigator.userAgent) ? "android" : "apple");
+  const [sheet, setSheet] = useState(null);
+  const split = usage && (usage.resuming ? "Şu an bir tarama bölündü, kalan siteler sonraki kontrolde okunacak."
+    : usage.deferred ? `Bugün ${count(usage.deferred)} tarama bölündü ve sonraki kontrolde tamamlandı.` : "");
   return (
     <>
-      <PageHeader eyebrow="Tercihler" title="Ayarlar">
-        Takibin ritmi, bağlantıların ve bildirimlerin.
-      </PageHeader>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <div className="space-y-6">
-          <Block icon={CalendarClock} title="Takip">
-            <Row
-              title="Otomatik takip"
-              control={
-                <Switch
-                  checked={active}
-                  label="Otomatik takip"
-                  disabled={busy || working || !data.liveEnabled}
-                  onChange={(on) => onAction(on ? "resume" : "pause")}
-                />
-              }
-            >
-              {active ? `Açık · son kontrol ${relative(data.lastFullAt)}` : "Kapalı · yeni değişikliklerden haberin olmaz"}
+      <Ground view="settings"><div className="cols">
+        <div className="grid min-w-0 content-start gap-13">
+          <Section title="Takip">
+            <Row title="Otomatik takip" text={active ? `Açık. Son kontrol ${relative(data.lastFullAt)}.` : "Kapalı. Yeni değişikliklerden haberin olmaz."}>
+              <Switch label="Otomatik takip" checked={active} disabled={locked} onChange={(on) => onAction(on ? "resume" : "pause")} />
             </Row>
-            <Row
-              title="Kontrol sıklığı"
-              control={
-                <Segmented
-                  label="Kontrol sıklığı"
-                  layoutId="interval"
-                  value={data.intervalMinutes}
-                  onChange={(v) => !busy && !working && v !== data.intervalMinutes && onAction("settings", { intervalMinutes: v })}
-                  options={[
-                    [10, "10 dk"],
-                    [30, "30 dk"],
-                    [60, "1 sa"],
-                    [120, "2 sa"],
-                  ]}
-                />
-              }
-            >
-              Şu an {intervalLabel(data.intervalMinutes)}
-              {data.nextFullAt && active ? ` · sonraki ${time(data.nextFullAt)}` : ""}
+            <Row title="Kontrol sıklığı" text={`Şu an ${intervalLabel(data.intervalMinutes)}.${data.nextFullAt && active ? ` Sonraki ${time(data.nextFullAt)}.` : ""}`}>
+              <Tabs plain label="Kontrol sıklığı" items={[[10, "10 dk"], [30, "30 dk"], [60, "1 sa"], [120, "2 sa"]]} value={data.intervalMinutes}
+                onChange={(v) => !busy && !working && v !== data.intervalMinutes && onAction("settings", { intervalMinutes: v })} />
             </Row>
-            <Row
-              title="Şimdi kontrol et"
-              control={
-                <Button variant="outline" size="sm" icon={RefreshCw} busy={working || busy} disabled={!active} onClick={() => onAction("check")}>
-                  Başlat
-                </Button>
-              }
-            >
-              Beklemeden takip edilen tüm siteleri bir kez kontrol eder.
+          </Section>
+          <Section title="Görünüm">
+            <Row title="Tema" text="Manzaralar günün vaktine göre değişir. Gün akışında sayfanın zemini de ona uyar.">
+              <Tabs plain label="Tema" items={[["system", "Gün akışı"], ["light", "Aydınlık"], ["dark", "Karanlık"]]} value={mode} onChange={(id) => setTheme(id)} />
             </Row>
-          </Block>
-          {data.usage && (
-            <Block icon={Gauge} title="Cloudflare kullanımı">
-              <Row
-                title="Tek kontrolde en yüksek"
-                control={
-                  <span className="font-display text-lg font-semibold tabular">
-                    {data.usage.peak}
-                    <span className="text-base text-ink-3"> / {data.usage.limit}</span>
-                  </span>
-                }
-              >
-                Bugün {count(data.usage.runs)} kontrol · {count(data.usage.requests)} site isteği · {count(data.usage.mails)} e-posta.
-                Her çalıştırmada sınır {data.usage.limit} istek. Kadran bunun {data.usage.budget} tanesini taramaya ayırıyor.
-              </Row>
-              <Row
-                title="Otomatik yeniden kontrol"
-                control={<span className="font-display text-lg font-semibold tabular">{count(data.usage.retryRequests ?? 0)} istek</span>}
-              >
-                {(data.usage.retryRuns ?? 0) > 0
-                  ? `Bağlantı sorunları için bugün ${count(data.usage.retryRuns)} ek kontrol yapıldı. Bu istekler yukarıdaki toplama dahil.`
-                  : "Bugün bağlantı sorunları için henüz ek kontrol kaydedilmedi."}
-              </Row>
-              {data.usage.rowsWritten != null && (
-                <Row
-                  title="Depolama yazımı"
-                  control={
-                    <span className="font-display text-lg font-semibold tabular">
-                      {count(data.usage.rowsWritten)}
-                      <span className="text-base text-ink-3"> / {count(data.usage.rowsLimit)}</span>
-                    </span>
-                  }
-                >
-                  Kadran’ın ölçtüğü günlük kullanım %{(100 * data.usage.rowsWritten / data.usage.rowsLimit).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}. Sayaç Türkiye saatiyle 03.00’te sıfırlanır.
-                  {data.usage.yesterdayRows != null && ` Dün ${count(data.usage.yesterdayRows)}.`}
-                  {data.usage.databaseSize != null &&
-                    ` Veritabanı ${megabytes(data.usage.databaseSize)} / ${Math.round(data.usage.storageLimit / 1024 ** 3)} GB.`}
-                </Row>
+          </Section>
+          <Section title="Bildirimler">
+            <Row title="Bildirim adresi" text={data.profile.email}><Pill size="sm" variant="line" icon={Mail} onClick={onTestMail}>Deneme gönder</Pill></Row>
+            <Row title="Son teslim hatırlatması" text="Ödev, quiz ve sınavların son tarihine 24 saat ve 3 saat kala e-posta gelir.">
+              <Switch label="Son teslim hatırlatması" checked={data.reminders !== false} disabled={locked} onChange={(on) => onAction("settings", { reminders: on })} />
+            </Row>
+          </Section>
+        </div>
+        <div className="grid min-w-0 content-start gap-13">
+          {usage && (
+            <Section title="Cloudflare kullanımı" note="bugün">
+              <Meter title="Tek kontrolde en yüksek" value={`${count(usage.peak)} / ${count(usage.limit)} istek`} part={usage.peak / usage.limit}
+                text={[`${count(usage.runs)} kontrol, ${count(usage.requests)} site isteği, ${count(usage.mails)} e-posta.`, usage.retryRuns > 0 && `Bağlantı sorunları için ${count(usage.retryRuns)} ek kontrol yapıldı.`, split].filter(Boolean).join(" ")} />
+              {usage.rowsWritten != null && (
+                <Meter title="Depolama yazımı" value={`${count(usage.rowsWritten)} / ${count(usage.rowsLimit)}`} part={usage.rowsWritten / usage.rowsLimit}
+                  text={["Sayaç 03.00’te sıfırlanır.", usage.yesterdayRows != null && `Dün ${count(usage.yesterdayRows)}.`, usage.databaseSize != null && `Veritabanı ${megabytes(usage.databaseSize)} / ${Math.round(usage.storageLimit / 1024 ** 3)} GB.`].filter(Boolean).join(" ")} />
               )}
-              <Row title="Sınır koruması">
-                {data.usage.resuming
-                  ? "Şu an bir tarama payı doldurduğu için bölündü; kalan siteler bir sonraki kontrolde okunacak."
-                  : data.usage.deferred
-                    ? `Bugün ${data.usage.deferred} kez tarama bölündü ve sonraki kontrolde tamamlandı. İçerik kaybı olmaz; yalnızca bildirim birkaç dakika gecikebilir.`
-                    : `Bir kontrol ${data.usage.budget} isteğe ulaşırsa kalan siteler hata üretmeden sonraki kontrole bırakılır.`}{" "}
-                Sayaç Cloudflare gününe göre 03.00’te sıfırlanır.
-              </Row>
-            </Block>
+            </Section>
           )}
-          <Block icon={Palette} title="Görünüm">
-            <Row stack title="Tema" control={<ThemeSwitch withLabels layoutId="theme-settings" />}>
-              “Sistem” seçiliyken cihazının aydınlık/karanlık ayarını izler. Seçimin bu tarayıcıda hatırlanır.
+          <Section title="Takvim aboneliği">
+            <Row title="İki renkli takvim" text="Sınav ve teslimler turuncu, 14 gün önceden çalışma hatırlatması mavi.">
+              <Tabs plain label="Takvim" items={[["apple", "Apple"], ["android", "Android"]]} value={platform} onChange={setPlatform} />
             </Row>
-          </Block>
-          <Block icon={MailCheck} title="Bildirimler">
-            <Row title="Bildirim adresi">{data.profile.email}</Row>
-            <Row title="Durum e-postaları">İstanbul saatiyle {(data.daytimeReportHours ?? [9, 15]).map(hour => String(hour).padStart(2, "0") + ".00").join(" ve ")} sonrasındaki ilk kontrolde her sitenin durumunu ve son başarılı kontrol saatini alırsın. {data.statusReportHour ?? 21}.00 sonrasında günlük özet gelir. Yeni içerikler ve erişim sorunları ayrıca bildirilir.</Row>
-            <Row
-              title="Son teslim hatırlatması"
-              control={
-                <Switch
-                  checked={data.reminders !== false}
-                  label="Son teslim hatırlatması"
-                  disabled={busy || working || !data.liveEnabled}
-                  onChange={(on) => onAction("settings", { reminders: on })}
-                />
-              }
-            >
-              Ödev, quiz ve sınavların son tarihine 24 saat ve 3 saat kala e-posta gelir. Teslim edip etmediğin okunamadığı için teslim ettiysen hatırlatmayı yok sayabilirsin.
+            <Row title={platform === "android" ? "Android takvimi" : "Apple Takvim"} text="Sınav programı yayımlandığında tarihler kendiliğinden güncellenir.">
+              <Pill size="sm" variant="line" icon={CalendarDays} onClick={() => setSheet("calendar")}>{data.calendar ? "Takvimi yönet" : "Takvime ekle"}</Pill>
             </Row>
-            <Row
-              title="Deneme e-postası"
-              control={
-                <Button variant="outline" size="sm" icon={Mail} onClick={onTestMail}>
-                  Gönder
-                </Button>
-              }
-            >
-              Bildirimlerin gelen kutuna ulaştığını kontrol et.
-            </Row>
-          </Block>
+          </Section>
+          <Section title="Hesap">
+            <Row title="Sürüm" text="Kurulu sürüm güncel mi, buradan bak."><Pill size="sm" variant="line" onClick={() => setSheet("version")}>Güncellemeleri kontrol et</Pill></Row>
+            <Row title="Oturum" text="Bu cihazda 30 gün açık kalır, kullandıkça uzar."><Pill size="sm" variant="line" icon={LogOut} onClick={onLogout}>Çıkış yap</Pill></Row>
+          </Section>
         </div>
-        <div className="space-y-6">
-          <Block icon={Cloud} title="Siteler">
-            <div className="py-2">
-              <PlatformList platforms={data.platforms} active={active} />
-              {!data.platforms.length && <p className="py-3 text-sm text-ink-3">Henüz site eklenmedi.</p>}
-            </div>
-            <div className="flex flex-col gap-3 py-4 @min-[24rem]:flex-row @min-[24rem]:items-center @min-[24rem]:justify-between">
-              <p className="text-sm leading-relaxed text-ink-3">
-                Site ekle, bağlantıyı test et veya “Giriş gerekli” görünen bir sitenin oturumunu yenile. Okul şifren bu panelde saklanmaz.
-              </p>
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => navigate("siteler")}>
-                Siteleri yönet <ArrowRight className="size-3.5" />
-              </Button>
-            </div>
-          </Block>
-          <CalendarBlock calendar={data.calendar} program={data.calendarProgram} busy={busy} onAction={onAction} />
-          <Block icon={PackageCheck} title="Sürüm">
-            <VersionUpdate update={update} />
-          </Block>
-          <Block icon={ShieldCheck} title="Hesap">
-            <Row
-              title="Oturum"
-              control={
-                <Button variant="danger" size="sm" icon={LogOut} onClick={onLogout}>
-                  Çıkış yap
-                </Button>
-              }
-            >
-              Bu cihazda 30 gün açık kalır; paneli kullandıkça süre uzar.
-            </Row>
-          </Block>
-          <Card className="p-5 sm:p-7">
-            <h2 className="font-display text-lg font-semibold">Nasıl çalışır?</h2>
-            <ol className="mt-4 space-y-4">
-              {STEPS.map(([title, text], i) => (
-                <li key={title} className="flex gap-4">
-                  <span className="font-display text-lg leading-none text-ink-3 tabular">{String(i + 1).padStart(2, "0")}</span>
-                  <div>
-                    <p className="text-sm font-semibold">{title}</p>
-                    <p className="mt-0.5 text-sm leading-relaxed text-ink-3">{text}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </Card>
-        </div>
-      </div>
+      </div></Ground>
+      {sheet === "calendar" && <CalendarSheet data={data} busy={busy} onAction={onAction} platform={platform} onPlatform={setPlatform} onClose={() => setSheet(null)} />}
+      {sheet === "version" && <Sheet title="Sürüm" onClose={() => setSheet(null)}><VersionUpdate update={update} /></Sheet>}
     </>
   );
 }

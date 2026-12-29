@@ -22,16 +22,20 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { Button, Card, Chip, Empty, PlatformDot, SearchField, Segmented, Sheet } from "../components/ui/primitives.jsx";
+import { Button, Card, Chip, PlatformDot, Segmented, Sheet } from "../components/ui/primitives.jsx";
 import { AnnouncementLinks, AnnouncementTitle } from "../components/announcement-links.jsx";
 import { ClassroomConnect } from "../components/classroom-connect.jsx";
 import { RefreshSessionCommand, useCopy } from "../components/refresh-session-command.jsx";
 import { clean, relative } from "../lib/format.js";
-import { FEATURE_KEYS, FEATURE_NAMES, platformHealth, siteTestFailure } from "../lib/meta.js";
+import { FEATURE_KEYS, FEATURE_NAMES, healthColor, platformHealth, siteTestFailure } from "../lib/meta.js";
 import { buildAdaptationPrompt } from "../lib/prompt.js";
 import { cn } from "../lib/utils.js";
-import { PageHeader } from "./page-header.jsx";
-import { isWebSource, SiteUpdates } from "./updates.jsx";
+import { Ground, Nothing, Section } from "../ufuk/ground.jsx";
+import { Reveal } from "../ufuk/components/motion.jsx";
+import { Button as Pill, Tabs } from "../ufuk/components/ui/primitives.jsx";
+import { useStore } from "../ufuk/lib/store.jsx";
+import { ConnectAccounts, connected } from "../components/connect-accounts.jsx";
+import { isWebSource } from "./updates.jsx";
 
 /*
   Takip edilen siteler. Burada gösterilen her şey panel projeksiyonundan gelir: gizli alan
@@ -284,13 +288,12 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
   const [showAdapt, setShowAdapt] = useState(false);
   const adaptable = !classroom && (problem || showAdapt);
 
-  const reconnect = needsReconnect(site);
   const web = isWebSource(site);
   const news = site.updates?.some(item => item.kind === "news") || site.lastTest?.counts?.news;
   const testVisible = highlight || failedTest;
   const announcements = site.announcements || [];
   return (
-    <Card as="article" className={cn("p-4 sm:p-5", reconnect && "xl:col-span-2 xl:grid xl:grid-cols-2 xl:items-start xl:gap-6", site.paused && "opacity-80", highlight && "border-accent/50")} aria-labelledby={`site-${site.id}`}>
+    <Card as="article" className={cn("p-4 sm:p-5", site.paused && "opacity-80", highlight && "border-accent/50")} aria-labelledby={`site-${site.id}`}>
       <div className="min-w-0">
         <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
           <PlatformDot platform={site.id} className="mt-2.5 size-2.5" />
@@ -440,7 +443,7 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
         </footer>
       </div>
       {(code || wantedMissing.length > 0) && (
-        <div className={cn("mt-4 min-w-0 space-y-3", reconnect && "xl:mt-0")}>
+        <div className={"mt-4 min-w-0 space-y-3"}>
           {code && !site.paused && (
             <div className={cn("rounded-2xl px-4 py-3.5", login ? "bg-hot-soft/60" : "bg-warm-soft/60")} role="note">
               <p className={cn("flex items-center gap-2 text-sm font-semibold", login ? "text-hot" : "text-warm")}>
@@ -880,25 +883,65 @@ const GOOGLE_RESULTS = {
   failed: "Google bağlantısı tamamlanamadı. Classroom kartından tekrar bağlanabilirsin.",
 };
 
-/* ------------------------------------------------------------------ Sayfa */
-export function SitesPage({ data, now, active, onSiteAction, navigate, routeParam, onCheck, working }) {
-  const sites = data.sites || [];
-  const presets = data.presets || [];
-  const [selected, setEditing] = useState(null);
-  const editing = routeParam === "ekle" ? "new" : selected;
-  const [filter, setFilter] = useState("all");
-  const [query, setQuery] = useState("");
-  const [highlight, setHighlight] = useState("");
-  const closeForm = () => {
-    setEditing(null);
-    if (routeParam === "ekle") navigate("siteler");
-  };
+/** Yeni site formu. Hazır şablon, sayfa listesi ve kapsam seçimi "Ayrıntılı ekle" penceresindedir. */
+function AddSite({ presets, onSave, onDetailed }) {
+  const [url, setUrl] = useState("");
+  const [mode, setMode] = useState("auto");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const host = hostname(url);
+  // Bilinen okul adreslerinde takip biçimi sunucuda bellidir.
+  const known = Boolean(host) && (presets.some((p) => p.url && hostname(p.url) === host) || host === "btbs.bartin.edu.tr" || host === "fen.bartin.edu.tr");
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    if (!url.trim()) return setError("Eklemek istediğin sitenin adresini yaz.");
+    setError("");
+    setBusy(true);
+    try {
+      await onSave({ name: "", base_url: url.trim(), pages: [], ...(known ? {} : { trackingMode: mode, updatesMail: true }), wants: [] });
+      setUrl("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={submit} noValidate>
+      <label className="mt-6 block"><span className="mb-2 block font-medium">Site adresi</span>
+        <input id="site-url" className="field" type="url" inputMode="url" autoComplete="off" autoCapitalize="none" value={url} placeholder="https://ornek.com/haberler"
+          aria-invalid={Boolean(error)} aria-describedby={error ? "site-url-error" : "site-url-help"} onChange={(e) => { setUrl(e.target.value); setError(""); }} />
+      </label>
+      {error && <p id="site-url-error" role="alert" className="mt-3!" style={{ color: "var(--t1)" }}>{error}</p>}
+      <p id="site-url-help" className="dim mt-3! mb-5!">Ders sitesi, haber akışı veya herkese açık bir sayfa ekleyebilirsin. Bağlantı eklenince otomatik test edilir.</p>
+      {known ? <p className="dim">Bu adresin takip biçimi hazır, seçmen gerekmiyor.</p> : <Tabs plain label="Takip biçimi" items={[["auto", "Otomatik"], ["news", "Haberler"], ["page", "Sayfa"]]} value={mode} onChange={setMode} />}
+      <div className="mt-6 flex flex-wrap gap-2.5">
+        <Pill type="submit" icon={busy ? RefreshCw : Plus} busy={busy} disabled={busy}>{busy ? "Ekleniyor" : "Ekle ve test et"}</Pill>
+        <Pill variant="line" onClick={onDetailed}>Ayrıntılı ekle</Pill>
+      </div>
+    </form>
+  );
+}
+
+/** Siteler'in altı: bütün siteler ve ekleme formu. Üstteki panelin düğmeleri de buradaki işlemleri kullanır. */
+export function SitesPage({ data, now, active, onSiteAction, navigate, routeParam }) {
+  const sites = data.sites || [], presets = data.presets || [];
+  const { link, setLink } = useStore(), { cmd } = link.siteler || {};
+  const [editing, setEditing] = useState(null);
   const [removing, setRemoving] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [highlight, setHighlight] = useState("");
+  const [busy, setBusy] = useState({}); // id → "test" | "pause"
+  const form = useRef(null), accounts = useRef(null);
+  // İlk hesap bağlanana kadar kendiliğinden, sonra yalnızca istenince görünür.
+  const guided = routeParam === "bagla" || !sites.some(connected);
+  const open = sites.find((s) => s.id === detail);
   const [googleResult] = useState(() => new URLSearchParams(window.location.hash.split("?")[1]).get("classroom"));
   useEffect(() => {
     if (googleResult) window.history.replaceState(window.history.state, "", "#/siteler");
   }, [googleResult]);
-  const [busy, setBusy] = useState({}); // id → "test" | "pause"
+  useEffect(() => setLink("siteler", { busy }), [busy, setLink]);
 
   const run = async (site, kind, action, payload, options) => {
     setBusy((b) => ({ ...b, [site.id]: kind }));
@@ -908,149 +951,90 @@ export function SitesPage({ data, now, active, onSiteAction, navigate, routePara
       setBusy((b) => ({ ...b, [site.id]: null }));
     }
   };
+  // Testin ayrıntısı sitenin penceresinde açılır.
+  const test = async (site, options) => {
+    setHighlight(site.id);
+    const result = await run(site, "test", "test", { id: site.id }, options);
+    if (result && result.ok === false) setDetail(site.id);
+  };
+  const pause = (site) => run(site, "pause", site.paused ? "resume" : "pause", { id: site.id });
+  const save = async (payload) => {
+    const result = await onSiteAction("save", payload, { throwOnError: true, retryBusy: true });
+    if (result?.site) {
+      setLink("siteler", { sel: result.site });
+      void test({ id: result.site }, { retryBusy: true });
+    }
+    return result;
+  };
+  const toForm = () => {
+    form.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    form.current?.querySelector("input")?.focus({ preventScroll: true });
+  };
 
-  const term = query.trim().toLocaleLowerCase("tr");
-  const visible = sites.filter(site => {
-    if (filter === "web" && !isWebSource(site)) return false;
-    if (filter === "issues" && (site.paused || !(site.error || siteTestFailure(site) || site.retrying || site.partialCount))) return false;
-    return !term || [site.name, site.hostname].join(" ").toLocaleLowerCase("tr").includes(term);
-  }).sort((a, b) => Number(needsReconnect(b)) - Number(needsReconnect(a)));
-  const showNews = routeParam === "haberler" || routeParam?.startsWith("haberler/");
-  const sourceId = showNews ? routeParam.slice("haberler/".length) : "";
-  const healthy = sites.filter((s) => active && s.lastSuccess && !s.paused && !s.error && !s.retrying && !s.partialCount && !siteTestFailure(s)).length;
+  useEffect(() => {
+    if (routeParam !== "bagla") return;
+    const timer = setTimeout(() => accounts.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 450);
+    return () => clearTimeout(timer);
+  }, [routeParam]);
+  useEffect(() => {
+    if (routeParam !== "ekle") return;
+    const timer = setTimeout(toForm, 450); // Sayfa geçişi bitince kay.
+    return () => clearTimeout(timer);
+  }, [routeParam]);
+  useEffect(() => {
+    if (!cmd) return;
+    setLink("siteler", { cmd: null });
+    const site = sites.find((s) => s.id === cmd.id);
+    if (cmd.kind === "add") toForm();
+    else if (!site) return;
+    else if (cmd.kind === "test") void test(site);
+    else if (cmd.kind === "pause") void pause(site);
+    else if (cmd.kind === "edit") setEditing(site);
+    else if (cmd.kind === "detail") setDetail(site.id);
+  }, [cmd]);
+
   return (
     <>
-      <PageHeader
-        eyebrow="Bağlantılar"
-        title="Takip edilen siteler"
-        className="mb-5 lg:mb-6"
-        actions={
-          (sites.length > 0 || showNews) && (
-            <>
-              {sites.length > 0 && onCheck && (
-                <Button className="hidden lg:inline-flex" icon={RefreshCw} variant="outline" busy={working}
-                  disabled={!active || Object.values(busy).some(Boolean)} onClick={onCheck}>
-                  {working ? "Kontrol ediliyor" : "Şimdi kontrol et"}
-                </Button>
-              )}
-              <Button icon={Plus} onClick={() => showNews ? navigate("siteler/ekle") : setEditing("new")}>Site ekle</Button>
-            </>
-          )
-        }
-      >
-        {showNews
-          ? "Takip ettiğin sitelerin son haberleri ve sayfa değişiklikleri. Kaynağı açmak için bir başlık seç."
-          : <>
-              {sites.length > 0 && (active ? `${sites.length} siteden ${healthy} tanesi bağlı. ` : "Takip şu an kapalı. ")}
-              Eklediğin ders siteleri, haber kaynakları ve web sayfaları otomatik test edilir.
-            </>}
-      </PageHeader>
+      <Ground view="sites">
+        {Object.hasOwn(GOOGLE_RESULTS, googleResult) && <p role="status" className="border-b border-[var(--line)] pb-6! mb-10!">{GOOGLE_RESULTS[googleResult]}</p>}
+        {guided && <div ref={accounts} className="scroll-mt-28"><ConnectAccounts sites={sites} onSiteAction={onSiteAction} navigate={navigate} onOther={toForm} /></div>}
+        <div className="cols">
+          <Section title="Hepsi" note={`${data.platforms.length} site`}>
+            {data.platforms.map((p, i) => {
+              const h = platformHealth(p, active), color = healthColor(h), site = sites.find((s) => s.id === p.id);
+              return (
+                <Reveal key={p.id} i={Math.min(i, 8)}>
+                  <button type="button" className="row w-full text-left" aria-label={`${p.name}, ${h.label}, yukarıda göster`}
+                    onClick={() => { setLink("siteler", { sel: p.id }); window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }}>
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: color }} />
+                    <span className="grow"><strong className="wrap-anywhere">{p.name}</strong><span className="dim small wrap-anywhere">{site?.hostname || ""}</span></span>
+                    <span className="text-right"><span className="font-medium" style={{ color }}>{h.label}</span><span className="dim small">{p.lastSuccess ? relative(p.lastSuccess, now) : "Henüz okunmadı"}</span></span>
+                  </button>
+                </Reveal>
+              );
+            })}
+            {!data.platforms.length && <Nothing>Henüz site yok. Ders siteni, bir haber kaynağını ya da herkese açık bir sayfayı ekleyebilirsin.</Nothing>}
+          </Section>
+          <div ref={form} className="scroll-mt-28"><Section title="Site ekle"><AddSite presets={presets} onSave={save} onDetailed={() => setEditing("new")} />{!guided && <p className="dim mt-6!">ÜBYS, Sanal Öğrenme veya Classroom mu bağlayacaksın? <a className="underline underline-offset-4" href="#/siteler/bagla">Hazır hesapları göster</a></p>}</Section></div>
+        </div>
+      </Ground>
 
-      <Segmented
-        label="Siteler görünümü"
-        value={showNews ? "haberler" : "siteler"}
-        options={[["siteler", "Site yönetimi"], ["haberler", "Haberler"]]}
-        onChange={view => navigate(view === "haberler" ? "siteler/haberler" : "siteler")}
-        className="mb-4 max-sm:w-full"
-      />
-
-      {Object.hasOwn(GOOGLE_RESULTS, googleResult) && (
-        <p role="status" className="mb-4 rounded-2xl border border-rule bg-card px-4 py-3 text-sm text-ink-2">
-          {GOOGLE_RESULTS[googleResult]}
-        </p>
+      {open && !editing && !removing && (
+        <Sheet title={open.name} eyebrow="Site ayrıntıları" onClose={() => setDetail(null)}>
+          <SiteCard
+            site={open} active={active} navigate={navigate} highlight={highlight === open.id} projectDirectory={data.macProjectDirectory} busy={busy[open.id]}
+            onTest={test} onEdit={setEditing} onTogglePause={pause} onRemove={setRemoving}
+          />
+        </Sheet>
       )}
-
-      {showNews ? (
-        <SiteUpdates sites={sites.filter(isWebSource)} sourceId={sourceId} now={now} navigate={navigate} />
-      ) : (
-        <>
-          {sites.length > 0 && (
-            <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <Segmented value={filter} onChange={setFilter} label="Site süzgeci"
-                options={[["all", "Tümü"], ["web", "Web"], ["issues", "Uyarılar"]]} />
-              <SearchField value={query} onChange={setQuery} placeholder="Site veya adres ara" className="sm:w-72" />
-            </div>
-          )}
-          {visible.length ? (
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
-              {visible.map((site) => (
-                <SiteCard
-                  key={site.id}
-                  site={site}
-                  active={active}
-                  navigate={navigate}
-                  highlight={highlight === site.id}
-                  projectDirectory={data.macProjectDirectory}
-                  busy={busy[site.id]}
-                  onTest={(s) => {
-                    setHighlight(s.id);
-                    return run(s, "test", "test", { id: s.id });
-                  }}
-                  onEdit={(s) => setEditing(s)}
-                  onTogglePause={(s) => run(s, "pause", s.paused ? "resume" : "pause", { id: s.id })}
-                  onRemove={(s) => setRemoving(s)}
-                />
-              ))}
-            </div>
-          ) : sites.length ? (
-            <Card reveal={false}>
-              <Empty icon={Globe} title={filter === "issues" && !term ? "Güncel bağlantı uyarısı yok" : "Bu seçimle eşleşen site yok"}>
-                {filter === "web" && !term ? "Haber sitesi, RSS veya Atom adresi ya da herkese açık bir sayfa ekleyebilirsin." : "Diğer siteleri görmek için Tümü’nü seçip aramayı temizleyebilirsin."}
-              </Empty>
-            </Card>
-          ) : (
-            <Card className="p-2">
-              <Empty icon={Globe} title="İlk siteni ekle">
-                Derslerinin yanında haber sitelerini, RSS ve Atom kaynaklarını veya herkese açık sayfaları da izleyebilirsin.
-              </Empty>
-              <div className="-mt-6 flex justify-center pb-10">
-                <Button icon={Plus} onClick={() => setEditing("new")}>
-                  Site ekle
-                </Button>
-              </div>
-            </Card>
-          )}
-
-          <Card className="mt-8 p-5 sm:p-7">
-            <h2 className="font-display text-lg font-semibold">Nasıl çalışır?</h2>
-            <dl className="mt-4 grid gap-5 sm:grid-cols-3">
-              {[
-                ["Haberler ve web sayfaları", "Herkese açık bir HTTPS adresi ekle. Haberleri ve sayfa değişikliklerini Haberler bölümünde bulabilirsin. İlk tarama bildirim göndermez."],
-                [
-                  "Giriş isteyen siteler",
-                  "Girişi bilgisayarında kendi tarayıcınla yaparsın; oturum şifreli olarak kendi Cloudflare hesabına aktarılır. Bulut tarayıcı açmaz, CAPTCHA veya SMS doğrulamasını aşmaz.",
-                ],
-                [
-                  "Okunamayan siteler",
-                  "İçerik yalnızca JavaScript ile yükleniyorsa sitenin doğrudan RSS veya Atom adresini dene. Gerekirse karttaki uyarlama aracını kullanabilirsin.",
-                ],
-              ].map(([title, text]) => (
-                <div key={title}>
-                  <dt className="text-sm font-semibold">{title}</dt>
-                  <dd className="mt-1 text-sm leading-relaxed text-ink-3">{text}</dd>
-                </div>
-              ))}
-            </dl>
-          </Card>
-        </>
-      )}
-
       {editing && (
         <SiteSheet
           site={editing === "new" ? null : editing}
           presets={presets}
-          onClose={closeForm}
+          onClose={() => setEditing(null)}
           onSave={async (payload) => {
-            const result = await onSiteAction("save", payload, { throwOnError: true, retryBusy: true });
-            closeForm();
-            if (result?.site) {
-              const id = result.site;
-              setHighlight(id);
-              setFilter("all");
-              setQuery("");
-              requestAnimationFrame(() => document.getElementById(`site-${id}`)?.scrollIntoView({ block: "start" }));
-              void run({ id }, "test", "test", { id }, { retryBusy: true });
-            }
+            const result = await save(payload);
+            setEditing(null);
             return result;
           }}
         />
@@ -1061,7 +1045,7 @@ export function SitesPage({ data, now, active, onSiteAction, navigate, routePara
           onClose={() => setRemoving(null)}
           onConfirm={async (site) => {
             const result = await onSiteAction("remove", { id: site.id });
-            if (result) setRemoving(null);
+            if (result) { setRemoving(null); setDetail(null); }
             return Boolean(result);
           }}
         />

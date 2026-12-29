@@ -14,13 +14,13 @@ Kadran Classroom’daki etkin öğrenci derslerini, yayınlanmış ödevleri ve 
    ```
 
 3. Açılan Google ekranında derslerini gördüğün hesabı seç. İlk kurulumda **clasp – The Apps Script CLI** izni istenebilir. Bu izin, komutun hesabında özel Apps Script projesini oluşturmasını sağlar. Ardından **Kadran Classroom** ekranında (eski kurulumlarda **UniTakip Classroom**) Classroom erişimine izin ver. Tarayıcı açılmazsa terminalde gösterilen Google bağlantısını aç.
-4. Google sayfasında **İlk Classroom aktarımı tamamlandı** mesajını gördüğünde paneline dön. **Siteler → Google Classroom** kartındaki **Son Apps Script aktarımı** zamanını ve **Duyurular → Ödev** bölümündeki ödevlerini kontrol et. Sonraki aktarımlar yaklaşık 5 dakikada bir çalışır.
+4. Google sayfasında **İlk Classroom aktarımı tamamlandı** mesajını gördüğünde paneline dön. **Siteler → Google Classroom** kartındaki **Son Apps Script aktarımı** zamanını ve **Teslimler** bölümündeki ödevlerini kontrol et. Sonraki aktarımlar yaklaşık 5 dakikada bir çalışır.
 
 ### Materyaller ve ödevler
 
 Apps Script, Google’ın [salt okunur ders materyali iznini](https://developers.google.com/workspace/classroom/reference/rest/v1/courses.courseWorkMaterials/list) kullanır. Aşağıdaki özellikler Apps Script bağlantısı içindir. Google Cloud OAuth ve ortak bağlantı pilotu ayrı kurulumlardır.
 
-- Başlıkta veya ek adında “ödev”, “quiz” veya “kısa sınav” gibi bir ifade varsa **Duyurular → Ödev** ve **Dosyalar → Ödev** bölümlerine bak. Öğretmen teslim tarihi belirtmediyse paylaşım tarihi teslim tarihi olarak kullanılmaz.
+- Başlıkta veya ek adında “ödev”, “quiz” veya “kısa sınav” gibi bir ifade varsa **Teslimler** ve **Dosyalar → Ödev** bölümlerine bak. Öğretmen teslim tarihi belirtmediyse paylaşım tarihi teslim tarihi olarak kullanılmaz.
 - Diğer materyaller **Dosyalar** bölümüne gelir. PDF, Word, sunum ve Google Dokümanlar bağlantıları Google hesabındaki izinlerle açılır. Desteklenen bir ek yoksa paylaşımın kendisi açılır.
 - İlk aktarım eski materyalleri sessizce kaydeder. Daha sonra yeni paylaşımlar için Gmail bildirimi gelir. Bir dersin bir bölümü geçici olarak okunamazsa önceki kayıtları korunur ve diğer bölümler aktarılır.
 

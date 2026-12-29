@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kadran kurulumu</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+@font-face { font-family: Geist; font-weight: 100 900; src: url(/geist-ext.woff2) format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F, U+20A0-20C0; }
+@font-face { font-family: Geist; font-weight: 100 900; src: url(/geist.woff2) format("woff2"); }
+:root { --ink: #101626; --ink2: #44536b; --line: rgba(16,22,38,.13); --hot: #a93214; --ok: #1b6b3e; }
+* { box-sizing: border-box; margin: 0; }
+html { background: #dfeaf1; }
+body { min-height: 100svh; font: 17px/1.5 Geist, system-ui, sans-serif; color: var(--ink); display: grid; grid-template-columns: minmax(0,1fr) minmax(0,560px); gap: 6vw; align-items: center; padding: 56px clamp(20px,6vw,104px); background: url(/arka.webp) 50% 20%/cover fixed; }
+header h1 { font-size: clamp(64px,10vw,164px); font-weight: 550; letter-spacing: -.065em; line-height: .88; color: #16294a; }
+header p { margin-top: 26px; font-size: clamp(20px,2vw,28px); line-height: 1.25; letter-spacing: -.02em; max-width: 17ch; text-shadow: 0 0 10px rgba(244,248,252,.9), 0 0 26px rgba(244,248,252,.8); }
+main { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.step { background: rgba(250,252,254,.9); border: 1px solid #fff; border-radius: 28px; padding: 24px 26px; box-shadow: 0 24px 60px -34px rgba(20,40,75,.55); transition: opacity .3s; }
+.step[data-s="bekliyor"] { opacity: .74; }
+.step[data-s="tamam"] { padding-block: 18px; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; } .head .note { overflow-wrap: anywhere; }
+.head h2 { font-size: 22px; font-weight: 520; letter-spacing: -.025em; flex: 1; }
+.no { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 550; background: rgba(16,22,38,.09); flex: none; }
+[data-s="tamam"] .no { background: var(--ok); color: #fff; }
+.note { color: var(--ink2); font-size: 15px; }
+.body { margin-top: 14px; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; }
+[data-s="tamam"] .body, [data-s="bekliyor"] .body { display: none; }
+label { display: grid; gap: 6px; font-size: 15px; font-weight: 520; }
+input { font: inherit; font-weight: 420; width: 100%; padding: 12px 15px; border-radius: 15px; border: 1px solid rgba(16,22,38,.26); background: #fff; color: inherit; }
+input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 2px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+button, .button { font: inherit; font-weight: 520; border: 0; border-radius: 40px; padding: 12px 22px; min-height: 46px; background: #0c0f18; color: #fff; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+button.line, .button.line { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+ol { padding-left: 20px; display: grid; gap: 5px; font-size: 15.5px; }
+a { color: inherit; text-underline-offset: 4px; }
+.adres { display: flex; align-items: center; font-weight: 420; color: var(--ink2); }
+.adres input { flex: 1; min-width: 0; margin-inline: 4px; }
+#hata { background: #fff1ec; color: var(--hot); border-radius: 20px; padding: 14px 20px; }
+.bar { height: 5px; border-radius: 5px; background: rgba(16,22,38,.12); overflow: hidden; }
+.bar i { display: block; height: 100%; background: #16294a; border-radius: 5px; transition: width .6s; }
+.bar.wait i { width: 34%; animation: git 1.5s ease-in-out infinite alternate; }
+@keyframes git { from { transform: translateX(-20%); } to { transform: translateX(215%); } }
+[hidden] { display: none !important; }
+@media (max-width: 960px) { body { grid-template-columns: minmax(0,1fr); gap: 30px; align-content: start; padding-top: 34px; background-image: url(/arka-m.webp); } header h1 { font-size: 22vw; } header p { max-width: none; margin-top: 14px; } .step { padding-inline: 20px; } }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 3s !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kadran</h1>
+  <p>Üç adımda kendi panelini kur.</p>
+</header>
+<main>
+  <p id="hata" role="alert" hidden></p>
+
+  <section class="step" id="s1">
+    <div class="head"><span class="no">1</span><h2>Cloudflare’a bağlan</h2><span class="note" id="n1"></span></div>
+    <div class="body">
+      <p class="note">Panelin senin ücretsiz Cloudflare hesabında çalışır. Hesabın yoksa açılan sayfada bir dakikada açabilirsin.</p>
+      <div id="hazirlik"><div class="bar wait"><i></i></div><p class="note" id="hazirlik-metin" role="status" style="margin-top:9px"></p></div>
+      <div class="row" id="giris"><button id="cf">Cloudflare’a bağlan</button><a class="button line" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noreferrer">Hesap aç</a></div>
+      <p class="note" id="izin" role="status" hidden>Açılan sayfada <strong>Allow</strong> düğmesine bas, sonra buraya dön. <a id="izin-adres" target="_blank" rel="noreferrer" hidden>Sayfa açılmadıysa buradan aç</a></p>
+      <div id="sec" hidden><p class="note" style="margin-bottom:9px">Panel hangi hesaba kurulsun?</p><div class="row" id="hesaplar"></div></div>
+      <div class="row"><button id="yeniden" class="line" hidden>Yeniden dene</button></div>
+    </div>
+  </section>
+
+  <section class="step" id="s2">
+    <div class="head"><span class="no">2</span><h2>Gmail’i bağla</h2><span class="note" id="n2"></span><button class="line" id="degis" type="button" hidden style="min-height:36px;padding:6px 14px;font-size:15px">Değiştir</button></div>
+    <form class="body" id="gmail-form">
+      <p class="note">Giriş kodun ve bildirimlerin bu adresten gelir. Google bunun için ayrı bir uygulama şifresi verir, asıl Gmail şifren istenmez.</p>
+      <ol>
+        <li><a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noreferrer">İki adımlı doğrulamayı</a> aç. Zaten açıksa geç.</li>
+        <li><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">Uygulama şifresi oluştur</a>, adına Kadran yaz.</li>
+        <li>Çıkan 16 harfi aşağıya yapıştır.</li>
+      </ol>
+      <label>Gmail adresin<input id="gmail" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="adin@gmail.com" required></label>
+      <label>16 harflik uygulama şifresi<input id="sifre" type="password" autocomplete="off" spellcheck="false" required></label>
+      <label>Bildirimler nereye gitsin?<input id="alici" type="email" autocapitalize="none" spellcheck="false" placeholder="Boş bırakırsan aynı Gmail"></label>
+      <div class="row"><button id="gmail-gonder">Bağla</button><span class="note">Şifre yalnızca Gmail’de denenir ve kendi Cloudflare hesabına gider.</span></div>
+    </form>
+  </section>
+
+  <section class="step" id="s3">
+    <div class="head"><span class="no">3</span><h2 id="t3">Panelini kur</h2><span class="note" id="n3"></span></div>
+    <div class="body">
+      <div id="kur-once" style="display:grid;gap:14px">
+        <label id="alan-kutu">Panelinin adresi<span class="adres">unitakip.<input id="alan" autocapitalize="none" spellcheck="false" maxlength="42" aria-describedby="alan-not">.workers.dev</span><span class="note" id="alan-not" style="font-weight:420">Ortadaki adı değiştirebilirsin. Sonradan değişmez.</span></label>
+        <p class="note" id="guncelle-not" hidden>Bu hesapta Kadran zaten kurulu. Yeni sürüm yüklenir, hesapların ve kayıtların olduğu gibi kalır.</p>
+        <div class="row"><button id="kur">Kur</button></div>
+      </div>
+      <div id="surec" hidden><div class="bar"><i id="ilerleme"></i></div><p class="note" id="surec-metin" role="status" style="margin-top:9px"></p></div>
+    </div>
+  </section>
+
+  <section class="step" id="bitti" hidden>
+    <div class="head"><h2>Panelin hazır</h2></div>
+    <div class="body" style="display:grid">
+      <p>Panel tarayıcında açıldı. <strong>Giriş kodu gönder</strong>’e bas, Gmail’ine gelen kodu yaz. Sonra panel sana bağlayabileceğin hesapları gösterir: ÜBYS, Sanal Öğrenme, Öğreniyorum.net ve Google Classroom.</p>
+      <p class="note">Telefonunda da aynı adresi aç: <strong id="adres-metin"></strong></p>
+      <div class="row"><a class="button" id="adres" target="_blank" rel="noreferrer">Paneli aç</a><button class="line" id="kapat">Kurulumu kapat</button></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), key = location.hash.slice(1) || sessionStorage.getItem('kadran') || '';
+if (location.hash) { sessionStorage.setItem('kadran', key); history.replaceState(null, '', '/'); }
+$('alan').value = 'kadran-' + Array.from(crypto.getRandomValues(new Uint8Array(5)), (n) => 'abcdefghjkmnpqrstuvwxyz23456789'[n % 31]).join('');
+let last = null, closed = false, lost = false, edit = false;
+const fail = (text) => { $('hata').textContent = text || ''; $('hata').hidden = !text; if (text) $('hata').scrollIntoView({ block: 'nearest' }); };
+async function call(action, body) {
+  const response = await fetch('/api/' + action, { method: body ? 'POST' : 'GET', headers: { 'X-Kadran': key, ...(body && { 'Content-Type': 'application/json' }) }, body: body && JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.hata || 'İstek tamamlanamadı.');
+  draw(data);
+  return data;
+}
+const act = (button, work) => async (event) => { event?.preventDefault(); button.disabled = true; fail(''); try { await work(); } catch (error) { fail(error.message); } finally { button.disabled = false; } };
+function draw(s) {
+  last = s;
+  const cf = s.cloudflare || {}, ready = s.hazirlik === 'tamam', linked = cf.durum === 'tamam', update = linked && cf.mevcut === 'installed';
+  const blocked = linked && ['foreign', 'managed'].includes(cf.mevcut), mail = !edit && Boolean(s.gmail || update || (linked && cf.yerel));
+  const finished = s.kurulum?.durum === 'tamam', working = s.kurulum?.durum === 'suruyor';
+  if (s.hata) fail(s.hata); else if (cf.hata) fail(cf.hata);
+  $('s1').dataset.s = linked ? 'tamam' : 'acik';
+  $('hazirlik').hidden = ready || s.hazirlik === 'hata'; $('hazirlik-metin').textContent = (s.satir || 'Hazırlanıyor') + '. İlk seferde birkaç dakika sürebilir.';
+  $('yeniden').hidden = s.hazirlik !== 'hata';
+  $('giris').hidden = !ready || !['giris', 'bekliyor'].includes(cf.durum); $('cf').textContent = cf.durum === 'bekliyor' ? 'İzin sayfasını yeniden aç' : 'Cloudflare’a bağlan';
+  $('izin').hidden = cf.durum !== 'bekliyor'; $('izin-adres').hidden = !cf.adres; if (cf.adres) $('izin-adres').href = cf.adres;
+  $('sec').hidden = cf.durum !== 'sec';
+  if (cf.durum === 'sec' && !$('hesaplar').children.length) for (const { id, name } of cf.hesaplar) { const b = document.createElement('button'); b.className = 'line'; b.textContent = name; b.onclick = act(b, () => call('hesap', { id })); $('hesaplar').append(b); }
+  $('n1').textContent = linked ? cf.hesap.name : '';
+  $('s2').dataset.s = mail ? 'tamam' : linked && !blocked ? 'acik' : 'bekliyor';
+  $('n2').textContent = s.gmail?.gonderen || (update ? 'Kurulu ayar korunuyor' : linked && cf.yerel ? 'Kayıtlı ayar kullanılıyor' : ''); $('degis').hidden = !mail || working || finished || (update && !cf.yerel);
+  $('s3').dataset.s = finished ? 'tamam' : linked && (mail || blocked) ? 'acik' : 'bekliyor';
+  $('t3').textContent = (finished ? s.kurulum.guncelleme : update) ? 'Panelini güncelle' : 'Panelini kur';
+  $('alan-kutu').hidden = Boolean(cf.alan) || blocked; $('guncelle-not').hidden = !update && !blocked; $('kur').hidden = blocked; $('kur').textContent = update ? 'Güncelle' : 'Kur';
+  if (cf.mevcut === 'managed') $('guncelle-not').textContent = 'Bu hesaptaki Kadran kendi güncelleme bağlantısını kullanıyor. Yeni sürüm için panelinde Ayarlar → Sürüm bölümünü aç.';
+  if (cf.mevcut === 'foreign') $('guncelle-not').textContent = 'Bu hesapta “unitakip” adında başka bir Worker var. Üstüne yazılmaması için kurulum durdu. Başka bir Cloudflare hesabı kullan.';
+  $('kur-once').hidden = working; $('surec').hidden = !working; $('kur-once').style.display = working ? 'none' : 'grid';
+  if (working) { $('surec-metin').textContent = s.kurulum.metin + '.'; $('ilerleme').style.width = Math.max(6, s.kurulum.adim * 19) + '%'; }
+  $('bitti').hidden = !finished;
+  if (finished) { $('adres').href = s.kurulum.adres + '/#/siteler/bagla'; $('adres-metin').textContent = s.kurulum.adres.replace('https://', ''); $('n3').textContent = 'Tamam'; }
+}
+$('cf').onclick = act($('cf'), () => call('cloudflare', {}));
+$('yeniden').onclick = act($('yeniden'), () => call('yeniden', {}));
+$('gmail-form').onsubmit = act($('gmail-gonder'), async () => { await call('gmail', { gmail: $('gmail').value, sifre: $('sifre').value, alici: $('alici').value }); $('sifre').value = ''; edit = false; draw(last); });
+$('degis').onclick = () => { edit = true; draw(last); $('gmail').focus(); };
+$('kur').onclick = act($('kur'), () => call('kur', { alan: $('alan').value }));
+$('kapat').onclick = act($('kapat'), async () => { closed = true; await fetch('/api/kapat', { method: 'POST', headers: { 'X-Kadran': key } }).catch(() => {}); document.querySelector('main').innerHTML = '<section class="step"><h2>Kurulum kapandı</h2><p class="note">Bu sekmeyi kapatabilirsin. Panelin çalışmaya devam ediyor.</p></section>'; });
+(async function poll() {
+  if (closed) return;
+  try { await call('durum'); if (lost) { lost = false; fail(''); } } catch (error) { lost = true; fail(last ? 'Kurulum penceresi kapanmış görünüyor. Kadran Kur dosyasını yeniden aç.' : error.message); }
+  setTimeout(poll, 1500);
+})();
+</script>
+</body>
+</html>

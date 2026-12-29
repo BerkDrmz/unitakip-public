@@ -74,7 +74,7 @@ function panelAddress(value, base) {
 }
 
 // Bir adresin sayfa içi bağlantıları aynı HTTP isteğine gider. Ders numarası gibi sorgular ayrı kalır.
-function pageKey(value) {
+export function pageKey(value) {
   try {
     const url = new URL(typeof value === 'string' ? value : value.url);
     return url.origin + url.pathname.replace(/\/+$/, '') + url.search;
@@ -97,7 +97,7 @@ function panelPages(base, values, previous, template) {
 }
 
 // Listeden çıkarılan sayfalar artık taranmadığı için normal kaybolma kontrolünden geçmez.
-function retirePages(state, site, pages, now) {
+export function retirePages(state, site, pages, now) {
   const current = new Set(pages.map(page => page.id));
   const retired = new Set();
   for (const page of site.pages || []) {
@@ -222,6 +222,20 @@ export function classroomConnection(state, site, config) {
     ? connection : null;
 }
 
+export function tracksGrades(platform, config) {
+  return config.gradeSource !== 'ubys' || presetForURL(platform.base_url) === 'bartin-ubys';
+}
+
+// Yalnız çalışma kopyasını sınırla. Kayıtlı sitelerin ayarlarını ve geçmişini koru.
+export function withGradeSource(platform, config) {
+  if (tracksGrades(platform, config)) return platform;
+  return {
+    ...platform,
+    features: { ...platform.features, grades: false },
+    ...(platform.type === 'webpages' && { pages: (platform.pages || []).filter(page => page.kind !== 'grade') }),
+  };
+}
+
 export function effectiveSites(state, config) {
   const active = {}, problems = {};
   for (const site of state.sites || []) {
@@ -272,13 +286,13 @@ export function effectiveSites(state, config) {
       // Feed discovery is only for public panel pages. Never use a local session or a preset to fetch news.
       const publicTracking = site.type === 'webpages' && site.origin === 'panel' && !site.preset && !bulletinSite(site) &&
         !localPages(site, local) && !credentials.cookies?.length && !credentials.token;
-      active[site.id] = {
+      active[site.id] = withGradeSource({
         ...Object.fromEntries(DEFINITION_KEYS.filter((key) => site[key] !== undefined).map((key) => [key, site[key]])),
         base_url: site.base_url, type: site.type, display_name: site.name, pages, ...credentials,
         ...(publicTracking ? { trackingMode: site.trackingMode || 'auto' } : {}),
         auto_announcements: site.origin === 'panel' && !site.preset && (!publicTracking || !site.trackingMode || site.trackingMode === 'auto'),
         logged_out_markers: site.logged_out_markers || PRESETS[site.preset]?.logged_out_markers || [],
-      };
+      }, config);
     } catch (error) {
       problems[site.id] = error.code || 'config';
     }

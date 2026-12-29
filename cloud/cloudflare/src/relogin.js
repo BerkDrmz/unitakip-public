@@ -10,7 +10,7 @@
 // - CAPTCHA veya e-Devlet gibi adımlar atlanmaya çalışılmaz; böyle bir site "unsupported" döner.
 // - e-Devlet girişi aktarılamaz: ÜBYS e-Devlet dönüş kodunu girişi tamamlayan tarayıcıda hemen kullanır (21.11.2026'da
 //   canlı denemeyle doğrulandı; dönüş adresi kodsuz ana sayfaya yönlenir). e-Devlet kullananlar ÜBYS'de bir kez şifre oluşturur.
-import { load } from 'cheerio/slim';
+import { load } from './html.js';
 import { MonitorError, safeURL, cookieHeader, updateCookies, assertLoggedIn } from './core.js';
 
 export const LOGIN_TTL = 5 * 60 * 1000;

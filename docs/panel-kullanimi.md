@@ -1,32 +1,42 @@
 # Panel kullanımı
 
+## Sayfalar
+
+Bilgisayarda bütün sayfalar üstteki çubuktadır. Telefonda **Bugün**, **Teslimler**, **Notlar** ve **Akış** altta durur, ötekiler **Menü** altındadır. Üstteki büyüteç, ⌘K, Ctrl K veya / ile sayfa, ders, dosya ve duyuru arayabilirsin.
+
+Her sayfanın kendi dağ manzarası vardır ve ışığı İstanbul saatine göre değişir. **Ayarlar → Görünüm** bölümünde **Gün akışı** seçiliyken sayfanın zemini de vakte uyar. **Aydınlık** ve **Karanlık** zemini sabitler. Cihazında hareket azaltma açıksa sayfalar geçiş animasyonu olmadan açılır.
+
 ## Bugün ekranı
 
-Ajanda, Bildirimler, Duyurular, Son gelişmeler ve Siteler alt alta görünür. Başlığın sağındaki okla her bölümü ayrı ayrı daraltıp genişletebilirsin. Tarayıcı depolaması açıksa aynı sekmede sayfayı yenilediğinde de seçimin korunur.
+Üstte sıradaki teslime veya sınava kalan süre `gün:saat:dakika:saniye` olarak akar. Bir günden az kaldığında gün bölümü kalkar. Altında 14 günlük takvim, onun altında haftanın sayıları ve **Bildirimler**, **Duyurular**, **Siteler** bölümleri vardır. Bu bölümleri başlığın sağındaki okla daraltabilirsin. Tarayıcı depolaması açıksa aynı sekmede seçimin korunur. **Tümünü gör** ilgili sayfayı açar.
 
-Bildirimler son beş bildirimi, Duyurular son beş duyuruyu bağlantıları ve ekleriyle gösterir. **Tümünü gör** ilgili listeyi açar. Ödev ve sınav tarihleri için **Ajanda**’yı, haber ve sayfa değişiklikleri için **Siteler → Haberler**’i aç.
+## Hesaplarını bağlama
+
+**Siteler → Hazır hesapları göster** ile ÜBYS, Sanal Öğrenme, Öğreniyorum.net, Google Classroom ve BTBS kartlarını aç. Henüz bağlı hesabın yoksa bu bölüm kendiliğinden görünür. **Bağla**’ya basıp o sitenin kullanıcı adı ve şifresiyle giriş yap. Site SMS kodu gönderirse kodu da yaz. Şifren ve kodun saklanmaz.
+
+ÜBYS’ye bağlandığında Kadran dönem notlarını ve derslerini kendisi bulur. Yeni dönemin dersleri için dönem başında bir kez daha bağlan. Kendi seçtiğin sayfalara dokunulmaz.
 
 ## Site ekleme
 
-**Siteler → Site ekle** bölümünde site adresini yapıştır ve **Ekle**’ye bas. Kadran bilinen adreslerde uygun şablonu seçer. Herkese açık sitelerde aynı alan adındaki duyuru arşivini veya RSS/Atom akışını arar. Yapı tanınamazsa eklediğin adres genel sayfa olarak izlenir. Bağlantı testi otomatik çalışır ve kartta nelerin okunabildiğini gösterir.
+**Siteler → Site ekle** bölümünde site adresini yapıştır ve **Ekle ve test et**’e bas. Kadran bilinen adreslerde uygun şablonu seçer. Herkese açık sitelerde aynı alan adındaki duyuru arşivini veya RSS/Atom akışını arar. Yapı tanınamazsa eklediğin adres genel sayfa olarak izlenir. Bağlantı testi otomatik çalışır ve kartta nelerin okunabildiğini gösterir.
 
-**İsteğe bağlı ayarlar** bölümünde adı, bağlantı türünü ve izlenecek sayfaları düzenleyebilirsin. Sayfa adresleri aynı alan adında olmalı. İlk tam tarama mevcut içeriği kaydeder ve bildirimler sonraki değişikliklerle başlar. Site giriş istiyorsa kartta gösterilen oturum yenileme yolunu kullan.
+**Ayrıntılı ekle** penceresindeki **İsteğe bağlı ayarlar** bölümünde adı, bağlantı türünü ve izlenecek sayfaları düzenleyebilirsin. Sayfa adresleri aynı alan adında olmalı. İlk tam tarama mevcut içeriği kaydeder ve bildirimler sonraki değişikliklerle başlar. Site giriş istiyorsa kartta gösterilen oturum yenileme yolunu kullan.
 
 Yerel yapılandırmadan da site ekleyebilirsin. `config/config.yaml` dosyasındaki `platforms` bölümüne siteyi tanımla, gerekiyorsa `.venv/bin/unitakip login <site-id>` ile giriş yap ve bulut paketini yeniden yükle. Pakette yer alan yeni siteler panele eklenir.
 
 ## Haberleri ve web sayfalarını takip etme
 
-**Siteler → Site ekle** yolunu aç. Herkese açık HTTPS adresini yapıştır, takip biçimini seçip **Ekle**’ye bas. Adresin sonuna hesap anahtarı veya kişisel erişim kodu ekleme.
+**Siteler → Site ekle** yolunu aç. Herkese açık HTTPS adresini yapıştır, takip biçimini seçip **Ekle ve test et**’e bas. Adresin sonuna hesap anahtarı veya kişisel erişim kodu ekleme.
 
 | Seçim | Ne zaman kullanılır? |
 | --- | --- |
 | Otomatik | Çoğu adres için buradan başla. Kadran okul şablonlarını, duyuruları, RSS ve Atom akışlarını ve haber başlıklarını arar. |
 | Haberler | Bir gazetenin, bölümün veya blogun haberlerini ayrı ayrı okumak istiyorsan seç. Doğrudan RSS ya da Atom adresini de verebilirsin. |
-| Sayfa | Örneğin bir kütüphanenin açılış saatlerini veya bir tablonun içeriğini izle. Metin değiştiğinde **Siteler → Haberler** bölümünde kısa bir fark özeti görürsün. |
+| Sayfa | Örneğin bir kütüphanenin açılış saatlerini veya bir tablonun içeriğini izle. Metin değiştiğinde **Akış** sayfasında kısa bir fark özeti görürsün. |
 
-- Siteyi ekledikten sonra otomatik bağlantı testi çalışır. İlk başarılı tarama içerikleri sessizce kaydeder. Beklemek istemiyorsan **Siteler → Şimdi kontrol et** düğmesini kullan. Telefonda üstteki yenileme simgesine dokun.
-- **Siteler → Haberler** ekranında kaynak, içerik türü ve metne göre filtreleyebilirsin. Bir haberi açtığında yayıncının sayfasına gidersin. Okul duyurularını **Duyurular** sekmesinde bulursun.
-- E-posta varsayılan olarak açıktır. Çok sık güncellenen bir kaynak için **Siteler → Düzenle** altında **Haber ve sayfa değişikliklerini e-postayla bildir** seçimini kaldırabilirsin. Sonraki haberleri yine **Siteler → Haberler** bölümünde görürsün. Önceden sıraya giren postalar ve akademik bildirimler etkilenmez.
+- Siteyi ekledikten sonra otomatik bağlantı testi çalışır. İlk başarılı tarama içerikleri sessizce kaydeder. Beklemek istemiyorsan **Bugün** veya **Siteler** sayfasındaki **Şimdi kontrol et** düğmesini kullan.
+- **Akış** sayfasında **Haberler** ve **Değişiklikler** sekmeleriyle içeriği ayırabilirsin. Bir haberi açtığında yayıncının sayfasına gidersin. Okul duyurularını **Duyurular** sayfasında bulursun.
+- E-posta varsayılan olarak açıktır. Çok sık güncellenen bir kaynak için **Siteler → Düzenle** altında **Haber ve sayfa değişikliklerini e-postayla bildir** seçimini kaldırabilirsin. Sonraki haberleri yine **Akış** sayfasında görürsün. Önceden sıraya giren postalar ve akademik bildirimler etkilenmez.
 - Akış başına bir taramada en fazla 30 haber alınır. Kontroller arasında çok hızlı yenilenen bir sitede eski haberler kaçabilir. Takip biçimini değiştirirsen ilk tarama yeni bir başlangıç kaydı oluşturur.
 - Site erişimi engelliyorsa veya içerik yalnızca JavaScript ile yükleniyorsa doğrudan yayıncının RSS veya Atom adresini dene. Oturum gerektiren bir sayfa için herkese açık haber takibi kullanılamaz.
 
@@ -38,15 +48,29 @@ Yükleme sırasında **GitHub’da işlemi gör** bağlantısını kullanabilirs
 
 ## Uygulama içindeki takvim
 
-**Bugün → Ajanda** bölümünde önümüzdeki 14 günü ve yoğunluk grafiğini görürsün. **Ajanda** başlığına veya **Ay** düğmesine dokununca aynı yerde aylık takvim açılır. **14 gün** ile şeride dönebilirsin. **Yaklaşan** sayacı seni doğrudan aylık takvime götürür. Seçilen günün ödevleri, sınavları ve varsa derslik bilgileri görünür. Ayrıntı için kayda dokun. Ayı değiştirmek için yön düğmelerini kullan. Klavyeyle günler arasında ok tuşlarıyla, aylar arasında Page Up ve Page Down tuşlarıyla geçebilirsin. Bu ekran için Apple veya Android aboneliği gerekmez.
+**Bugün** ekranındaki takvimin iki görünümü vardır:
 
-## Duyurular, ödevler ve sınavlar
+- **14 gün** görünümünde günler dağın sırtındaki yolda durur ve uzaklaştıkça küçülür. Işığı yanan günde kayıt vardır. Kaydırıcıyı sürükle, bir güne dokun veya klavyede sol ve sağ ok tuşlarını kullan. Yandaki ok düğmeleri kaydı olan bir önceki veya sonraki güne götürür.
+- **Ay** görünümünde bir gün seçince ödevleri, sınavları ve varsa derslikleri yanında listelenir. Yön düğmeleri ayı değiştirir. Klavyede ok tuşlarıyla günler arasında gezebilirsin.
 
-**Duyurular** sayfasında **Tümü** son duyuruları ve ödevlerle sınavları gösterir. **Duyuru** ile tüm duyurulara geçebilir, ders veya başlık arayabilir ve **Filtrele** ile siteyi seçebilirsin.
+Seçtiğin görünüm bu tarayıcıda hatırlanır. Ayrıntı için kayda dokun. Bu ekran için Apple veya Android aboneliği gerekmez.
 
-- **Duyuru** içinde ÜBYS'den gelen bağlantıya veya eke dokunarak açabilirsin. Duyuruda bir son tarih yazması teslim kaydı veya hatırlatma oluşturmaz. Duyuru ekleri Dosyalar listesine eklenmez.
-- **Ödev** içinde ayrı ödev olarak açılan kayıtları görürsün. **Yapıldı** işareti yalnızca paneldeki takibini günceller. Ödevini öğretmenin belirttiği yere teslim et.
-- **Sınav** içinde sınavları, kısa sınavları ve varsa bütünleme seçimlerini bulursun. Eski Teslimler bağlantıları Duyurular sayfasına yönlendirilir.
+## Teslimler, sınavlar ve duyurular
+
+**Teslimler** sayfası ödevleri ve sınavları en yakından uzağa sıralar. **Tümü**, **Ödev**, **Sınav** ve **Geçmiş** sekmeleri vardır. **Yapıldı işaretle** yalnızca paneldeki takibini günceller ve o ödevin hatırlatma e-postasını durdurur. Ödevini öğretmenin belirttiği yere teslim et.
+
+Bartın BTBS’nin yayımladığı sınav programı ÜBYS’deki derslerinle eşleşirse her sınav kendi dersinin adıyla görünür. Türü **Final sınavı**, **Vize sınavı** veya **Bütünleme sınavı** olarak yazar, altında derslik ve saat bulunur. Bölüm programı taslak olarak yayımladıysa dersin yanında **(Taslak)** görürsün. Kişisel sınavların okunana kadar üniversitenin ilan ettiği genel sınav dönemi gösterilir.
+
+**Duyurular** sayfasında **Tümü** son duyuruları, ödevleri ve sınavları birlikte gösterir. **Duyuru**, **Ödev** ve **Sınav** sekmeleriyle ayırabilirsin.
+
+- Listeden bir duyuru seçince yanında açılır. Bağlantıya veya eke dokunarak dosyayı açabilirsin. Duyuruda bir son tarih yazması teslim kaydı veya hatırlatma oluşturmaz. Duyuru ekleri Dosyalar listesine eklenmez.
+- Bölümün bütünleme programı yayımlandığında sayfanın altında **Bütünlemeye kaldın mı?** bölümü çıkar. Yalnızca seçtiğin dersler takvimine ve hatırlatmalarına eklenir.
+
+## Notlar ve dosyalar
+
+**Notlar** sayfasında her ders bir zirvedir. Zirveye dokununca o dersin kartı öne çıkar ve vize, mazeret, final, bütünleme sonuçları görünür. Üçten fazla dersin varsa ok düğmeleriyle ötekilere geç.
+
+**Dosyalar** sayfasında her ders bir yığındır. Yığına dokununca dosyaları altta listelenir. **Ödev**, **PDF** ve **Sunum** sekmeleriyle türe göre ayırabilirsin.
 
 ## Bağlantı testi
 

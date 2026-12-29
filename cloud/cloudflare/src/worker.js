@@ -1,3 +1,4 @@
+import { staticFiles } from "./static-files.js";
 import { updateInfo, UpdateError } from './update.js';
 import { examProgramStatus } from './exam-calendar.js';
 import { CALENDAR_PATH, buildCalendar, issueCalendarToken, matchesCalendarToken, verifyCalendarToken } from './calendar.js';
@@ -67,9 +68,16 @@ function scriptToken(request) {
   return validClassroomScriptKey(token) ? token : '';
 }
 
+/** Panelin kendi adresi şifresiz (http) açılmış mı? Giriş kodu ve veriler yalnız https ile gider; yerel denemeler etkilenmez. */
+function insecure(url, env) {
+  return url.protocol === 'http:' && String(env.PANEL_URL || '').startsWith('https://') && url.host === new URL(env.PANEL_URL).host;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = url.pathname;
+    if (insecure(url, env)) return request.method === 'GET' || request.method === 'HEAD'
+      ? Response.redirect(url.href.replace(/^http:/, 'https:'), 308) : json({ error: 'forbidden' }, 403);
     if (path === '/health') return json({ ok: true, service: 'UniTakip' });
     // Takvim aboneliği: imzası tutmayan bağlantı Durable Object'e ulaşmadan reddedilir. Çerez veya oturum gerekmez.
     const calendar = CALENDAR_PATH.exec(path);
@@ -120,7 +128,7 @@ export default {
       if (!admin) return json({ error: 'unauthorized' }, 401);
       return object(env).fetch(request);
     }
-    if (request.method === 'GET' && env.ASSETS) return env.ASSETS.fetch(request);
+    if (["GET","HEAD"].includes(request.method) && env.ASSETS) return staticFiles(request,env.ASSETS);
     return json({ error: 'not_found' }, 404);
   },
   async scheduled(event, env, ctx) {

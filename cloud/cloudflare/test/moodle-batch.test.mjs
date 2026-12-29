@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { withGradeSource } from '../src/sites.js';
 import { moodleSnapshot, moodleCall, READ_ONLY } from '../src/moodle.js';
 
 test('Moodle verifies a rejected token before retrying a read', async () => {
@@ -129,4 +130,16 @@ test('busy fixed-page scan: 200 PDFs, 100 assignments and 200 grades still use 3
   const newCourses = await read(100, 10), retry = await read(100, 2, 2);
   assert.equal(newCourses.requests, 34, 'additional courses add actual HTTP batches');
   assert.equal(retry.requests, 32, 'two network retries add two requests');
+});
+
+test('ÜBYS-only policy avoids Moodle grade requests in both modes without skipping any other reads', async () => {
+  for (const batch of [true, false]) {
+    const baseline = fixture({ batch }), filtered = fixture({ batch });
+    filtered.platform = withGradeSource(filtered.platform, { gradeSource: 'ubys' });
+    const all = await run(baseline), result = await run(filtered);
+    assert.ok(!filtered.executed.some(([fn]) => fn === 'gradereport_user_get_grade_items'));
+    assert.deepEqual(result.items, all.items.filter(item => item.kind !== 'grade'));
+    assert.deepEqual(result.complete, all.complete.filter(scope => !scope.startsWith('grades/')));
+    assert.deepEqual(result.errors, []);
+  }
 });

@@ -4,6 +4,8 @@ import { scrollToTop } from "../components/motion.jsx";
 
 // Menüde görünmeyen ama bağlantıyla açılan sayfalar: #/baglan/<site> (uyarı e-postasındaki yeniden bağlanma linki).
 const HIDDEN = ["baglan"];
+/** Bu sekmede az önce bağlanan siteler: sonuç ekranı, eski uyarı bağlantısı sanılıp kapatılmaz. */
+export const connectedHere = new Set();
 const valid = new Set([...ROUTES.map((r) => r.id), ...HIDDEN]);
 const rawParts = () => window.location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
 const parts = () => {
@@ -12,12 +14,14 @@ const parts = () => {
     if (["bildirimler", "okunmamis"].includes(path[0])) return ["bildirimler"];
     if (path[0] === "not") return ["notlar"];
   }
-  if (route === "akis") return ["siteler", "haberler", ...path];
+  if (route === "takvim" || (route === "bugun" && path[0] === "ajanda")) return ["bugun", "ay"]; // Eski takvim yer imleri.
+  if (route === "akis" && path[0]) return ["siteler", "haberler", ...path];
   return [route, ...path];
 };
+const legacyTask = () => parts()[0] === "teslimler" && !!parts()[1] && !["odev","sinav","gecmis"].includes(parts()[1]);
 const read = () => {
   const id = parts()[0];
-  if (id === "teslimler") return "duyurular";
+  if (legacyTask()) return "duyurular";
   return valid.has(id) ? id : "bugun";
 };
 const readParam = () => {
@@ -26,8 +30,7 @@ const readParam = () => {
   if (route === "siteler" && param === "haberler" && path[1]) {
     try { return "haberler/" + decodeURIComponent(path[1]); } catch { return "haberler"; }
   }
-  if (route === "takvim") return "ajanda"; // Eski yer imleri Bugün içindeki ay görünümünü açar.
-  if (route === "teslimler" || (route === "duyurular" && param === "ara")) {
+  if (legacyTask() || (route === "duyurular" && param === "ara")) {
     const query = (route === "teslimler" ? path : path.slice(1)).join("/");
     try { return query ? "ara/" + decodeURIComponent(query) : ""; } catch { return ""; }
   }
@@ -42,7 +45,7 @@ function migrateLegacyLink() {
     window.history.replaceState(window.history.state, "", "#/" + parts().join("/") + query);
     return;
   }
-  if (parts()[0] !== "teslimler") return;
+  if (!legacyTask()) return;
   const query = readParam().slice("ara/".length);
   const suffix = query ? "/ara/" + encodeURIComponent(query) : "";
   window.history.replaceState(window.history.state, "", "#/duyurular" + suffix);
@@ -63,7 +66,7 @@ export function useHashRoute(sites = []) {
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
   const site = route === "baglan" && sites.find(entry => entry.id === param);
-  const recovered = site && site.login === "ok" && site.error !== "auth" && siteTestFailure(site) !== "auth"
+  const recovered = site && !connectedHere.has(site.id) && site.login === "ok" && site.error !== "auth" && siteTestFailure(site) !== "auth"
     && Boolean(site.lastSuccess || site.lastSessionCheck || site.lastTest?.ok);
   useEffect(() => {
     if (!recovered || read() !== "baglan" || readParam() !== param) return;

@@ -1,91 +1,45 @@
 import { useMemo, useState } from "react";
-import { Mail, MailCheck } from "lucide-react";
-import { ActivityFeed } from "../components/agenda.jsx";
-import { Button, Card, Segmented } from "../components/ui/primitives.jsx";
-import { longDay } from "../lib/format.js";
+import { Mail } from "lucide-react";
 import { daysUntil } from "../dates.js";
-import { PageHeader } from "./page-header.jsx";
+import { LinkedText } from "../components/linked-text.jsx";
+import { inTab } from "../lib/activity.js";
+import { clean, longDay, time } from "../lib/format.js";
+import { platformLabel } from "../lib/meta.js";
+import { Ground, Nothing, Section } from "../ufuk/ground.jsx";
+import { Reveal } from "../ufuk/components/motion.jsx";
+import { Button } from "../ufuk/components/ui/primitives.jsx";
+import { useStore } from "../ufuk/lib/store.jsx";
 
-const FILTERS = [
-  ["all", "Tümü"],
-  ["grade", "Notlar"],
-  ["exam", "Sınavlar"],
-  ["material", "Dosyalar"],
-  ["system", "Sistem"],
-];
+const STEP = 40;
+const dayLabel = (at, now) => { if (!at) return "Tarihsiz"; const d = daysUntil(at, now); return d === 0 ? "Bugün" : d === -1 ? "Dün" : longDay(at); };
 
-function dayLabel(at, now) {
-  const d = daysUntil(at, now);
-  return d === 0 ? "Bugün" : d === -1 ? "Dün" : longDay(at);
-}
-
+/** Bildirimler'in altı: gün gün geçmiş ve e-posta adresi. */
 export function ActivityPage({ data, onTestMail, now }) {
-  const [filter, setFilter] = useState("all");
-  const groups = useMemo(() => {
-    const list = (data.activity ?? []).filter((e) =>
-      filter === "all"
-        ? true
-        : filter === "system"
-          ? e.platform === "system" || e.type === "notice" || e.type === "test"
-          : e.category === filter,
-    );
-    list.sort((a, b) => (b.sentAt || 0) - (a.sentAt || 0));
-    const map = new Map();
-    for (const e of list) {
-      const key = e.sentAt ? dayLabel(e.sentAt, now) : "Tarihsiz";
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(e);
-    }
-    return [...map.entries()];
-  }, [data.activity, filter, now]);
-
+  const { link } = useStore(), { filter = "all", sel } = link.bildirimler || {}, [limit, setLimit] = useState(STEP);
+  const list = useMemo(() => (data.activity || []).filter((e) => inTab(e, filter)).sort((a, b) => (b.sentAt || 0) - (a.sentAt || 0)), [data.activity, filter]);
+  const days = new Map();
+  for (const e of list.slice(0, limit)) { const d = dayLabel(e.sentAt, now); days.set(d, [...(days.get(d) || []), e]); }
   return (
-    <>
-      <PageHeader eyebrow="E-posta geçmişi" title="Bildirimler">
-        E-postana gönderilen bildirimleri tarihe ve türe göre inceleyebilirsin.
-      </PageHeader>
-      <div className="grid grid-cols-1 gap-8 xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start">
-        <div className="min-w-0">
-          <div className="no-scrollbar -mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            <Segmented label="Bildirim türü" layoutId="activity-filter" value={filter} onChange={setFilter} options={FILTERS} />
-          </div>
-          {groups.length ? (
-            <div className="space-y-8">
-              {groups.map(([label, items]) => (
-                <section key={label} aria-label={label}>
-                  <div className="mb-1 flex items-baseline gap-3 px-1">
-                    <h2 className="font-display text-base font-semibold">{label}</h2>
-                    <span className="text-sm text-ink-3 tabular">{items.length}</span>
-                    <span className="rule-dashed h-px flex-1 self-center" aria-hidden />
-                  </div>
-                  <ActivityFeed activity={items} />
-                </section>
-              ))}
-            </div>
-          ) : (
-            <ActivityFeed activity={[]} />
-          )}
-        </div>
-        <Card as="aside" className="min-w-0 p-4 sm:p-6 xl:sticky xl:top-8">
-          <span className="grid size-11 place-items-center rounded-2xl bg-accent-soft text-accent">
-            <MailCheck className="size-5" strokeWidth={1.7} />
-          </span>
-          <h2 className="mt-5 font-display text-lg leading-tight font-semibold">E-posta bildirimleri</h2>
-          <p className="mt-2 text-sm leading-relaxed text-ink-2">
-            Yeni ödevler, dosyalar, not değişiklikleri ve bağlantı uyarıları bu adrese gelir.
-          </p>
-          <p className="mt-3 wrap-anywhere rounded-2xl bg-wash px-3 py-2.5 text-sm font-semibold" title={data.profile.email}>
-            {data.profile.email}
-          </p>
-          <p className="mt-4 flex items-center gap-2 text-xs text-ink-3">
-            <span className={data.pending ? "size-1.5 rounded-full bg-warm" : "size-1.5 rounded-full bg-cool"} />
-            {data.pending ? `${data.pending} bildirim gönderilmeyi bekliyor` : "Bekleyen bildirim yok"}
-          </p>
-          <Button variant="outline" className="mt-6 w-full max-sm:px-2" icon={Mail} onClick={onTestMail}>
-            Deneme e-postası gönder
-          </Button>
-        </Card>
+    <Ground view="updates"><div className="flex flex-wrap gap-x-[clamp(32px,6vw,86px)] gap-y-12">
+      <div className="min-w-0 flex-[999_1_560px] max-[640px]:basis-full">
+        {[...days].map(([day, rows]) => (
+          <Section key={day} title={day} small className="mb-9">
+            {rows.map((e, i) => {
+              const detail = clean(e.detail || "").trim().replace(/^Not: — → /, ""), short = detail.length <= 26 && !detail.includes("\n");
+              return (
+                <Reveal key={e.id} i={Math.min(i, 6)} className={`row ${sel === e.id ? "lit" : ""}`}>
+                  <span className="mono dim w-[52px] shrink-0">{e.sentAt ? time(e.sentAt) : ""}</span>
+                  <span className="grow"><strong className="wrap-anywhere"><LinkedText text={clean(e.title)} /></strong><span className="dim small">{[platformLabel(e.platform), clean(e.course)].filter(Boolean).join(", ")}</span>{detail && !short && <span className="dim small mt-1.5 whitespace-pre-line wrap-anywhere"><LinkedText text={detail} /></span>}</span>
+                  {detail && short && <span className="text-right font-medium" style={{ color: "var(--t2)" }}>{detail}</span>}
+                </Reveal>
+              );
+            })}
+          </Section>
+        ))}
+        {!list.length && <Nothing>{filter === "all" ? "Bir şey değiştiğinde burada ve e-posta kutunda görünecek." : "Bu türde bildirim yok."}</Nothing>}
+        {list.length > limit && <Button variant="line" onClick={() => setLimit(limit + STEP)}>Daha eskileri göster</Button>}
       </div>
-    </>
+      <Reveal as="aside" className="max-w-[420px] min-w-0 flex-[1_1_300px]"><h2 className="text-[26px]!">Bir şey değişirse haberin olur.</h2><p className="dim mt-3.5! mb-5!">Yeni ödevler, dosyalar, not değişiklikleri ve bağlantı uyarıları şu adrese gelir:</p><div className="text-[18px] font-medium wrap-anywhere">{data.profile.email}</div><p className="mt-2! mb-6!" style={{ color: data.pending ? "var(--t2)" : "var(--ink2)" }}>{data.pending ? `${data.pending} bildirim gönderilmeyi bekliyor` : "Bekleyen bildirim yok"}</p><Button variant="line" icon={Mail} onClick={onTestMail}>Deneme e-postası gönder</Button></Reveal>
+    </div></Ground>
   );
 }

@@ -2,17 +2,21 @@ import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, use
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import { Check, CloudOff, Info, X } from "lucide-react";
 import { BrandMark } from "./components/brand.jsx";
-import { EASE_OUT, PAGE_COVER_MS, PageCurtain, ScrollRail, scrollToTop, useSpotlight } from "./components/motion.jsx";
+import { scrollToTop, useSpotlight } from "./components/motion.jsx";
+import { UfukShell as Shell } from "./ufuk/Horizon.jsx";
+import { LEAVE_MS, enter, leave, settle } from "./ufuk/lib/passage.js";
 import { UpdateNotice, useKadranUpdate } from "./components/version-update.jsx";
-import { Shell } from "./components/shell.jsx";
 import { TaskSheet, TestMailSheet } from "./components/sheets.jsx";
 import { CommandPalette } from "./components/command-palette.jsx";
+import { conserveData } from "./lib/display-budget.js";
 import { useLiveFavicon } from "./lib/live-favicon.js";
 import { dashboardDelay, validDashboard } from "./lib/dashboard-recovery.js";
-import { loadDashboard, post } from "./lib/api.js";
+import { discardPoster, rememberOpening } from "./lib/opening.js";
+import { loadDashboard, post, ERROR, SESSION_ENDED } from "./lib/api.js";
 import { ROUTES, setSites, siteList } from "./lib/meta.js";
 import { useHashRoute } from "./lib/router.js";
 import { cn } from "./lib/utils.js";
+import { FlowPage } from "./pages/flow.jsx";
 import { ActivityPage } from "./pages/activity.jsx";
 import { RouteContext } from "./pages/page-header.jsx";
 import { LoginPage } from "./pages/login.jsx";
@@ -79,12 +83,14 @@ function Toast({ toast, onClose }) {
         <motion.div
           key={toast.id}
           role={toast.error ? "alert" : "status"}
+          popover="manual"
+          ref={(el) => { if (el && !el.matches(":popover-open")) el.showPopover?.(); }} // Açık pencerenin de üstünde görünür.
           initial={{ opacity: 0, y: 16, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8 }}
           transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           className={cn(
-            "fixed inset-x-4 bottom-28 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl px-4 py-3.5 text-sm shadow-float lg:bottom-28",
+            "fixed inset-x-4 top-auto bottom-28 z-50 mx-auto my-0 flex w-auto max-w-md items-center gap-3 rounded-2xl px-4 py-3.5 text-sm shadow-float lg:bottom-28",
             toast.error ? "bg-hot text-paper" : "bg-ink text-paper",
           )}
         >
@@ -107,50 +113,46 @@ function Dashboard({ data, refresh, onLogout }) {
   const reduce = useReducedMotion();
   // Menü seçimi anında değişir. Eski sayfaya yeni sitenin veya aramanın parametresini vermeyiz.
   const [{ route, routeParam }, setPage] = useState({ route: target, routeParam: targetParam });
-  const [curtain, setCurtain] = useState(null);
-  const closeCurtain = useCallback(() => setCurtain(null), []);
+  const order = (id) => { const i = ROUTES.findIndex((r) => r.id === id); return i < 0 ? ROUTES.length : i; };
+  const way = order(target) < order(route) ? -1 : 1; // Menüde sola gidilirse kamera geri uçar.
 
   useLayoutEffect(() => {
     const showPage = () => setPage({ route: target, routeParam: targetParam });
     if (reduce || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setCurtain(null);
+      settle();
       if (target !== route || targetParam !== routeParam) showPage();
       return;
     }
     if (target === route) {
-      // Hızlıca geri dönüldüğünde yarım kalmış perdeyi kaldır. Aynı sayfadaki filtreler geçiş başlatmaz.
-      setCurtain((current) => current?.target === target ? current : null);
+      // Hızlıca geri dönüldüğünde yarım kalmış uçuşu bitir. Aynı sayfadaki filtreler geçiş başlatmaz.
+      if (previousRoute.current === route && document.documentElement.dataset.gecis?.endsWith("cik")) settle();
       if (targetParam !== routeParam) showPage();
       return;
     }
-    // Perde yükselirken bölümü yüklemeye başla. Hataları sayfanın PageBoundary bileşeni gösterir.
+    // Kamera kalkarken bölümü yüklemeye başla. Hataları sayfanın PageBoundary bileşeni gösterir.
     loaders[target]?.().catch(() => {});
-    const at = ROUTES.findIndex((r) => r.id === target);
-    setCurtain({
-      target,
-      label: target === "baglan" ? "Yeniden bağlan" : ROUTES[at]?.label || "Kadran",
-      index: at >= 0 ? `${String(at + 1).padStart(2, "0")} / ${String(ROUTES.length).padStart(2, "0")}` : "—",
-    });
-    const timer = setTimeout(showPage, PAGE_COVER_MS);
+    leave(way);
+    const timer = setTimeout(showPage, LEAVE_MS);
     return () => clearTimeout(timer);
   }, [target, targetParam, route, routeParam, reduce]);
 
+  // Öteki bölümlerin kodu, panel açıldıktan sonra boş anda sırayla gelir; ilk girişte beklenmez.
+  useEffect(() => {
+    if (conserveData()) return;
+    let off = false;
+    const timer = setTimeout(async () => { for (const load of Object.values(loaders)) { if (off || document.hidden || conserveData()) return; await load().catch(() => {}); } }, 1500);
+    return () => { off = true; clearTimeout(timer); };
+  }, []);
+
   const previousRoute = useRef(route);
   useLayoutEffect(() => {
-    scrollToTop();
+    if (previousRoute.current !== route) enter(scrollToTop);
+    else scrollToTop();
     if (previousRoute.current !== route && !document.querySelector("dialog[open]")) {
       document.getElementById("main")?.focus({ preventScroll: true });
     }
     previousRoute.current = route;
   }, [route, routeParam]);
-  const [agendaRequest, setAgendaRequest] = useState(0);
-  const openAgenda = () => {
-    setAgendaRequest(n => n + 1);
-    if (target !== "bugun") navigate("bugun");
-  };
-  useEffect(() => {
-    if (route !== "bugun") setAgendaRequest(0);
-  }, [route]);
 
   const [task, setTask] = useState(null);
   const [testOpen, setTestOpen] = useState(false);
@@ -332,10 +334,11 @@ function Dashboard({ data, refresh, onLogout }) {
   }
 
   const update = useKadranUpdate(PREVIEW);
+  const flow = route === "akis" || (route === "siteler" && routeParam.startsWith("haberler"));
   const common = { data, now, onOpen: setTask };
   return (
     <Shell
-      route={target}
+      route={route} routeParam={routeParam} target={target} targetParam={targetParam} way={way} tasks={tasks} now={now} onOpen={setTask} onMark={markTask} statusBusy={statusBusy}
       navigate={navigate}
       data={data}
       active={active}
@@ -346,41 +349,24 @@ function Dashboard({ data, refresh, onLogout }) {
       onSearch={() => setPaletteOpen(true)}
       preview={PREVIEW}
     >
-      <PageCurtain curtain={curtain} onDone={closeCurtain} />
-      <ScrollRail />
       <UpdateNotice update={update} settings={route === "ayarlar"} />
-      <AnimatePresence initial={false} mode="wait">
-        <motion.div
-          key={route}
-          initial={reduce ? false : { opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0, transition: { duration: reduce ? 0 : 0.7, ease: EASE_OUT, delay: reduce ? 0 : 0.12 } }}
-          exit={{ opacity: 0, transition: { duration: reduce ? 0 : 0.01 } }}
-        >
+        <div className="sayfa" key={route}>
           <RouteContext.Provider value={route}>
             <PageBoundary>
               <Suspense fallback={<p role="status" className="py-8 text-sm text-ink-3">Bölüm yükleniyor…</p>}>
                 {route === "bugun" && (
-                  <TodayPage
-                    agendaRequest={agendaRequest || (routeParam === "ajanda" ? -1 : 0)}
-                    openAgenda={openAgenda}
-                    {...common}
-                    tasks={tasks}
-                    active={active}
-                    working={working}
-                    checkBusy={busy}
-                    onCheck={() => action("check")}
-                    navigate={navigate}
-                  />
+                  <TodayPage {...common} tasks={tasks} active={active} />
                 )}
-                {route === "duyurular" && (
-                  <AnnouncementsPage {...common} tasks={tasks} routeParam={routeParam} navigate={navigate}
+                {(route === "duyurular" || route === "teslimler") && (
+                  <AnnouncementsPage deadlinesOnly={route==="teslimler"} {...common} tasks={tasks} routeParam={routeParam} navigate={navigate}
                     onRetake={(key, codes) => action("exam-selection", { key, codes })} retakeBusy={busy} />
                 )}
                 {route === "notlar" && <GradesPage {...common} />}
                 {route === "dosyalar" && <FilesPage {...common} />}
-                {route === "siteler" && <SitesPage now={now} onCheck={() => action("check")} working={working || busy} navigate={navigate} routeParam={routeParam} data={data} active={active} onSiteAction={siteAction} />}
+                {flow && <FlowPage key={routeParam} data={data} now={now} source={routeParam.split("/")[1] || ""} />}
+                {route === "siteler" && !flow && <SitesPage now={now} navigate={navigate} routeParam={routeParam} data={data} active={active} onSiteAction={siteAction} />}
                 {route === "baglan" && (
-                  <ReconnectPage key={routeParam} data={data} siteId={routeParam} onDone={() => refresh()} onBack={() => navigate("siteler")} />
+                  <ReconnectPage key={routeParam} data={data} siteId={routeParam} onDone={() => refresh()} onBack={() => navigate("siteler")} onNext={() => navigate("siteler/bagla")} />
                 )}
                 {route === "bildirimler" && <ActivityPage {...common} onTestMail={() => setTestOpen(true)} />}
                 {route === "ayarlar" && (
@@ -393,28 +379,23 @@ function Dashboard({ data, refresh, onLogout }) {
                     onAction={action}
                     onTestMail={() => setTestOpen(true)}
                     onLogout={onLogout}
-                    navigate={navigate}
                   />
                 )}
               </Suspense>
             </PageBoundary>
-            <footer className="@container mt-16 border-t border-rule pt-5">
+            {route === "baglan" && <footer className="@container mt-16 border-t border-rule pt-5">
               <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[0.6875rem] tracking-[0.06em] text-ink-3 uppercase">
                 <span>Kadran · İstanbul saati</span>
                 <button className="hit-area uppercase hover:text-accent" onClick={() => scrollToTop(true)}>Başa dön ↑</button>
               </div>
-              <p aria-hidden data-text="Kadran" className="dot-type dot-glow mt-6 text-[clamp(3rem,22cqw,11rem)] leading-[0.9] font-bold tracking-[-0.02em] text-ink-3/70 select-none">
-                Kadran
-              </p>
-            </footer>
+            </footer>}
           </RouteContext.Provider>
-        </motion.div>
-      </AnimatePresence>
+        </div>
 
       {openTask && <TaskSheet task={openTask} onClose={() => setTask(null)} onStatus={markTask} statusBusy={statusBusy} now={now} />}
       {paletteOpen && (
         <CommandPalette
-          onAgenda={openAgenda}
+          sites={data.sites} materials={data.materials}
           tasks={tasks}
           now={now}
           active={active}
@@ -443,6 +424,7 @@ export default function App() {
   const resumeAt = useRef(0);
   const [failures, setFailures] = useState(0);
   const lastInput = useRef(Date.now());
+  const opened = useRef(false); // Panel bu sekmede açıldı mı: biten oturum ile ilk giriş ayrılsın.
 
   const refresh = useCallback(async (signal) => {
     if (signal?.aborted || (signal && reading.current && !reading.current.signal?.aborted)) return;
@@ -453,23 +435,29 @@ export default function App() {
       const result = await loadDashboard(signal);
       if (!validDashboard(result)) throw new Error("Panel verileri eksik geldi. Bağlantı yeniden denenecek.");
       if (mounted.current && requestId === sequence.current && !signal?.aborted) {
+        rememberOpening("panel");
         resumeAt.current = 0;
         setFailures(0);
         setData(result);
+        opened.current = true;
         setPhase("ready");
         setError("");
       }
     } catch (e) {
       if (signal?.aborted || e.name === "AbortError" || !mounted.current || requestId !== sequence.current) return;
+      if (e.status === 401) rememberOpening("giris");
       if (e.code === "unauthorized" && e.status === 401) {
         resumeAt.current = 0;
         setFailures(0);
         setData(null);
         setLogoutFailed(false);
+        setError(opened.current ? ERROR.unauthorized : "");
+        opened.current = false;
         setPhase("login");
       } else {
         // Geçici bir bağlantı hatası oturumun kapandığı anlamına gelmez: giriş ekranı yalnızca sunucu
         // "oturum yok" dediğinde gösterilir, yoksa kullanıcı gereksiz yere yeni kod ister.
+        discardPoster();
         const wait = Number(e.retryAfter);
         resumeAt.current = Number.isFinite(wait) && wait > 0 ? Date.now() + Math.min(86400000, wait * 1000) : 0;
         setFailures(n => Math.min(n + 1, 7));
@@ -489,6 +477,12 @@ export default function App() {
       mounted.current = false;
       controller.abort();
     };
+  }, [refresh]);
+
+  useEffect(() => {
+    const ended = () => refresh();
+    window.addEventListener(SESSION_ENDED, ended);
+    return () => window.removeEventListener(SESSION_ENDED, ended);
   }, [refresh]);
 
   // Son etkileşim zamanı: açık unutulan sekme Cloudflare isteği harcamasın diye yenileme seyreltilir.
@@ -541,7 +535,9 @@ export default function App() {
     setLogoutFailed(false);
     try {
       await post("/auth/logout");
+      rememberOpening("giris");
       sequence.current++;
+      opened.current = false;
       setData(null);
       setError("");
       setPhase("login");

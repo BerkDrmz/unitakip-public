@@ -14,6 +14,7 @@ import {
   classroomConnection,
   ensureSites,
   effectiveSites,
+  tracksGrades,
   credentialStatus,
   panelLogin,
   capabilities,
@@ -193,9 +194,10 @@ export function dashboard(
     const id = site.id,
       pcfg = { display_name: site.name, base_url: site.base_url };
     const bulletin = bulletinSite(site);
+    const showGrades = tracksGrades(site, config);
     const record = state.platforms[id],
       // Kaybolmuş (missingSince) kayıtlar yalnızca yeniden bildirimi önlemek için tutulur; panelde gösterilmez.
-      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince)
+      items = Object.values(record?.items || {}).filter((entry) => !entry.missingSince && (showGrades || entry.item?.kind !== "grade"))
         .map((entry) => ogrenNotice(withoutClassRank(bulletin ? bulletinItem(entry.item) : entry.item))).filter(Boolean);
     const classroom = isClassroomURL(site.base_url);
     const ubys = site.preset === "bartin-ubys" || presetForURL(site.base_url) === "bartin-ubys";
@@ -425,8 +427,10 @@ export function dashboard(
       trackingMode: publicSource ? site.trackingMode || "auto" : "auto",
       updatesMail: !publicSource || site.updatesMail !== false,
       updates,
-      capabilities: capabilities(site, { detectedAnnouncements: detected.size > 0 || test?.detectedAnnouncements,
+      capabilities: { ...capabilities(site, { detectedAnnouncements: detected.size > 0 || test?.detectedAnnouncements,
         detectedNews: updates.some(item => item.kind === "news") || test?.counts?.news > 0 }),
+        ...(!showGrades && { grades: { level: "none", note: "Notlar yalnızca ÜBYS’den takip ediliyor." } }),
+      },
       pagesCount: (site.pages || []).length,
       // Sayfa listesi bilgisayardaki yapılandırmadan geliyorsa panelden düzenlenmez (bir sonraki aktarımda ezilirdi).
       localPages: localPages(site, config.platforms?.[id]),
@@ -448,8 +452,8 @@ export function dashboard(
             ok: Boolean(test.ok),
             code: test.code || null,
             items: test.items || 0,
-            counts: test.counts || {},
-            preview: (test.preview || []).slice(0, 8),
+            counts: showGrades ? test.counts || {} : Object.fromEntries(Object.entries(test.counts || {}).filter(([key]) => key !== "grades")),
+            preview: (test.preview || []).filter(item => showGrades || item.kind !== "grades").slice(0, 8),
             scopes: test.scopes || { complete: 0, failed: 0 },
           }
         : null,
@@ -457,7 +461,8 @@ export function dashboard(
   }
   const calendarGroups = examCalendarGroups(state);
   for (const { site, siteId, items } of calendarGroups) for (const item of items) {
-    exams.push({ ...item, platform: siteId, course: site });
+    // Bölüm programındaki sınav kendi dersini taşır; genel dönem tarihlerinde ders yoktur, yayımlayanın adı yazılır.
+    exams.push({ ...item, platform: siteId, course: short(item.course || site) });
   }
   const activeLoginWarnings = new Set(sites.filter(site => site.error === "auth").map(site => site.id));
   // Eski Moodle kayıtlarında kaynak kimliği yok. Aynı taramada gönderilmiş,

@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, CircleCheck, ExternalLink, KeyRound, LockKeyhole, MessageSquareText, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck, ExternalLink, KeyRound, LockKeyhole, MessageSquareText, TriangleAlert } from "lucide-react";
 import { Button, Card, Empty } from "../components/ui/primitives.jsx";
 import { ClassroomConnect } from "../components/classroom-connect.jsx";
+import { waitingAccounts } from "../components/connect-accounts.jsx";
 import { RefreshSessionCommand } from "../components/refresh-session-command.jsx";
 import { post } from "../lib/api.js";
+import { connectedHere } from "../lib/router.js";
 import { PageHeader } from "./page-header.jsx";
 
 const inputClass =
@@ -25,7 +27,7 @@ const MESSAGES = {
  * Oturumu düşen bir siteye panelden yeniden giriş. Uyarı e-postasındaki bağlantı (#/baglan/<site>) burayı açar.
  * Şifre ve kod yalnızca bu istekte buluta gider, hiçbir yerde saklanmaz.
  */
-export function ReconnectPage({ data, siteId, onDone, onBack }) {
+export function ReconnectPage({ data, siteId, onDone, onBack, onNext }) {
   const site = (data.sites || []).find((entry) => entry.id === siteId);
   const [step, setStep] = useState("password"); // password | code | done
   const [username, setUsername] = useState("");
@@ -33,6 +35,7 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pages, setPages] = useState(null); // ÜBYS girişinde bulunan sayfa sayısı
 
   if (!site)
     return (
@@ -41,10 +44,11 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
       </Empty>
     );
 
+  const first = !site.lastSuccess;
   if (site.type === "classroom") {
     return (
       <div className="mx-auto max-w-lg">
-        <PageHeader eyebrow="Yeniden bağlan" title={site.name}>Classroom hesabını bağlayıp takibi sürdür.</PageHeader>
+        <PageHeader eyebrow={first ? "Hesabını bağla" : "Yeniden bağlan"} title={site.name}>Classroom hesabını bağlayıp takibi sürdür.</PageHeader>
         <Card className="p-5"><ClassroomConnect site={site} /></Card>
       </div>
     );
@@ -62,7 +66,9 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
         setStep("code");
         setCode("");
       } else {
+        connectedHere.add(site.id);
         setStep("done");
+        setPages(result.pages ?? null);
         onDone?.();
       }
     } catch (failure) {
@@ -75,19 +81,20 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
   };
 
   const moodle = site.type === "moodle";
+  const waiting = waitingAccounts(data.sites || []).filter((account) => !site.url?.startsWith(account.url.replace(/\/$/, "")));
   const ubys = site.preset === "bartin-ubys";
   const projectDirectory = data.macProjectDirectory || null;
   return (
     <div className="mx-auto max-w-lg">
-      <PageHeader eyebrow="Yeniden bağlan" title={site.name}>
+      <PageHeader eyebrow={first ? "Hesabını bağla" : "Yeniden bağlan"} title={site.name}>
         {step === "done"
-          ? "Bağlantı yeniden kuruldu."
-          : `Takibi sürdürmek için ${site.hostname} oturumunu yenile.`}
+          ? "Bağlantı kuruldu."
+          : first ? `${site.hostname} hesabınla giriş yap.` : `Takibi sürdürmek için ${site.hostname} oturumunu yenile.`}
       </PageHeader>
 
       {step === "password" && !moodle && (
         <Card className="mb-4 p-5 sm:p-6">
-          <details open={ubys || undefined}>
+          <details open={(ubys && !first) || undefined}>
             <summary className="cursor-pointer font-semibold text-ink">
               {ubys ? "e-Devlet ile bağlan" : "Bilgisayarda tarayıcıyla giriş"}
             </summary>
@@ -108,11 +115,19 @@ export function ReconnectPage({ data, siteId, onDone, onBack }) {
                 <CircleCheck className="size-5" aria-hidden /> Bağlantı sağlandı
               </p>
               <p className="text-sm leading-relaxed text-ink-2">
-                Yeni oturum kaydedildi. Takip açıksa Kadran şimdi siteyi yeniden kontrol eder.
+                {pages > 0 ? `Dönem notların ve ${pages - 1} dersin bulundu. ` : ""}Oturum kaydedildi. Takip açıksa Kadran şimdi siteyi kontrol eder.
               </p>
-              <Button variant="outline" icon={ArrowLeft} onClick={onBack}>
-                Sitelere dön
-              </Button>
+              {pages === 0 && (
+                <p role="status" className="rounded-2xl bg-wash px-3.5 py-3 text-sm leading-relaxed text-ink-2">
+                  Ders listen otomatik bulunamadı. ÜBYS’de <strong>Ders İşlemlerim</strong> sayfasını aç, adresini kopyala ve <strong>Siteler → ÜBYS → Düzenle</strong> bölümündeki sayfa listesine yapıştır. Sonra buradan bir kez daha bağlan.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-3">
+                {waiting.length > 0 && <Button icon={ArrowRight} onClick={onNext}>Öteki hesaplarını bağla</Button>}
+                <Button variant="outline" icon={ArrowLeft} onClick={onBack}>
+                  Sitelere dön
+                </Button>
+              </div>
             </motion.div>
           ) : (
             <motion.form key={step} onSubmit={submit} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">

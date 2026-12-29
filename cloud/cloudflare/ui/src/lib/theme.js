@@ -1,15 +1,16 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { isBright, onVakit, vakit } from "./vakit.js";
 
 /*
   Tema durumu: "system" | "light" | "dark".
-  - Seçim localStorage'da saklanır; "system" seçilince kayıt silinir ve cihaz ayarı izlenir.
+  - Seçim localStorage'da saklanır; "system" (Gün akışı) seçilince kayıt silinir ve zemin günün vaktini izler:
+    sabah ve öğle aydınlık, akşam, gece ve şafak karanlık.
   - <html data-theme> özniteliği CSS değişkenlerini değiştirir (styles.css).
   - İlk çizimdeki tema public/theme-init.js ile önceden uygulanır (parlama olmaz).
 */
 const KEY = "unitakip-theme";
 const listeners = new Set();
-const media = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 
 function readMode() {
   try {
@@ -20,7 +21,7 @@ function readMode() {
   }
 }
 
-export const resolveTheme = (mode) => (mode === "system" ? (media?.matches ? "dark" : "light") : mode);
+export const resolveTheme = (mode) => (mode === "system" ? (isBright(vakit()) ? "light" : "dark") : mode);
 
 let mode = readMode();
 let snapshot = { mode, resolved: resolveTheme(mode) };
@@ -38,7 +39,7 @@ function refresh() {
 }
 
 writeAttribute(mode);
-media?.addEventListener("change", () => {
+onVakit(() => {
   if (mode === "system") {
     writeAttribute(mode);
     refresh();

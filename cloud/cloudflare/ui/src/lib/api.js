@@ -22,22 +22,38 @@ export const ERROR = {
   bad_request: "İstek okunamadı. Sayfayı yenileyip yeniden dene.",
 };
 
+export const SESSION_ENDED = "kadran:oturum-bitti";
+
 export async function api(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: "same-origin",
-    cache: "no-store",
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
-    },
-  });
-  let data;
+  const early = path === "/api/dashboard" && !options.method && globalThis.__initialDashboard;
+  if (early) delete globalThis.__initialDashboard;
+  const cancelEarly = () => early.controller.abort();
+  if (early && options.signal) {
+    if (options.signal.aborted) cancelEarly();
+    else options.signal.addEventListener("abort", cancelEarly, { once: true });
+  }
+  let response, data;
   try {
-    data = await response.json();
-  } catch {
-    if (response.ok) throw new Error("Sunucuya şu anda ulaşılamıyor. Biraz sonra yeniden dene.");
-    data = {};
+    response = await (early?.first || fetch(path, {
+      credentials: "same-origin",
+      cache: "no-store",
+      ...options,
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...options.headers,
+      },
+    }));
+    try {
+      data = await response.json();
+    } catch {
+      if (response.ok) throw new Error("Sunucuya şu anda ulaşılamıyor. Biraz sonra yeniden dene.");
+      data = {};
+    }
+  } finally {
+    if (early) {
+      clearTimeout(early.timer);
+      options.signal?.removeEventListener("abort", cancelEarly);
+    }
   }
   if (!response.ok) {
     data ||= {};
@@ -48,6 +64,8 @@ export async function api(path, options = {}) {
     error.code = data.error;
     const header = response.headers.get("Retry-After");
     error.retryAfter = data.retryAfter ?? (header && (/^\d+$/.test(header) ? +header : (Date.parse(header) - Date.now()) / 1000));
+    // Panel açıkken oturum bittiyse App tek bir okumayla doğrulayıp giriş ekranına geçer.
+    if (response.status === 401 && data.error === "unauthorized" && path !== "/api/dashboard") globalThis.dispatchEvent?.(new Event(SESSION_ENDED));
     throw error;
   }
   return data;

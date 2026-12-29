@@ -8,7 +8,7 @@ import { LinkedText } from "./linked-text.jsx";
 import { AnnouncementLinks, singleResource } from "./announcement-links.jsx";
 import { DoneChip, kindLabel } from "./agenda.jsx";
 import { clean, day, longDay, time, urgency } from "../lib/format.js";
-import { platformLabel, siteList } from "../lib/meta.js";
+import { examParts, platformLabel, siteList } from "../lib/meta.js";
 import { cn } from "../lib/utils.js";
 
 /**
@@ -136,7 +136,7 @@ export function TaskSheet({ task, onClose, onStatus, statusBusy = false, now = D
   const gridFields = fields.filter(field => field !== feedback && !(field[0] === "Ekler" && field[1] === attachmentNames));
   return (
     <Sheet
-      title={<span className="wrap-anywhere"><LinkedText text={clean(task.title)} files={task.files} /></span>}
+      title={<span className="wrap-anywhere"><LinkedText text={clean(examParts(task)?.name || task.title)} files={task.files} /></span>}
       onClose={onClose}
       eyebrow={
         <div className="flex flex-wrap items-center gap-2">
@@ -144,7 +144,7 @@ export function TaskSheet({ task, onClose, onStatus, statusBusy = false, now = D
             <PlatformDot platform={task.platform} />
             {platformLabel(task.platform)}
           </Chip>
-          <Chip tone="calm">{kindLabel(task.kind)}</Chip>
+          <Chip tone="calm">{examParts(task)?.type || kindLabel(task.kind)}</Chip>
           {!isGrade && task.dueAt && task.done !== true && <Chip tone={u.tone}>{u.label}</Chip>}
           {statusBusy !== task.id && <DoneChip task={task} />}
         </div>
@@ -162,7 +162,7 @@ export function TaskSheet({ task, onClose, onStatus, statusBusy = false, now = D
         </>
       }
     >
-      {task.course && <p className="-mt-1 mb-5 text-[0.9375rem] wrap-anywhere text-ink-2">{clean(task.course)}</p>}
+      {task.course && !examParts(task) && <p className="-mt-1 mb-5 text-[0.9375rem] wrap-anywhere text-ink-2">{clean(task.course)}</p>}
       {task.ubysExam && task.status !== "published" && (
         <p className="mb-4 text-sm text-ink-2">{task.surveyRequired ? "İlan bilgisi kapalı" : "İlan bekleniyor"}</p>
       )}
@@ -193,7 +193,7 @@ export function TaskSheet({ task, onClose, onStatus, statusBusy = false, now = D
         </section>
       )}
       {gridFields.length > 0 && (
-        <dl className={cn("mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule", !isGrade && "sm:grid-cols-3")}>
+        <dl className={cn("mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-rule bg-rule", !isGrade && ![2, 4].includes(gridFields.length) && "sm:grid-cols-3")}>
           {gridFields.slice(0, 18).map(([k, v]) => {
             const label = task.ubysExam && k === "Sütun 1" ? "Sınav" : task.ubysExam && k === "Sütun 2" ? "Not" : k;
             const value = task.ubysExam && ["Sınav Notu", "Sütun 2", "Mazeret"].includes(k)

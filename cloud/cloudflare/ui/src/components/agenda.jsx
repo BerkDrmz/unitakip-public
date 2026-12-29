@@ -426,7 +426,7 @@ function DayPanel({ id, selected, items, onOpen, nextDays, select }) {
   );
 }
 
-export function AgendaCalendar({ tasks, now = Date.now(), onOpen, monthRequest = 0 }) {
+export function AgendaCalendar({ roadDay, tasks, now = Date.now(), onOpen, monthRequest = 0 }) {
   const id = useId();
   const [open, setOpen] = useSectionOpen("agenda");
   const [mode, setMode] = useState(monthRequest ? "month" : "strip");
@@ -460,6 +460,11 @@ export function AgendaCalendar({ tasks, now = Date.now(), onOpen, monthRequest =
   const entries = useMemo(() => agendaEntries(tasks), [tasks]);
   // Bir ödevin durumu değiştiğinde açık gün ve ayrıntı penceresinin odak noktası korunur.
   const [choice, setChoice] = useState(() => firstAgendaDay(entries, now));
+  useEffect(()=>{
+    if (!roadDay || roadDay.key<today || roadDay.key>=today+14) return;
+    setChoice(roadDay.key);
+    if(roadDay.expand) setOpen(true);
+  },[roadDay,today,setOpen]);
   const inStrip = (key) => key >= today && key < today + 14;
   const monthly = mode === "month";
   const selected = monthly || inStrip(choice) ? choice : firstAgendaDay(entries, now);

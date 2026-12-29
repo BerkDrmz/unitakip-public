@@ -1,4 +1,4 @@
-import { Bell, LayoutDashboard, FolderOpen, Globe, GraduationCap, Megaphone, Settings2 } from "lucide-react";
+import { CalendarCheck, Newspaper, Bell, LayoutDashboard, FolderOpen, Globe, GraduationCap, Megaphone, Settings2 } from "lucide-react";
 
 /*
   Site kaydı panel verisinden (data.sites) beslenir; site sayısı ve adları kuruluma göre değişir.
@@ -38,6 +38,11 @@ export function setSites(list) {
 }
 export const siteList = () => [...registry.values()];
 export const platformLabel = (id) => registry.get(id)?.name || ({ "bartin-calendar": "Bartın Üniversitesi", "bartin-department": "BTBS" })[id] || (id === "system" ? "Kadran" : id || "");
+/** Bölümün programından gelen sınav "Final · Veri Yapıları" başlığını taşır: türü ile dersini ayırır. */
+export function examParts(task) {
+  const m = task?.kind === "exam" && /^(Final|Vize|Bütünleme|Mazeret) · (.+)$/.exec(task.title || "");
+  return m ? { type: `${m[1]} sınavı`, name: m[2], place: task.location ? (/derslik|lab|amfi|salon|ofis/i.test(task.location) ? task.location : `Derslik ${task.location}`) : "" } : null;
+}
 export const platformColor = (id) => registry.get(id)?.color || LEGACY_COLORS[id] || "var(--ink-3)";
 /** Süzgeç seçenekleri: [id, kısa ad, nokta rengi için id]. Tek site varsa süzgeç gereksizdir. */
 export function platformOptions(records) {
@@ -48,9 +53,11 @@ export function platformOptions(records) {
 
 export const ROUTES = [
   { id: "bugun", label: "Bugün", icon: LayoutDashboard, title: "Bugün" },
+  { id: "teslimler", label: "Teslimler", title: "Teslimler", icon: CalendarCheck },
   { id: "duyurular", label: "Duyurular", icon: Megaphone, title: "Duyurular", keywords: "teslimler ödevler sınavlar" },
   { id: "notlar", label: "Notlar", icon: GraduationCap, title: "Notlar" },
   { id: "dosyalar", label: "Dosyalar", icon: FolderOpen, title: "Ders dosyaları" },
+  { id: "akis", label: "Akış", title: "Haberler ve sayfa değişiklikleri", icon: Newspaper },
   { id: "siteler", label: "Siteler", icon: Globe, title: "Takip edilen siteler" },
   { id: "bildirimler", label: "Bildirimler", icon: Bell, title: "Bildirimler", keywords: "e-posta uyarı" },
   { id: "ayarlar", label: "Ayarlar", icon: Settings2, title: "Ayarlar" },
@@ -75,6 +82,9 @@ export function siteTestFailure(site) {
   if (test.code === "auth" && test.at && site.lastSessionCheck > test.at) return null;
   return test.code || null;
 }
+
+/** Durumun Ufuk rengi: yeşil çalışıyor, sarı bekliyor, turuncu ilgini istiyor. */
+export const healthColor = (health) => ({ cool: "var(--ok)", idle: "var(--ink2)", hot: "var(--t1)" })[health.tone] || "var(--t2)";
 
 export function platformHealth(platform, active) {
   if (platform.paused) return { tone: "idle", label: "Duraklatıldı" };

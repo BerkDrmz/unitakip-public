@@ -1,5 +1,5 @@
 import { isNoticeFilter, ogrenNotice, publicationDate } from './ogren-notices.js';
-import { load } from 'cheerio/slim';
+import { load } from './html.js';
 import * as URI from 'uri-js';
 import { SECRET_QUERY, decodedPath, plainTextLinks, publicResourceHost, resourceFragment, safeResourceTarget } from './text-links.js';
 import { hash } from './hash.js';

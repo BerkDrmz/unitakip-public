@@ -90,3 +90,11 @@ export function clean(value) {
 }
 
 export const search = (value) => clean(value).toLocaleLowerCase("tr");
+
+/** "22.12.2026" → "22 Aralık". Başka biçimdeki tarih olduğu gibi kalır. */
+export function shortDate(value) {
+  const m = /^(\d{2})\.(\d{2})\.\d{4}(?:\s+(\d{2}):(\d{2}))?$/.exec(String(value ?? "").trim());
+  if (!m) return value || "";
+  const date = new Date(Date.UTC(2000, m[2] - 1, m[1])).toLocaleDateString("tr-TR", { timeZone: "UTC", day: "numeric", month: "long" });
+  return m[3] ? `${date} ${m[3]}.${m[4]}` : date;
+}

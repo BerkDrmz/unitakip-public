@@ -4,29 +4,37 @@
 
 | Adres | İçerik |
 | --- | --- |
-| `#/bugun` | Özetlerin altında sırasıyla Ajanda, Bildirimler, Duyurular, Son gelişmeler ve Siteler. Her bölüm bağımsız daraltılır. |
-| `#/takvim` | Eski bağlantı. Bugün sayfasını açıp Ajanda bölümünde ay görünümüne gider. |
-| `#/duyurular` | Tümü görünümünde duyurular, gerçek ödevler ve sınavlar. ÜBYS duyurularında paylaşılan kaynaklar ilgili duyurudan açılır. |
-| `#/duyurular/duyuru`, `#/duyurular/odev`, `#/duyurular/sinav` | Duyuru, Ödev ve Sınav filtreleri |
+| `#/bugun` | Geri sayım, 14 günlük yol, haftanın sayıları ve daraltılabilen Bildirimler, Duyurular, Siteler bölümleri |
+| `#/bugun/ay` | Aynı ekranda aylık takvim. Eski `#/takvim` bağlantıları buraya gelir. |
+| `#/teslimler`, `#/teslimler/odev`, `#/teslimler/sinav`, `#/teslimler/gecmis` | Ödevler ve sınavlar, en yakından uzağa. Arama metni taşıyan eski bağlantılar Duyurular’a gider. |
+| `#/duyurular`, `#/duyurular/duyuru`, `#/duyurular/odev`, `#/duyurular/sinav` | Duyurular, ekleri ve filtreleri. Altta varsa bütünleme seçimi. |
 | `#/duyurular/ara/<aranan>` | Bir arama ile açılan Duyurular ekranı |
-| `#/teslimler` | Eski bağlantılar Duyurular’a gider. Varsa arama metni korunur. |
 | `#/notlar` | Derslere göre sınav sonuçları |
 | `#/dosyalar` | Ders materyalleri ve ödev ekleri |
-| `#/siteler/haberler` | Haberler ve sayfa değişiklikleri. Kaynak seçimi için `#/siteler/haberler/<site>`. Eski `#/akis` bağlantıları da buraya gider. |
-| `#/siteler` | Bağlantı durumu ve testler. `#/siteler/ekle` ekleme formunu açar |
+| `#/akis` | Haberler ve sayfa değişiklikleri |
+| `#/siteler` | Bağlantı durumu ve testler. `#/siteler/ekle` ekleme formuna iner |
 | `#/bildirimler` | Bildirim geçmişi ve e-posta durumu |
-| `#/ayarlar` | Tema, takip, bildirimler, dış takvim abonelikleri, sürüm ve hesap |
+| `#/ayarlar` | Takip, görünüm, bildirimler, dış takvim abonelikleri, sürüm ve hesap |
 | `#/baglan/<site>` | Oturumu yenileme |
 
-Masaüstünde sol menü, mobilde Bugün, Duyurular, Notlar, Siteler ve Menü bulunur. Arama düğmesi, ⌘K, Ctrl K veya / komut paletini açar. Bir site seçildiğinde adres güncellenir. Tarayıcının geri ve ileri düğmeleri çalışır.
+Masaüstünde bütün sayfalar üstteki çubuktadır. Mobilde altta Bugün, Teslimler, Notlar, Akış ve Menü bulunur. Arama düğmesi, ⌘K, Ctrl K veya / komut paletini açar. Tarayıcının geri ve ileri düğmeleri çalışır.
+
+## Manzaralar
+
+- Her sayfanın kendi sabit dağı vardır. Beş vakitte (gece, şafak, sabah, öğle, akşam) yalnızca renk ve atmosfer değişir. Fotoğraflar `ui/public/manzara`, sahne tanımları `src/ufuk/lib/scenes.js` içindedir.
+- `cover()` fotoğrafın ekrandaki yerini hesaplar. Gölgelendirici, açılış posteri ve 14 günlük yol aynı sonucu kullanır. Birini değiştirirken ötekilerin de aynı yere düştüğünü kontrol et. Dar ekranın ayarları `phone` altındadır.
+- Gökyüzü WebGL2 ile bir işçide çizilir (`sky-gl.js`). Sayfa çizim temposunu `sky-pace.js` ile verir, fotoğraflar ayrı bir işçide çözülür (`sky-decode.js`). `sky-quality.js` zorlanan cihazda yalnızca geçiş sırasında çözünürlüğü düşürür. Durağan görüntü tam çözünürlükte kalır.
+- Görselleri yeniden üretmek için `ui/scripts/sky-*.mjs` betikleri kullanılır.
 
 ## Görsel dil ve hareket
 
-- `src/styles.css` açık ve koyu temada nötr, noktalı bir zemin kullanır. Seçimler siyah veya beyaz, vurgu mavidir. Acil durumlar kırmızı, uyarılar kehribar, tamamlanan işler yeşille gösterilir. Durumlar metin veya simgeyle de belirtilir. Sistem teması ilk boyamadan önce `public/theme-init.js` tarafından uygulanır. Sonraki değişiklikleri `src/lib/theme.js` yönetir.
-- Inter Variable ve JetBrains Mono yerel dosyalardan yüklenir. Sol menü ile sayfa başlıkları sıralarını `ROUTES` listesinden alır. Sayaç rakamları eşit genişliktedir. Ortak düğmeler, diyaloglar ve filtreler `src/components/ui/primitives.jsx` içindedir.
-- Motion, başlıklar, sayaç, menü ve takvim seçimleri için kısa geçişler sağlar. Sayfalar arasında eski beş dilimli perde ve harf animasyonu kullanılır. Yeni bölüm perde yükselirken yüklenmeye başlar ve tam örtüldüğünde değişir. Aynı sayfadaki filtrelerde ve hareket azaltma açıkken perde gösterilmez. Dokunmatik cihazlarda ve masaüstünde tarayıcının kendi kaydırması kullanılır.
-- Giriş ekranındaki örnek kartlarda ve Bugün sayacında CSS perspektifi kullanılır. Yalnızca imleç kartın üstündeyken derinlik değişir. Cihazda hareket azaltma etkinse kartlar sabit kalır.
-- `AgendaCalendar` İstanbul saatini esas alır. Bugün ekranındaki Ajanda ilk açılışta 14 günlük yoğunluk şeridini gösterir. Başlığa veya Ay düğmesine dokunulduğunda aynı yerde ay görünümü açılır. Yaklaşan sayacı ve aramadaki takvim eylemi de buraya gider. Ok tuşlarıyla günler, Page Up ve Page Down ile aylar arasında gezinilebilir. Ayrıntılar aynı ekranda güncellenir. Açılan kayıt penceresi Escape ile kapanır.
+- Yazı tipleri Geist ve Geist Mono’dur, yerel dosyalardan yüklenir. Stiller `src/ufuk/ufuk.css` içindedir.
+- Kartların ve yazıların rengi o anki manzaraya göre değişir: `.in[data-tone="koyu"]` ve `.in[data-tone="acik"]`. Yeni bir yazıyı beş vakitte de okunurluk için dene. Durumlar renkle birlikte metin veya simgeyle belirtilir.
+- Sayfa geçişinde kamera dağ sırası boyunca yana süzülür (`src/ufuk/lib/passage.js`). Aynı sayfadaki filtrelerde ve hareket azaltma açıkken geçiş gösterilmez.
+- Geri sayım noktalı rakamlarla `gün:saat:dakika:saniye` olarak yazılır (`Countdown.jsx`). Son 24 saatte gün bölümü kalkar.
+- 14 günlük takvimde rakamlar kayanın üstünde ayakta durur (`road.jsx`). Yol `src/ufuk/lib/trail.js` içindeki noktalardan geçer. Kart komşu günün rakamının üstüne inmez.
+- Bölünemeyen uzun metinler sayfayı ekrandan geniş yapmamalı. Yeni bir bölüm eklerken uzun bir bağlantıyla dene.
+- Tema seçimi `src/lib/theme.js` tarafından yönetilir ve ilk boyamadan önce `public/theme-init.js` ile uygulanır.
 
 ## Yerel önizleme
 
@@ -34,4 +42,5 @@ Masaüstünde sol menü, mobilde Bugün, Duyurular, Notlar, Siteler ve Menü bul
 cd ui
 UNITAKIP_UI_DEMO=1 UNITAKIP_UI_DEMO_RICH=1 npm run dev   # deneme kodu 123456
 ```
+
 `UNITAKIP_UI_DEMO_RICH=1` gerçekçi yoğunlukta örnek veri yükler (yalnızca yerel geliştirme).

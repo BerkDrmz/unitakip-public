@@ -68,14 +68,14 @@
 
 /* Karanlık tema: kullanıcı seçtiyse (data-theme="dark") ya da seçim "sistem" iken cihaz karanlıksa */
 :root[data-theme="dark"] {
-  --paper: #09090b;
-  --card: #111113;
-  --wash: #1a1a1d;
+  --paper: #06070c;
+  --card: #0e1019;
+  --wash: #191c29;
   --ink: #f4f4f5;
-  --ink-2: #b4b4bb;
-  --ink-3: #8e8e97;
-  --rule: #232327;
-  --rule-strong: #303036;
+  --ink-2: #b9bdcb;
+  --ink-3: #9297a8;
+  --rule: #20232f;
+  --rule-strong: #323648;
   --accent: #86baff;
   --on-accent: #09090b;
   --accent-soft: #142843;
@@ -94,14 +94,14 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-      --paper: #09090b;
-  --card: #111113;
-  --wash: #1a1a1d;
+      --paper: #06070c;
+  --card: #0e1019;
+  --wash: #191c29;
   --ink: #f4f4f5;
-  --ink-2: #b4b4bb;
-  --ink-3: #8e8e97;
-  --rule: #232327;
-  --rule-strong: #303036;
+  --ink-2: #b9bdcb;
+  --ink-3: #9297a8;
+  --rule: #20232f;
+  --rule-strong: #323648;
     --accent: #86baff;
     --on-accent: #09090b;
     --accent-soft: #142843;

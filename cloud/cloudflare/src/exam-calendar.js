@@ -1,4 +1,4 @@
-import { load } from 'cheerio/slim';
+import { load } from './html.js';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { SiteClient } from './http.js';
 import { readBtbsPdf } from './btbs-pdf.js';

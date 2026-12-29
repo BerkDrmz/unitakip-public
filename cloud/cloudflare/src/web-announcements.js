@@ -1,4 +1,4 @@
-import { load } from 'cheerio/slim';
+import { load } from './html.js';
 import { publicResourceHost, safeResourceTarget, SECRET_QUERY } from './text-links.js';
 
 export const PUBLIC_ANNOUNCEMENTS_FORMAT = 'public-announcements-v1:';

@@ -10,7 +10,7 @@ const KINDS = [["all", "Tümü"], ["news", "Haber"], ["page", "Değişiklikler"]
 const STEP = 24;
 
 // Haber metnini doğrudan metin düğümleriyle göster. Kaynak HTML'sini ve resimlerini yükleme.
-function articleURL(value) {
+export function articleURL(value) {
   try {
     const url = new URL(value);
     if (url.protocol === "https:" && !url.username && !url.password) return url.href;
@@ -22,7 +22,7 @@ export function isWebSource(site) {
   return Boolean(site.updates?.length || site.lastTest?.counts?.news || ["news", "page"].includes(site.trackingMode));
 }
 
-function entries(sites) {
+export function entries(sites) {
   return sites.flatMap(site => (site.updates || []).map(item => ({
     ...item,
     site,
