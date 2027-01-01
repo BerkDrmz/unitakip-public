@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyState, recordUsage, usageStatus } from '../src/core.js';
-import { ensureSites, effectiveSites, saveSite, removeSite, setPaused, capabilities, publicSiteURL, MAX_SITES } from '../src/sites.js';
+import { ensureSites, effectiveSites, saveSite, removeSite, setPaused, capabilities, publicSiteURL, validId, MAX_SITES } from '../src/sites.js';
 import { baseline, tick, testSite, configuration, siteSetup } from '../src/runtime.js';
 import { dashboard, siteAction } from '../src/panel.js';
 
@@ -58,6 +58,34 @@ test('panel site input is validated against private hosts, credentials in URL an
   assert.throws(() => saveSite(state, { preset: 'bartin-sanal' }), (e) => e.code === 'config');
   while (state.sites.length < MAX_SITES) saveSite(state, { name: `Site ${state.sites.length}`, base_url: `https://www.uni.edu.tr/site-${state.sites.length}`, type: 'webpages' });
   assert.throws(() => saveSite(state, { name: 'Fazla', base_url: 'https://www.uni.edu.tr/', type: 'webpages' }), (e) => e.code === 'config');
+});
+
+test('custom site ids must be strings and remain usable across storage round trips', () => {
+  const state = emptyState(), input = { name: 'Örnek', base_url: 'https://portal.example.org/' };
+  for (const slug of [42, ['portal'], true, null, {}, 'bad id']) {
+    assert.equal(validId(slug), false);
+    assert.throws(() => saveSite(state, { ...input, slug }), { code: 'config' });
+    assert.equal(state.sites.length, 0);
+  }
+  assert.equal(saveSite(state, { ...input, slug: 'portal-42' }).id, 'portal-42');
+  const loaded = JSON.parse(JSON.stringify(state));
+  removeSite(loaded, 'portal-42');
+  assert.equal(loaded.sites.length, 0);
+});
+
+test('moving or deleting a site discards only its pending SMS step and keeps rate limits', () => {
+  const state = emptyState();
+  const first = saveSite(state, { name: 'First', base_url: 'https://first.example.org/' });
+  const other = saveSite(state, { name: 'Other', base_url: 'https://other.example.org/' });
+  state.loginPending = { first: { at: 10 }, other: { at: 20 } };
+  state.loginAttempts = { first: [10], other: [20] };
+  saveSite(state, { id: first.id, name: 'Renamed' });
+  assert.ok(state.loginPending.first);
+  saveSite(state, { id: first.id, base_url: 'https://changed.example.org/' });
+  assert.deepEqual(state.loginPending, { other: { at: 20 } });
+  removeSite(state, other.id);
+  assert.equal(state.loginPending, undefined);
+  assert.deepEqual(state.loginAttempts, { first: [10], other: [20] });
 });
 
 test('capabilities are honest: a generic page monitor never claims grades, assignments or exams', () => {

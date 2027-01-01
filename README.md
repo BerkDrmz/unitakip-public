@@ -24,6 +24,8 @@ Daha önce UniTakip adıyla kurduysan aynı adresi ve takvim bağlantılarını 
 
 Bartın BTBS’nin yayımladığı sınav programı ÜBYS’deki derslerinle eşleşirse sınavların **Final sınavı**, **Vize sınavı** veya **Bütünleme sınavı** olarak, dersin adı, saati ve dersliğiyle görünür. Program taslaksa dersin yanında **(Taslak)** yazar.
 
+**Nokta takibi** ile bir sayfada tek satırı izle. **Site güvenilirliği** son 30 gündeki okuma başarısını, **Kaçırdıklarım** bağlantı geri geldiğinde bulunan değişiklikleri gösterir. Aynı haberin kaynakları birlikte görünür. **Bugün** ekranında saat çakışmalarını, **Dosyalar** ekranında aynı bağlantıdaki PDF değişikliklerini görebilirsin. [Kullanım ve sınırlar](docs/panel-kullanimi.md#bağlantı-içerik-ve-takvim-uyarıları)
+
 ## Ekran görüntüleri
 
 Görüntüler örnek dersler, notlar, dosyalar ve haberlerle hazırlandı. Görünen oturum uyarısı da örnektir. Büyütmek için görsele tıkla.
@@ -226,7 +228,7 @@ node cloud/cloudflare/manage.mjs smtp-check "https://unitakip.<alt-alan-adın>.w
 ### 5. Panele gir ve bir siteyi bağla
 
 1. Kendi `workers.dev` adresini telefondan veya bilgisayardan aç. **Giriş kodu gönder** ile Gmail’e gelen kodu gir.
-2. **Siteler → Site ekle** bölümüne okul sitesinin HTTPS adresini yapıştır ve **Ekle ve test et**’e bas. Kadran bağlantıyı test eder. Kart, ödev, not ve duyuru gibi hangi verileri okuyabildiğini gösterir. Site giriş isterse [yeniden giriş adımlarını](#yeniden-giris) kullan. Classroom için [kurulum komutu](#classroom-kurulumu) siteyi de otomatik ekleyebilir.
+2. **Siteler → Site ekle** bölümüne okul sitesinin HTTPS adresini yapıştır ve **Siteyi ekle** düğmesine bas. Kadran bağlantıyı test eder. Kart, ödev, not ve duyuru gibi hangi verileri okuyabildiğini gösterir. Site giriş isterse [yeniden giriş adımlarını](#yeniden-giris) kullan. Classroom için [kurulum komutu](#classroom-kurulumu) siteyi de otomatik ekleyebilir.
 3. **Bugün → Şimdi kontrol et** ile ilk taramayı iste. **Siteler** bölümündeki kartta **Son başarılı kontrol** zamanını ve okunan içerikleri doğrula. İlk tarama bir başlangıç kaydı oluşturur. Bildirimler sonraki değişikliklerde gelir.
 
 `.env`, yerel `config/` dosyalarını ve `data/` klasörünü güvenli bir yerde yedekle.

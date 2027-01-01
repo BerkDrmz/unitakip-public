@@ -1,6 +1,9 @@
 import { isNoticeFilter, ogrenNotice, publicationDate } from './ogren-notices.js';
 import { load } from './html.js';
+import { pointLabel, readPoint } from './point.js';
 import * as URI from 'uri-js';
+import { beginGap, noteChange, recordRead } from './monitor-history.js';
+import { groupDeliveries, storyIdentity } from './stories.js';
 import { SECRET_QUERY, decodedPath, plainTextLinks, publicResourceHost, resourceFragment, safeResourceTarget } from './text-links.js';
 import { hash } from './hash.js';
 import { academicCategory, examMarks, examType, formatEcts, gradeCourseName, gradeCredits, gradeExamType, gradeStatus, isUbysOnlineExam, publishedGradeValue } from './academic.js';
@@ -147,13 +150,24 @@ export function updateCookies(cookies, headers, url, now = Date.now()) {
 
 export function assertLoggedIn(html, platform) {
   const $ = load(html);
+  // Bazı ara ekranlar HTTP 200 döner. Başlık tek başına bir haberle karışabilir.
+  if (/^(?:Attention Required!\s*\|\s*Cloudflare|Just a moment(?:…|\.{3})?)$/i.test(text($('title').first().text())) &&
+      $('#cf-error-details, #challenge-running, #challenge-form, script[src*="/cdn-cgi/challenge-platform/"]').length) {
+    throw new MonitorError('blocked', 'Site otomatik kontrole erişim vermedi.');
+  }
   const passwords = $('input[type="password"]');
   const publicSource = Boolean(platform.trackingMode);
   // A public article may sit next to an optional sign-in widget. A standalone
   // login form is still a failed read and must not replace the previous content.
+  const optional = 'nav,header,footer,aside,dialog,[hidden],[aria-hidden="true"],.modal,template,[inert]';
   const login = publicSource ? passwords.filter((_, input) =>
-    !$(input).closest('nav,header,footer,aside,dialog,[hidden],[aria-hidden="true"],.modal').length) : passwords;
-  if (login.length || (platform.logged_out_markers || []).some((marker) => html.includes(marker))) {
+    !$(input).is('[disabled],[autocomplete="new-password"]') && !$(input).closest(optional).length) : passwords;
+  // Şifresiz girişin ilk adımı (e-posta, SSO). Menüdeki giriş bağlantısı tek başına kanıt değildir.
+  const signIn = publicSource && !$('article,rss,feed').length &&
+    /^(?:g[iİ]r[iİ]ş yap|oturum aç|sign in|log in|login)(?:$|\s*[-|·])/iu.test(text($('h1').first().text() || $('title').first().text())) &&
+    $('form').toArray().some(form => !$(form).closest(optional).length &&
+      $(form).find('input[type=email],input[autocomplete=username],button[name=sso]').length);
+  if (login.length || signIn || (platform.logged_out_markers || []).some((marker) => html.includes(marker))) {
     throw new MonitorError('auth', 'Oturum kapandı; yeniden giriş gerekiyor.');
   }
   // A news story about road works is not a service outage.
@@ -164,6 +178,7 @@ export function assertLoggedIn(html, platform) {
   if (maintenance) {
     throw new MonitorError('maintenance', 'Site bakım modunda; eksik içerik işlenmedi.');
   }
+  return $;
 }
 
 export function makeItem(scope, id, kind, title, data = {}) {
@@ -296,7 +311,11 @@ async function readWebPage(platform, client, url, options) {
         throw new MonitorError('site', 'Kaynak okunabilir bir web sayfası veya haber akışı sunmadı.');
       }
     }
-    if (!response.pdf) assertLoggedIn(response.text, platform);
+    if (!response.pdf) {
+      const $ = assertLoggedIn(response.text, platform);
+      client.observePublic?.(response, $);
+      if (platform.trackingMode === 'point') return { ...response, pointDocument: $ };
+    }
     return response;
   };
   return client.recoverPage ? client.recoverPage(read) : read();
@@ -382,9 +401,34 @@ export function recordScope(snapshot, scope, items, incomplete = false) {
 /** Read configured pages and their supported same-site sections. */
 export async function webSnapshot(platform, client, pageFilter = null, previousFormats = {}, previous = {}, { readDetails = false } = {}) {
   const items = [], complete = [], errors = [], formats = {};
+  if (platform.trackingMode === 'point') {
+    const [page] = platform.pages, label = pointLabel(platform.point);
+    if (!label || platform.pages.length !== 1 || platform.cookies?.length || platform.token ||
+        (page.kind && page.kind !== 'page') || !validPublicTarget(new URL(page.url))) {
+      throw new MonitorError('config', 'Nokta takibi için herkese açık tek sayfa ve sabit bir ifade seç.');
+    }
+    // Diğer modlardan kalan akış ve duyuru ayrıntılarını izleme, yalnızca istenen satırı karşılaştır.
+    if (!pageFilter || pageFilter(page)) {
+      try {
+        const response = await readWebPage(platform, client, page.url, { pdfMetadata: true });
+        const body = response.pointDocument && readPoint(response.pointDocument, label);
+        if (!body) throw new MonitorError('site', 'İfade tek bir satırla eşleşmedi.');
+        const key = hash([page.url, label]);
+        items.push(makeItem(page.id, 'point/' + key, 'page', 'Nokta · ' + label,
+          { publicPage: true, url: cleanURL(page.url), body }));
+        formats[page.id] = 'public-point-v1:' + key;
+        complete.push(page.id);
+      } catch (error) {
+        if (['auth', 'deadline', 'quota'].includes(error.code)) throw error;
+        errors.push({ scope: page.id, code: error.code || 'site' });
+      }
+    }
+    return { items, complete, errors, formats };
+  }
   const learningCourses = new Map();
   let canDiscoverArchive = true;
   const resultCourses = [], enrolledCourses = [], configuredDetails = new Map(), surveyByGrade = {}, surveyScopes = [];
+  let ubysExamCalendar = false, classSlots;
   for (const page of platform.pages) {
     if (pageFilter && !pageFilter(page)) continue;
     try {
@@ -455,6 +499,8 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       }
       if (source.origin === 'https://ubys.bartin.edu.tr' && source.pathname === '/AIS/Student/Class/Index' && page.kind === 'grade') {
         const { selected, enrolled } = ubysResultCourses(response.text, response.url, page);
+        if (!pageFilter && platform.features?.exams !== false && platform.features?.quizzes !== false &&
+            source.searchParams.has('sapid') && selected.length) ubysExamCalendar = true;
         resultCourses.push(...selected);
         enrolledCourses.push(...enrolled);
       }
@@ -537,11 +583,74 @@ export async function webSnapshot(platform, client, pageFilter = null, previousF
       }
     }
   }
-  return { items, complete, errors, ...(previous.detailRetries || Object.keys(detailRetries).length ? { detailRetries } : {}), ...(resultCourses.length ? { surveyByGrade, surveyScopes } : {}),
+  // Public installations without a configured timetable reuse the latest successful
+  // calendar for six hours. Don't spend the last requests reserved for normal reads.
+  const calendarAt = previous.scopes?.['exams/ubys-calendar'];
+  if (ubysExamCalendar && (!calendarAt || (client.clock?.() ?? Date.now()) - calendarAt >= 21600000) &&
+      (!client.budget || client.budget.limit - client.budget.used >= 3) &&
+      (!client.clock || client.clock() <= client.deadline - 35000)) {
+    const scope = 'exams/ubys-calendar';
+    try {
+      const calendar = await readWebPage(platform, client, UBYS_CALENDAR_URL, { attempts: 1, timeoutMs: 10000 });
+      const parsed = parseUbysCalendar(calendar.text, client.clock?.() ?? Date.now());
+      items.push(...parsed.items);
+      classSlots = parsed.classSlots;
+      complete.push(scope);
+    } catch (error) {
+      if (['auth', 'deadline', 'quota'].includes(error.code)) throw error;
+      errors.push({ scope, code: error.code || 'site' });
+    }
+  }
+  return { items, complete, errors, ...(classSlots ? { classSlots } : {}),
+    ...(platform.trackingMode && !platform.cookies?.length && !platform.token ? { publicIndex: true } : {}),
+    ...(previous.detailRetries || Object.keys(detailRetries).length ? { detailRetries } : {}),
+    ...(resultCourses.length ? { surveyByGrade, surveyScopes } : {}),
     ...(enrolledCourses.length ? { examCourses: enrolledCourses } : {}), ...(Object.keys(formats).length ? { formats } : {}) };
 }
 
-// Only follow course-detail links in the configured term table. The detail page also contains older years.
+const UBYS_CALENDAR_URL = 'https://ubys.bartin.edu.tr/AIS/Student/Calender/Index';
+
+export function parseUbysCalendarExams(html) {
+  return parseUbysCalendar(html).items;
+}
+
+export function parseUbysCalendar(html, now = Date.now()) {
+  const entries = ubysEmbedded(html, '_eventData')?.Events;
+  if (!Array.isArray(entries)) throw new MonitorError('site', 'ÜBYS öğrenci takvimi okunamadı.');
+  const items = new Map(), slots = new Map();
+  for (const entry of entries) {
+    // ÜBYS's calendar legend identifies 19705 as Sınav and 19702 as Haftalık Ders Planı.
+    // Use only dated lessons. Never extrapolate a weekly series into an exam or holiday week.
+    if (Number(entry?.EventType) === 19702) {
+      if (entry.IsAllDay || entry.IsCancelled || !/T\d\d:\d\d/.test(entry.StartDate) || !/T\d\d:\d\d/.test(entry.EndDate)) continue;
+      const dueAt = ubysCalendarDate(entry.StartDate), endAt = ubysCalendarDate(entry.EndDate);
+      if (!(dueAt > now && dueAt <= now + 8 * 86400000 && endAt > dueAt && endAt - dueAt <= 12 * 3600000)) continue;
+      const title = htmlText(entry.Title).slice(0, 120);
+      if (title) slots.set(`${dueAt}/${title}`, { title, dueAt, endAt });
+      continue;
+    }
+    if (Number(entry?.EventType) !== 19705) continue;
+    const title = htmlText(entry.Title);
+    const dueAt = ubysCalendarDate(entry.StartDate);
+    if (!title || !dueAt) continue;
+    const allDay = entry.IsAllDay === true || /^\d{4}-\d\d-\d\d$/.test(entry.StartDate);
+    const finish = ubysCalendarDate(entry.EndDate), endAt = finish > dueAt ? finish : allDay ? dueAt + 86400000 : undefined;
+    const uid = entry.Id || entry.ExamId || hash([title, dueAt]);
+    const sourceId = /^\d{1,20}$/.test(String(entry.ExamId)) ? String(entry.ExamId) : '';
+    const item = makeItem('exams/ubys-calendar', `calendar/${hash([uid, entry.IsFrequency ? dueAt : null])}`, 'exam', title, {
+      url: UBYS_CALENDAR_URL, dueAt, ...(endAt ? { endAt } : {}), ...(allDay ? { allDay } : {}),
+      ...(sourceId ? { ubysExamId: sourceId } : {}), fields: { 'Tür': examType(title) || 'Sınav' },
+    });
+    items.set(item.id, item);
+  }
+  return { items: [...items.values()], classSlots: [...slots.values()].sort((a, b) => a.dueAt - b.dueAt).slice(0, 80) };
+}
+
+function ubysCalendarDate(value) {
+  if (typeof value !== 'string') return null;
+  return localDate(/^\d{4}-\d\d-\d\d$/.test(value) ? `${value}T00:00:00` : value);
+}
+
 export function ubysExamDuplicates(items) {
   const online = new Set(items.filter(isUbysOnlineExam).map(item => `${item.id.split('/').at(-1)}/${item.dueAt}`));
   return new Set(items.filter(item => item.ubysExamId && online.has(`${item.ubysExamId}/${item.dueAt}`)).map(item => item.id));
@@ -1331,11 +1440,14 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
   // A per-source preference controls future web changes only. Keep snapshots,
   // queued deliveries, file tracking and academic alerts independent of it.
   const mailEnabled = item => site?.updatesMail !== false || !(item.kind === 'news' || item.publicPage);
+  if (!options.scoped && (snapshot.errors.length || platform.healthIncident)) beginGap(platform, now);
   if (bulletinSite(site)) {
     repairBulletins(state, site);
     snapshot = { ...snapshot, items: snapshot.items.map(bulletinItem) };
   }
   if (snapshot.detailRetries) platform.detailRetries = snapshot.detailRetries;
+  // Missing on a deferred/failed calendar scan. An authoritative empty list clears old slots.
+  if (Array.isArray(snapshot.classSlots)) platform.classSlots = snapshot.classSlots;
   if (snapshot.examCourses?.length) {
     const terms = new Set(snapshot.examCourses.map(course => `${course.semester}/${course.year}`));
     platform.examCourses = [...(platform.examCourses || []).filter(course => !terms.has(`${course.semester}/${course.year}`)),
@@ -1455,11 +1567,17 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
       const previous = previousExamResult(state, name, item, old);
       const change = { item, previous, type: old ? 'updated' : 'new' };
       const unchangedResult = name === 'ubys' && trackedScore(name, item) && sameResult(item.fields, previous?.fields);
-      const notify = mailEnabled(item) && !baseline && !stale && !unchangedResult && !recoveredLinks && !discoveredOldFiles &&
+      const changed = !baseline && !stale && !unchangedResult && !recoveredLinks && !discoveredOldFiles &&
         !overviewIds.has(item.id) && !unpublishedGradeChange(change);
+      if (changed && platform.gap) noteChange(platform, item, change.type);
+      const notify = changed && mailEnabled(item);
       if (notify) {
         const id = `${name}/${++state.sequence}`;
         state.pending[id] = { id, platform: name, ...change, detectedAt: now, attempts: 0, nextAttempt: now };
+        if (!old && (bulletinSite(site) || (snapshot.publicIndex &&
+            (format?.startsWith(NEWS_FORMAT) || format?.startsWith(PUBLIC_ANNOUNCEMENTS_FORMAT))))) {
+          Object.assign(state.pending[id], storyIdentity(item));
+        }
         changes++;
         batch.push({ id, ...change, jobs: [] });
       }
@@ -1539,6 +1657,7 @@ export function mergeSnapshot(state, name, snapshot, now, options = {}) {
     for (const entry of expired.slice(128)) delete platform.items[entry.item.id];
   }
   if (!options.scoped) {
+    if (snapshot.complete.length || snapshot.errors.length) recordRead(platform, !snapshot.errors.length, now);
     if (snapshot.complete.length && !snapshot.errors.length) platform.lastSuccess = now;
     platform.error = snapshot.errors.length ? (gated.size ? 'gate' : 'partial') : null;
     platform.partial = snapshot.errors;
@@ -1582,6 +1701,7 @@ export function addActivity(state, entries) {
 }
 export function activityEntry(change, sentAt) {
   return { id: change.id, platform: change.platform, type: change.type,
+    ...(change.storyKeys ? { storyKeys: change.storyKeys, storyPlatforms: change.storyPlatforms || [change.platform] } : {}),
     ...(change.item?.id ? { sourceKey: hash(change.item.id) } : {}),
     ...(change.noticeKey?.startsWith('bulk/') ? { bulk: true } : {}),
     title: String(change.item?.title || '').slice(0, 300), course: String(change.item?.course || '').slice(0, 300),
@@ -1719,21 +1839,25 @@ export async function flushQueue(state, io, now) {
     (!paused.has(change.platform) || (change.platform === 'system' && change.noticeKey?.startsWith('status/'))) &&
     (!io.urgentOnly || change.noticeKey?.startsWith('incident/')) && (!io.filter || io.filter(change)));
   let sent = 0;
-  for (const [name, group] of mailBatches(due)) {
+  const { primary, members } = groupDeliveries(state, due, now);
+  if (due.some(change => change.storyKeys && !state.pending[change.id])) await io.save(state);
+  for (const [name, group] of mailBatches(primary)) {
     if (io.quota() < 1) return sent;
+    const jobs = group.flatMap(entry => members.get(entry) || [entry]);
     // The pending batch is durable before attempting any external mail delivery.
     await io.save(state);
     try {
       await io.send(name, group);
     } catch {
-      for (const change of group) { change.attempts = (change.attempts || 0) + 1; change.nextAttempt = now + retryDelay(change.attempts); }
+      for (const change of jobs) { change.attempts = (change.attempts || 0) + 1; change.nextAttempt = now + retryDelay(change.attempts); }
       await io.save(state);
       continue;
     }
-    for (const change of group) {
+    for (const change of jobs) {
       if (change.noticeKey) state.notices[change.noticeKey] = now;
-      delete state.pending[change.id]; sent++;
+      delete state.pending[change.id];
     }
+    sent += group.length;
     addActivity(state, group.map((change) => activityEntry(change, now)));
     // A crash between accepted delivery and this write may duplicate, never intentionally drops a queued batch.
     await io.save(state);
@@ -1820,7 +1944,7 @@ export function digest(name, changes, formatDate, courseCredits = gradeCredits, 
   const panels = changes.map(change => change.type === 'notice' ? '' : panelLink(panelURL, change.item));
   const lines = changes.map((change) => {
     const item = change.item;
-    return `${change.noticeKey?.startsWith('reminder/') ? 'Hatırlatma' : labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${fieldDiff(change.previous, item).slice(0, 1800)}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
+    return `${change.noticeKey?.startsWith('reminder/') ? 'Hatırlatma' : labels[change.type]}: ${item.title}\n${item.course ? `Ders: ${item.course}\n` : ''}Tespit: ${formatDate(change.detectedAt)}${item.dueAt ? `\nSon tarih: ${formatDate(item.dueAt)}` : ''}\n${[change.sourceLine, fieldDiff(change.previous, item)].filter(Boolean).join('\n').slice(0, 1800)}${item.url ? `\n${cleanURL(item.url)}` : ''}`;
   });
   const classroom = changes.every(change => change.item?.scope?.startsWith('classroom/'));
   const webUpdate = changes.every(change => change.item?.kind === 'news' || change.item?.publicPage);

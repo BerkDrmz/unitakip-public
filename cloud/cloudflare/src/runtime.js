@@ -5,11 +5,15 @@ import { PUBLIC_ANNOUNCEMENTS_FORMAT } from './web-announcements.js';
 import { MonitorError, safeURL, assertLoggedIn, emptyState, webSnapshot, itemFingerprint, mergeSnapshot, queueNotice, flushQueue, digest, examPanelLink, withQuery, SUBREQUEST_BUDGET, recordUsage, usageStatus, fetchableURL, cookieHeader, updateCookies, ubysFileControl, ubysFileDetails, isAnnouncementAttachment, isYandexAnnouncementFile, announcementFileExtension } from './core.js';
 import { courseCreditLookup } from './academic.js';
 import { SiteClient } from './http.js';
+import { completePdf, markPdfCheck, nextPdf, observePdf, PDF_LIMIT } from './pdf-changes.js';
+import { watchPublicLinks, searchHomepage, sourceFailure } from './alternatives.js';
 import { moodleSnapshot, moodleCall } from './moodle.js';
 import { hash } from './hash.js';
 import { address, smtp } from './smtp.js';
 import { intervalMinutes, fileSource } from './panel.js';
-import { queueStatusReport, queueDeadlineReminders, reportStatus, platformFailure, platformRecovered } from './health.js';
+import { deadlines, queueStatusReport, queueDeadlineReminders, reportStatus, platformFailure, platformRecovered } from './health.js';
+import { queueConflictWarnings } from './conflicts.js';
+import { beginGap, recordRead } from './monitor-history.js';
 import { ensureSites, effectiveSites, withGradeSource, publicSiteURL, validId, credentialStatus, capabilities, panelLogin, credentialHash, sameBase, localPages, PRESETS } from './sites.js';
 import { automaticUbysPages, findUbysPages, setUbysPages } from './ubys-pages.js';
 import { startLogin, finishLogin, LOGIN_TTL } from './relogin.js';
@@ -59,6 +63,7 @@ export const siteName = (state, id) => state.sites?.find((site) => site.id === i
 function recordProblem(state, id, code, now) {
   const record = state.platforms[id] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null };
   record.error = code;
+  if (record.lastSuccess && code !== 'config') beginGap(record, now);
   if (record.lastSuccess) platformFailure(state, id, code, now);
 }
 
@@ -70,6 +75,7 @@ function clientFor(platform, old, deadline, options) {
     const ubys = new URL(platform.base_url).origin === UBYS_ORIGIN && client.cookies.length;
     // Limit recovery traffic to one verification per site visit.
     let retried = false;
+    if (platform.trackingMode) return client; // Anonim kaynakta aynı giriş sayfasını tekrar isteme.
     client.recoverPage = async (read, retryPage = true) => {
       let trusted = structuredClone(client.cookies);
       try { return await read(); }
@@ -152,6 +158,7 @@ export async function baseline(config, store, options = {}) {
   for (const [name, platform] of Object.entries(active)) {
     const client = clientFor(platform, staged.platforms[name], deadline, { ...options, budget }), startedWith = budget.used;
     try {
+      watchPublicLinks(staged, name, client, platform, now);
       const data = await snapshot(platform, client, now, undefined, { readDetails: true });
       if (data.errors.length) throw new MonitorError('partial', 'Bu platformun başlangıcı eksik.');
       mergeSnapshot(staged, name, data, now, { downloadExisting: Boolean(platform.download_existing_files && platform.download_files) });
@@ -162,6 +169,7 @@ export async function baseline(config, store, options = {}) {
       if (startedWith > 0 && ['quota', 'deadline'].includes(error.code)) deferred.add(name);
       else {
         failures.add(error.code || 'site');
+        if (!['quota', 'deadline', 'config'].includes(error.code)) recordRead(staged.platforms[name], false, now);
         platformFailure(staged, name, error.code || 'site', now);
       }
     }
@@ -245,6 +253,45 @@ async function validateAnnouncementAttachment(bytes, type, name) {
   return new Uint8Array(await new Response(pdf.body).arrayBuffer());
 }
 
+async function fileDigest(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), x => x.toString(16).padStart(2, '0')).join('');
+}
+
+// A best-effort conditional read only after the main scan and outgoing mail.
+// The normal queue delivers a confirmed change on the next available flush.
+export async function recheckPdf(state, sites, getClient, store, now, deadline, budget) {
+  if (budget.limit - budget.used < 3 || Date.now() >= deadline - 35000) return;
+  const candidate = nextPdf(state, sites, now, name => {
+    const client = getClient(name);
+    return !client.retryLater && client.ubysSessionConfirmed !== false;
+  });
+  if (!candidate) return;
+  const { site, key, file, tag } = candidate, client = getClient(site), platform = sites[site];
+  const used = budget.used;
+  markPdfCheck(state, candidate, now);
+  try {
+    const url = platform.type === 'moodle' ? withQuery(candidate.url, { token: platform.token }) : candidate.url;
+    const response = await client.request(url, { binary: true, attempts: 1, timeoutMs: 3500, pdfProbe: { tag, limit: PDF_LIMIT } });
+    if (response.status !== 200) return;
+    const type = response.headers.get('content-type') || '';
+    let bytes = response.bytes;
+    if (isAnnouncementAttachment(file)) bytes = await validateAnnouncementAttachment(bytes, type, file.name);
+    if (/html|json/i.test(type) || !completePdf(bytes)) return;
+    const sha = await fileDigest(bytes), archived = state.archive[key];
+    if (archived && archived.sha !== sha && !Object.values(state.archive).some(entry => entry.sha === sha)) {
+      await store.archive(sha, bytes);
+    }
+    await observePdf(state, platform, { ...candidate, platform: site }, store, now,
+      { bytes, sha, headers: response.headers, archived: Boolean(archived) });
+    if (archived && archived.sha !== sha) state.archive[key] = { ...archived, sha, size: bytes.length };
+  } catch { /* A failed probe never replaces the last good PDF or changes the site's login status. */ }
+  finally {
+    recordUsage(state, now, { run: false, requests: budget.used - used });
+    state.usage.peak = Math.max(state.usage.peak, budget.used);
+    await store.save(state);
+  }
+}
+
 async function files(state, sites, getClient, store, now, deadline, budget) {
   let count = 0;
   for (const job of Object.values(state.fileJobs)) {
@@ -268,23 +315,28 @@ async function files(state, sites, getClient, store, now, deadline, budget) {
     count++;
     try {
       if (job.file.size > 20 * 1024 * 1024) throw new MonitorError('size', 'Dosya 20 MB sınırını aşıyor.');
-      let bytes, type, name = job.file.name;
+      let bytes, headers, type, name = job.file.name;
       if (yandex) {
         ({ bytes, type, name } = await yandexPublicAttachment(job.file.url, client.fetcher, budget));
       } else {
         const url = platform.type === 'moodle' ? withQuery(fetchableURL(job.file.url), { token: platform.token }) : job.file.url;
         const response = await client.request(url, { binary: true });
+        headers = response.headers;
         type = response.headers.get('content-type') || '';
         bytes = response.bytes;
         if (/text\/html|application\/json/i.test(type)) throw new MonitorError('file', 'Dosya yerine giriş sayfası geldi.');
       }
       if (announcement) bytes = await validateAnnouncementAttachment(bytes, type, name);
-      const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (x) => x.toString(16).padStart(2, '0')).join('');
+      const sha = await fileDigest(bytes);
       const existing = Object.values(state.archive).some((entry) => entry.sha === sha);
       if (!existing) await store.archive(sha, bytes);
+      const current = record?.items?.[job.item.id];
+      const changed = !yandex && !current?.missingSince &&
+        current?.item.files?.some(file => file.url === job.file.url && file.version === job.file.version) &&
+        await observePdf(state, platform, job, store, now, { bytes, sha, headers, archived: true });
       state.archive[job.key] = { sha, name, size: bytes.length, ...(announcement ? { type } : {}) };
       delete state.fileJobs[job.key];
-      if (!job.baseline && !Object.values(state.pending).some((change) => change.platform === job.platform && change.item.id === job.item.id)) {
+      if (!job.baseline && !changed && !Object.values(state.pending).some((change) => change.platform === job.platform && change.item.id === job.item.id)) {
         const id = `${job.platform}/${++state.sequence}`;
         state.pending[id] = { id, platform: job.platform, type: 'file_ready', item: job.item, previous: null, detectedAt: now, attempts: 0, nextAttempt: now };
       }
@@ -314,7 +366,7 @@ export async function sendGroup(connect, config, state, store, name, group) {
     // Konu sorunun kendisini söyler: yalnızca gerçekten oturum düştüğünde "Yeniden giriş gerekiyor" yazar.
     const incident = group.find((change) => change.noticeKey?.startsWith('incident/'));
     if (incident) mail.subject = `[Kadran] ${siteName(state, name)} · ${incident.item.title}`;
-    else if (group.length === 1 && group[0].noticeKey?.startsWith('retake/')) mail.subject = `[Kadran] ${group[0].item.title}`;
+    else if (group.length === 1 && /^(?:retake|conflicts)\//.test(group[0].noticeKey)) mail.subject = `[Kadran] ${group[0].item.title}`;
   }
   const attachments = [], seen = new Set(); let total = 0;
   for (const change of group) for (const file of change.item.files || []) {
@@ -410,7 +462,7 @@ async function checkWebSession(platform, client, forceProtected = false) {
   const response = await client.request(protectedCheck || configuredCheck || platform.pages[0].url,
     { pdfMetadata: !protectedCheck });
   if (!response.pdf) assertLoggedIn(response.text, platform);
-  if (protectedCheck && (response.url !== protectedCheck || !/^application\/json\b/i.test(response.headers.get('content-type') || '') ||
+  if (protectedCheck && (response.status !== 200 || response.url !== protectedCheck || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '') ||
       !validUbysCount(response.text))) {
     throw new MonitorError('site', 'ÜBYS oturumu beklenen yanıtla doğrulanamadı.');
   }
@@ -549,6 +601,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
     try {
       if (read) {
         const previous = state.platforms[name];
+        watchPublicLinks(state, name, client, platform, now);
         const data = await snapshot(platform, client, now, previous, { readDetails: true });
         const retryAt = sectionRetryAt(previous, data, now);
         const structureRetry = data.errors.some(e => ['site', 'partial'].includes(e.code)) &&
@@ -598,7 +651,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       }
     } catch (error) {
       // Başarısız oturum yoklaması veya giriş ekranı anonim çerez döndürebilir.
-      if (error.code === 'auth' || (!read && platform.type === 'webpages')) client.cookies = trusted;
+      if (['auth', 'blocked'].includes(error.code) || (!read && platform.type === 'webpages')) client.cookies = trusted;
       remember(state, name, client);
       // Pay başka siteler ya da yoklama ayrımı yüzünden yetmediyse bu site hatalı değildir: uyarı üretmeden sonraki
       // kontrole bırakılır. Site payın tamamını tek başına tüketiyorsa hiçbir zaman okunamaz; o zaman sahibine bildirilir.
@@ -610,11 +663,13 @@ export async function tick(config, store, connect, { force = false, scheduled = 
         return 'defer';
       }
       const record = state.platforms[name];
+      if (read && !['quota', 'deadline', 'config'].includes(error.code)) recordRead(record, false, now);
       // ÜBYS'nin korumalı oturum yoklaması zaten ayrı bir turda çalışıyor.
       const ubysAuth = error.code === 'auth' && name === 'ubys' && client.cookies.length &&
         new URL(platform.base_url).origin === UBYS_ORIGIN;
       const deferredAuth = ubysAuth && !confirmUbysAuth(record, client.revision, now);
       const kind = error.code === 'auth' && !ubysAuth ? 'session'
+        : error.code === 'blocked' ? 'access'
         : ['site', 'partial'].includes(error.code) ? 'structure' : null;
       const validation = kind && validationRetry(record, kind, client.revision, now);
       if (validation) record.readRetry = validation;
@@ -639,7 +694,7 @@ export async function tick(config, store, connect, { force = false, scheduled = 
       }
       // Sonuçsuz bir yoklama daha önce doğrulanan giriş sorununu değiştirmez.
       const failedCheck = (!read && platform.type === 'webpages') || client.ubysSessionConfirmed === false;
-      const unresolvedAuth = failedCheck && error.code !== 'auth' && record.healthIncident?.code === 'auth';
+      const unresolvedAuth = failedCheck && !['auth', 'blocked'].includes(error.code) && record.healthIncident?.code === 'auth';
       const confirmed = !deferredAuth && !deferredNetwork && !validation && !unresolvedAuth;
       if (confirmed) platformFailure(state, name, error.code || 'site', now);
       await store.save(state);
@@ -730,11 +785,40 @@ export async function tick(config, store, connect, { force = false, scheduled = 
   }
   queueExamNotifications(state, now);
   queueStatusReport(state, config, now);
-  queueDeadlineReminders(state, state.sites || [], now);
+  const upcoming = deadlines(state, state.sites || [], now + 1, now + 7 * 86400000 + 1);
+  queueDeadlineReminders(state, state.sites || [], now, upcoming);
+  queueConflictWarnings(state, now, upcoming);
   if (scheduled) { state.lastScheduledAt = now; state.lastScheduledSource = typeof scheduled === 'string' ? scheduled : 'cron'; state.scheduledRuns = (state.scheduledRuns || 0) + 1; }
   recordUsage(state, now, { requests: budget.used, deferred, retryRequests });
   state.lastTick = now; await store.save(state);
   await flush();
+  // Leave academic scans, retries, file downloads and outgoing mail first in line.
+  if (full && completedLoop && !deferred && budget.used < budget.limit && Date.now() < deadline - 35000) {
+    const failed = new Set(entries.filter(([name]) => contacted.has(name) && sourceFailure(state.platforms[name]?.error))
+      .map(([name]) => name));
+    const busyOrigins = new Set(entries.filter(([name]) => clients[name]?.retryLater || clients[name]?.requestedHome)
+      .map(([,p]) => new URL(p.base_url).origin));
+    for (const name of failed) if (busyOrigins.has(new URL(active[name].base_url).origin)) failed.delete(name);
+    if (failed.size) {
+      const before = budget.used;
+      await searchHomepage(state, failed, now, async home => {
+        const guest = { base_url: home, trackingMode: 'auto', type: 'webpages' };
+        const client = new SiteClient(guest, { fetcher: options.fetcher, deadline, budget });
+        const page = await client.request(home, { publicIndex: true, attempts: 1, timeoutMs: 3500 });
+        const type = page.headers.get('content-type') || '';
+        if (type && !/^(?:text\/(?:html|plain)|application\/xhtml\+xml)\b/i.test(type)) return {};
+        return { $: assertLoggedIn(page.text, guest), headers: page.headers };
+      });
+      if (budget.used > before) {
+        recordUsage(state, now, { run: false, requests: budget.used - before });
+        state.usage.peak = Math.max(state.usage.peak, budget.used);
+        await store.save(state);
+      }
+    }
+  }
+  if (full && completedLoop && !deferred && budget.limit - budget.used >= 3 && Date.now() < deadline - 35000) {
+    await recheckPdf(state, active, getClient, store, now, deadline, budget);
+  }
   // Bütçeye sığmayan hızlı tur ilerleme kaydettiyse bir sonraki cron'u beklemeden devam eder.
   const manualPending = Boolean(state.manualRequestedAt && state.fullRound && now - state.manualRequestedAt < MANUAL_CHAIN);
   const fastPending = interval === 10 && Boolean(state.fullRound) && round.done.length > (resumed?.done.length || 0) &&
@@ -971,7 +1055,7 @@ export async function fileDownload(config, state, id, fetcher = (...args) => fet
 
 const TEST_KINDS = { news: 'news', announcement: 'announcements', forum_post: 'announcements', file: 'files', material: 'files', assignment: 'assignments', quiz: 'exams', event: 'exams', grade: 'grades', page: 'pageChanges', table_row: 'pageChanges', module: 'files', section: 'pageChanges', course: 'pageChanges' };
 /**
- * Tek bir sitenin bağlantı testi: okur, hiçbir kaydı birleştirmez ve e-posta göndermez.
+ * Tek bir sitenin bağlantı testi. Yalnız yeni, açık sayfa eklenirken ilk içerik sessizce kaydedilir.
  * Yalnızca özet (sayılar ve ilk birkaç başlık) döndürür; ham HTML, çerez veya token dönmez.
  */
 export async function testSite(config, state, id, options = {}) {
@@ -990,7 +1074,38 @@ export async function testSite(config, state, id, options = {}) {
   if (!code) {
     try {
       const platform = active[id];
-      const data = await snapshot(platform, clientFor(platform, null, now + 90000, { ...options, budget: { used: 0, limit: SUBREQUEST_BUDGET } }), now, state.platforms[id]);
+      const previous = state.platforms[id];
+      const initial = options.initial === true && platform.trackingMode && !previous && !site.paused;
+      const client = clientFor(platform, previous, now + (initial ? 34000 : 90000), { ...options, budget: { used: 0, limit: SUBREQUEST_BUDGET } });
+      // Mac'teki aktarım yalnızca paketi günceller. Eski giriş uyarısını buluttan
+      // doğrulanmış bir oturumla kaldır; bunu tam içerik taraması olarak kaydetme.
+      if (site.preset === 'bartin-ubys' && new URL(platform.base_url).origin === UBYS_ORIGIN) {
+        try {
+          await checkWebSession(platform, client, true);
+          result.ubysSession = 'verified';
+        } catch (error) {
+          result.ubysSession = error.code === 'auth' ? 'login' : error.code === 'blocked' ? 'blocked' : 'unknown';
+          throw error;
+        }
+        if (previous && !site.paused) {
+          remember(state, id, client);
+          delete previous.ubysAuthCheck;
+          if (previous.readRetry?.kind === 'session') delete previous.readRetry;
+          platformRecovered(state, id, now);
+          if (previous.error === 'auth') previous.error = null;
+        }
+      }
+      watchPublicLinks(state, id, client, platform, now);
+      const data = await snapshot(platform, client, now, previous);
+      if (result.ubysSession === 'verified' && previous && !site.paused && !data.errors.length) {
+        // Tarama sırasında okul çerezleri yenilediyse doğrulama öncesi değerlerle devam etme.
+        remember(state, id, client);
+      }
+      if (initial && state.armed && !data.errors.length) {
+        mergeSnapshot(state, id, data, now, { downloadExisting: false });
+        state.platforms[id].lastConnectivityAt = now;
+        state.platforms[id].readCost = client.budget.used;
+      }
       const counts = {};
       for (const item of data.items) { const key = TEST_KINDS[item.kind] || 'pageChanges'; counts[key] = (counts[key] || 0) + 1; }
       const [firstError] = data.errors;
@@ -1000,11 +1115,12 @@ export async function testSite(config, state, id, options = {}) {
           .slice(0, 8).map((item) => ({ kind: TEST_KINDS[item.kind] || 'pageChanges', title: String(item.title || '').slice(0, 140), course: String(item.course || '').slice(0, 100) })),
         detectedAnnouncements: Object.values(data.formats || {}).some((format) => format.startsWith(PUBLIC_ANNOUNCEMENTS_FORMAT)),
         scopes: { complete: data.complete.length, failed: data.errors.length } });
-    } catch (error) { code = ['auth', 'network', 'site', 'maintenance', 'size', 'deadline', 'unsafe', 'config', 'quota', 'classroom_policy', 'classroom_setup'].includes(error.code) ? error.code : 'site'; }
+    } catch (error) { code = ['auth', 'blocked', 'network', 'site', 'maintenance', 'size', 'deadline', 'unsafe', 'config', 'quota', 'classroom_policy', 'classroom_setup'].includes(error.code) ? error.code : 'site'; }
   }
   if (code) result.code = code;
   state.siteTests ||= {};
   state.siteTests[id] = { at: result.at, ok: result.ok, code: result.code, items: result.items, counts: result.counts, preview: result.preview, scopes: result.scopes,
+    ...(result.ubysSession && { ubysSession: result.ubysSession }),
     ...(result.detectedAnnouncements ? { detectedAnnouncements: true } : {}) };
   return result;
 }
@@ -1035,7 +1151,7 @@ async function verifyUbysBrowser(site, payload, fetcher, now) {
     await checkWebSession(platform, client, true);
     if (!client.cookies.length) throw invalid();
   } catch (error) {
-    if (error.code === 'network') throw error;
+    if (error.code === 'network' || error.code === 'blocked') throw error;
     throw new MonitorError('credentials', 'ÜBYS oturumu doğrulanamadı.');
   }
   return { status: 'ok', cookies: client.cookies };
@@ -1049,13 +1165,34 @@ async function verifyUbysBrowser(site, payload, fetcher, now) {
 export async function siteLogin(config, state, id, payload, pending, now = Date.now(), fetcher = undefined) {
   const site = (state.sites || []).find((entry) => entry.id === id);
   if (!site) throw new MonitorError('config', 'Site bulunamadı.');
+  if (site.trackingMode === 'point') throw new MonitorError('unsupported', 'Oturumla takip için önce Düzenle’den Otomatik veya Sayfa modunu seç.');
   if (isClassroomURL(site.base_url)) throw new MonitorError('unsupported', 'Google Classroom için Google hesabını bağla.');
   const local = config.platforms?.[id];
   const platform = {
     base_url: site.base_url, type: site.type, pages: site.pages || [], session_check_url: site.session_check_url,
     logged_out_markers: site.logged_out_markers || PRESETS[site.preset]?.logged_out_markers || [],
   };
-  for (const [key, entry] of pending) if (now - entry.at > LOGIN_TTL) pending.delete(key);
+  // ÜBYS'nin herkese açık ana sayfası oturum açılamadığında da 200 dönebilir.
+  if (site.type === 'webpages' && new URL(site.base_url).origin === UBYS_ORIGIN) {
+    platform.verifySession = async (cookies) => {
+      const endpoint = UBYS_ORIGIN + UBYS_COUNT_PATH;
+      const invalid = () => new MonitorError('credentials', 'ÜBYS oturumu doğrulanamadı.');
+      if (!cookieHeader(cookies, endpoint)) throw invalid();
+      const client = new SiteClient({ ...platform, cookies }, { fetcher, deadline: Date.now() + 45000, budget: { used: 0, limit: 1 } });
+      try { await checkWebSession(platform, client, true); }
+      catch (error) {
+        if (error.code === 'network' || error.code === 'blocked') throw error;
+        throw invalid();
+      }
+      if (!cookieHeader(client.cookies, endpoint)) throw invalid();
+      return client.cookies;
+    };
+  }
+  for (const [key, entry] of pending) {
+    const source = state.sites.find((value) => value.id === key);
+    if (!source || !Number.isFinite(entry?.at) || entry.at > now || now - entry.at >= LOGIN_TTL ||
+        entry.base_url !== source.base_url || entry.type !== source.type) pending.delete(key);
+  }
   let result;
   if (payload.ubysBrowser !== undefined) {
     result = await verifyUbysBrowser(site, payload, fetcher, now);
@@ -1064,8 +1201,14 @@ export async function siteLogin(config, state, id, payload, pending, now = Date.
     if (!entry) throw new MonitorError('expired', 'Giriş süresi doldu; baştan başla.');
     try { result = await finishLogin(platform, entry.pending, payload.code, fetcher); }
     catch (error) { if (error.code !== 'code') pending.delete(id); throw error; }
-  } else result = await startLogin(platform, { username: payload.username, password: payload.password }, fetcher);
-  if (result.status === 'code') { pending.set(id, { pending: result.pending, at: now }); return { ok: true, step: 'code' }; }
+  } else {
+    pending.delete(id);
+    result = await startLogin(platform, { username: payload.username, password: payload.password }, fetcher);
+  }
+  if (result.status === 'code') {
+    pending.set(id, { pending: result.pending, at: now, base_url: site.base_url, type: site.type });
+    return { ok: true, step: 'code' };
+  }
   pending.delete(id);
   const record = state.platforms[id] ||= { items: {}, scopes: {}, guards: {}, lastSuccess: null, error: null };
   record.login = { base_url: site.base_url, revision: credentialHash(local && sameBase(local.base_url, site.base_url) ? local : null), at: now,

@@ -6,7 +6,7 @@
 // - İstekler yalnızca sitenin kendi adresine gider (safeURL); yönlendirme başka alan adına çıkamaz.
 // - Yalnızca tanınan giriş uç noktalarına POST yapılır (Moodle token.php, ÜBYS /Account/Login ve
 //   /Account/LoginCode, sayfadaki tek şifreli formun kendi adresi).
-// - SMS bekleyen yarım giriş yalnızca Durable Object belleğinde, en fazla LOGIN_TTL süre tutulur.
+// - SMS bekleyen yarım giriş şifreli durumda tutulur. Yalnızca aynı kaynakta LOGIN_TTL süresince geçerlidir.
 // - CAPTCHA veya e-Devlet gibi adımlar atlanmaya çalışılmaz; böyle bir site "unsupported" döner.
 // - e-Devlet girişi aktarılamaz: ÜBYS e-Devlet dönüş kodunu girişi tamamlayan tarayıcıda hemen kullanır (21.11.2026'da
 //   canlı denemeyle doğrulandı; dönüş adresi kodsuz ana sayfaya yönlenir). e-Devlet kullananlar ÜBYS'de bir kez şifre oluşturur.
@@ -122,9 +122,12 @@ const fail = (code, message) => new MonitorError(code, message);
 
 /** Giriş sonrası oturumun gerçekten açıldığını sitenin kendi kontrol sayfasıyla doğrular. */
 async function verify(session, platform) {
+  if (platform.verifySession) return { status: 'ok', cookies: await platform.verifySession(session.siteCookies()) };
   const page = await session.request(platform.session_check_url || platform.pages?.[0]?.url || platform.base_url);
+  const cookies = session.siteCookies();
+  if (page.status !== 200 || !page.text.trim() || !cookieHeader(cookies, page.url)) throw fail('credentials', 'Giriş tamamlanamadı.');
   try { assertLoggedIn(page.text, platform); } catch { throw fail('credentials', 'Giriş tamamlanamadı.'); }
-  return { status: 'ok', cookies: session.siteCookies() };
+  return { status: 'ok', cookies };
 }
 
 async function moodleLogin(platform, { username, password }, fetcher, { timeoutMs = LOGIN_REQUEST_TIMEOUT } = {}) {
@@ -136,7 +139,7 @@ async function moodleLogin(platform, { username, password }, fetcher, { timeoutM
   }, timeoutMs);
   if (response.status >= 500 || response.status === 429) throw fail('network', 'Site geçici olarak erişilemiyor.');
   const data = json(text);
-  if (data?.token && /^[a-zA-Z0-9]{16,64}$/.test(data.token)) return { status: 'ok', token: data.token };
+  if (response.ok && typeof data?.token === 'string' && /^[a-zA-Z0-9]{16,64}$/.test(data.token)) return { status: 'ok', token: data.token };
   if (data?.errorcode === 'invalidlogin' || data?.error) throw fail('credentials', 'Kullanıcı adı veya şifre hatalı.');
   throw fail('unsupported', 'Bu Moodle sitesi mobil uygulama girişini desteklemiyor.');
 }
@@ -150,8 +153,7 @@ async function ubysStart(session, platform, home, { username, password }) {
   if (!token) throw fail('unsupported', 'Giriş formu tanınmadı.');
   const result = await session.request(new URL('/Account/Login', platform.base_url).href, { method: 'POST', ajax: true, form: { __RequestVerificationToken: token, username, password } });
   const data = json(result.text);
-  if (!data) throw fail('credentials', 'Kullanıcı adı veya şifre hatalı.');
-  if (data.errorMessage) throw fail('credentials', 'Kullanıcı adı veya şifre hatalı.');
+  if (result.status !== 200 || !data || data.errorMessage) throw fail('credentials', 'Kullanıcı adı veya şifre hatalı.');
   if (data.twoFactorAuthenticationIsActive) {
     const codeToken = $('#loginCodeForm input[name="__RequestVerificationToken"]').attr('value') || token;
     return { status: 'code', pending: { kind: 'ubys', cookies: session.cookies, codeToken, ajaxToken: $('#__AjaxAntiForgeryForm input[name="__RequestVerificationToken"]').attr('value') || token } };
@@ -187,16 +189,18 @@ async function formLogin(session, platform, page, { username, password }) {
   if (!user || !pass) throw fail('unsupported', 'Giriş formu tanınmadı.');
   fields[user] = username; fields[pass] = password;
   if (String(form.attr('method') || 'get').toLowerCase() !== 'post') throw fail('unsupported', 'Giriş formu tanınmadı.');
-  await session.request(new URL(form.attr('action') || page.url, page.url).href, { method: 'POST', form: fields });
+  const result = await session.request(new URL(form.attr('action') || page.url, page.url).href, { method: 'POST', form: fields });
+  if (result.status < 200 || result.status >= 300) throw fail('credentials', 'Giriş tamamlanamadı.');
   return verify(session, platform);
 }
 
 /**
  * Girişi başlatır. Sonuç: { status: 'ok', cookies } | { status: 'ok', token } | { status: 'code', pending }.
- * pending yalnızca bellekte tutulmalıdır (çerez içerir).
+ * pending çerez içerir, yalnızca şifreli saklanmalıdır.
  */
 export async function startLogin(platform, credentials, fetcher = (...args) => fetch(...args), options = {}) {
-  const username = String(credentials.username || '').trim(), password = String(credentials.password || '');
+  const username = typeof credentials?.username === 'string' ? credentials.username.trim() : '';
+  const password = typeof credentials?.password === 'string' ? credentials.password : '';
   if (!username || !password || username.length > 200 || password.length > 200) throw fail('bad_request', 'Kullanıcı adı ve şifre gerekli.');
   if (platform.type === 'moodle') return moodleLogin(platform, { username, password }, fetcher, options);
   const session = new LoginSession(platform.base_url, fetcher, [], options);
@@ -210,7 +214,7 @@ export async function startLogin(platform, credentials, fetcher = (...args) => f
 
 /** SMS kodu adımı. */
 export async function finishLogin(platform, pending, code, fetcher = (...args) => fetch(...args), options = {}) {
-  const value = String(code || '').trim();
+  const value = typeof code === 'string' ? code.trim() : '';
   if (!/^[0-9A-Za-z]{4,10}$/.test(value)) throw fail('code', 'Doğrulama kodu geçersiz.');
   if (pending?.kind !== 'ubys') throw fail('expired', 'Giriş süresi doldu.');
   const session = new LoginSession(platform.base_url, fetcher, pending.cookies, options);
@@ -219,6 +223,6 @@ export async function finishLogin(platform, pending, code, fetcher = (...args) =
   try { result = await session.request(new URL('/Account/LoginCode', platform.base_url).href, { method: 'POST', ajax: true, form: { __RequestVerificationToken: pending.codeToken, code: value } }); }
   catch (error) { if (error.code === 'network') throw fail('code', 'Doğrulama kodu hatalı ya da site yanıt vermedi.'); throw error; }
   const data = json(result.text);
-  if (!data || data.errorMessage || result.status >= 400) throw fail('code', 'Doğrulama kodu hatalı.');
+  if (!data || data.errorMessage || result.status !== 200) throw fail('code', 'Doğrulama kodu hatalı.');
   return ubysFinish(session, platform, data, pending.ajaxToken);
 }

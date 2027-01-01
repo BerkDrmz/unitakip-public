@@ -9,17 +9,28 @@ function dateKey(value) {
 // İki kaynaktan görünen sınav duyurularını id ile birleştir. Yayın tarihi,
 // dosya veya ödev kelimesi tek başına bir duyuruyu teslim kaydına dönüştürmez.
 export function combinedRecords(sites = [], tasks = []) {
-  const notices = new Map();
+  const notices = new Map(), stories = new Map(), grouped = new Set();
   for (const site of sites) {
     for (const item of site.announcements || []) {
       const id = `${site.id}/${item.id}`.slice(0, 500);
-      notices.set(id, { ...item, id, kind: "announcement", platform: site.id, siteName: site.name });
+      const first = stories.get(item.story);
+      if (first) {
+        grouped.add(id);
+        first.siteName += " · " + site.name;
+        if (item.url && item.url !== first.url && !first.links?.some(link => link.url === item.url)) {
+          first.links = [...(first.links || []), { title: site.name, url: item.url }];
+        }
+        continue;
+      }
+      const notice = { ...item, id, kind: "announcement", platform: site.id, siteName: site.name };
+      notices.set(id, notice);
+      if (item.story) stories.set(item.story, notice);
     }
   }
   const deadlines = [];
   for (const task of tasks) {
     if (deadlineKind(task) !== "announcement") deadlines.push(task);
-    else if (!notices.has(task.id)) notices.set(task.id, task);
+    else if (!notices.has(task.id) && !grouped.has(task.id)) notices.set(task.id, task);
   }
   return [...[...notices.values()].sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date))), ...deadlines];
 }

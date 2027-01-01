@@ -66,7 +66,7 @@ export function useHashRoute(sites = []) {
     return () => window.removeEventListener("hashchange", onChange);
   }, []);
   const site = route === "baglan" && sites.find(entry => entry.id === param);
-  const recovered = site && !connectedHere.has(site.id) && site.login === "ok" && site.error !== "auth" && siteTestFailure(site) !== "auth"
+  const recovered = site && !connectedHere.has(site.id) && site.login === "ok" && !["auth", "blocked"].includes(site.error) && !["auth", "blocked"].includes(siteTestFailure(site))
     && Boolean(site.lastSuccess || site.lastSessionCheck || site.lastTest?.ok);
   useEffect(() => {
     if (!recovered || read() !== "baglan" || readParam() !== param) return;

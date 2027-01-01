@@ -15,6 +15,7 @@ export const FEATURE_LABELS = {
 export const ERROR_SUMMARIES = {
   network: "Siteye bağlanılamadı (ağ hatası veya site Cloudflare ağından erişime kapalı olabilir).",
   auth: "Giriş gerekiyor ya da oturumun/tokenın süresi dolmuş.",
+  blocked: "Site otomatik okumaya izin vermedi. Varsa herkese açık resmî bir kaynak öner.",
   site: "Sayfa yapısı tanınmadı; mevcut adaptör bu siteyi okuyamıyor (desteklenmeyen yapı).",
   maintenance: "Site bakım sayfası döndürdü.",
   size: "Sayfa boyutu sınırı (8 MB) aşıldı.",

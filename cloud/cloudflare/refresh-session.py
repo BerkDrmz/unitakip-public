@@ -152,7 +152,7 @@ def main() -> None:
         print("Yükleme yapılmadı. Hazır olduğunda: cd cloud/cloudflare && npx wrangler secret bulk ../../data/cloudflare/secrets.json")
         return
     run(["npx", "wrangler", "secret", "bulk", str(ROOT / "data" / "cloudflare" / "secrets.json")], CLOUD)
-    print("Oturum aktarıldı. Panelde Siteler > ilgili site > “Bağlantıyı test et” ile doğrula.")
+    print("Paket yüklendi. Bulut bağlantısı henüz doğrulanmadı. Panelde Siteler > ilgili site > “Bağlantıyı test et” ile doğrula.")
 
 
 if __name__ == "__main__":

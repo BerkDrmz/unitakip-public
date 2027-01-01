@@ -6,6 +6,7 @@ import { ClassroomConnect } from "../components/classroom-connect.jsx";
 import { waitingAccounts } from "../components/connect-accounts.jsx";
 import { RefreshSessionCommand } from "../components/refresh-session-command.jsx";
 import { post } from "../lib/api.js";
+import { siteTestFailure } from "../lib/meta.js";
 import { connectedHere } from "../lib/router.js";
 import { PageHeader } from "./page-header.jsx";
 
@@ -18,6 +19,7 @@ const MESSAGES = {
   expired: "Giriş süresi doldu. Kullanıcı adı ve şifreyle baştan başla.",
   unsupported: "Bu site panelden girişi desteklemiyor. Bilgisayarda oturumunu yenilemek için Siteler bölümündeki komutu kullan.",
   network: "Site şu anda yanıt vermiyor. Biraz sonra yeniden dene.",
+  blocked: "Site Kadran’ın isteğini reddetti. Siteler bölümünden bağlantıyı daha sonra tekrar test et.",
   rate_limit: "Çok fazla deneme yapıldı. 15 dakika sonra yeniden dene.",
   busy: "Bir kontrol sürüyor. Birkaç saniye sonra yeniden dene.",
   site: "Siteye giriş yapılamadı. Biraz sonra yeniden dene.",
@@ -43,6 +45,15 @@ export function ReconnectPage({ data, siteId, onDone, onBack, onNext }) {
         Bağlantıdaki site artık takip edilmiyor olabilir. Siteler sayfasından kontrol edebilirsin.
       </Empty>
     );
+
+  if (site.error === "blocked" || siteTestFailure(site) === "blocked") {
+    return (
+      <Empty icon={TriangleAlert} title="Erişim engellendi">
+        Site Kadran’ın isteğini reddetti. Siteler bölümünden bağlantıyı tekrar test edebilirsin.
+        <a className="block mt-3 underline" href="#/siteler">Sitelere dön</a>
+      </Empty>
+    );
+  }
 
   const first = !site.lastSuccess;
   if (site.type === "classroom") {

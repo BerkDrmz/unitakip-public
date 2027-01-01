@@ -35,6 +35,24 @@ def prepare(automatic=False):
     raise SystemExit(subprocess.run([str(python), "-I", str(Path(__file__).resolve()), *sys.argv[1:]]).returncode)
 
 
+SESSION_URL = SCHOOL + "/conversation/GetMyNewMessagesCount"
+
+
+def signed_in(school):
+    from playwright.sync_api import Error
+
+    try:
+        response = school.request.get(SESSION_URL, max_redirects=0, timeout=10000)
+        try:
+            if response.status != 200 or (response.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/json":
+                return False
+            return bool(re.fullmatch(r'(?:0|[1-9][0-9]{0,14}|"[0-9]+")', response.text().strip()))
+        finally:
+            response.dispose()
+    except Error:
+        return False
+
+
 def connect(browser):
     panel = browser.new_context(locale="tr-TR")
     page = panel.new_page()
@@ -47,7 +65,7 @@ def connect(browser):
         school.new_page().goto(SCHOOL + "/", wait_until="domcontentloaded", timeout=60000)
         print("ÜBYS'de e-Devlet ile Giriş'i seç. Bilgilerini yalnızca resmi giris.turkiye.gov.tr ekranına gir.")
         input("Giriş bitip ÜBYS'ye döndüğünde bu pencerede Enter'a bas. ")
-        if not school.pages or not school.pages[-1].url.startswith(SCHOOL + "/"):
+        if not school.pages or not school.pages[-1].url.startswith(SCHOOL + "/") or not signed_in(school):
             raise SystemExit("ÜBYS'ye dönüş doğrulanamadı. Aktarım yapılmadı.")
         if not consent("Yalnızca ÜBYS oturumunu " + PANEL + " adresine aktarayım mı?"):
             raise SystemExit("Aktarım iptal edildi.")
@@ -65,6 +83,8 @@ def connect(browser):
             raise SystemExit("Panel şu an tarama yapıyor. Tarama bitince yeniden dene.")
         if response.status == 429:
             raise SystemExit("Çok fazla deneme yapıldı. 15 dakika sonra yeniden dene.")
+        if response.status == 400 and response.json().get("error") == "blocked":
+            raise SystemExit("ÜBYS bilgisayarda açıldı ancak bulut kontrolüne erişim vermedi. Oturum değiştirilmedi.")
         if not response.ok or response.json().get("step") != "done":
             raise SystemExit("ÜBYS bağlantısı doğrulanamadı. Girişini ve panel adresini kontrol et.")
         print("ÜBYS bağlantısı doğrulandı. Kadran > Siteler bölümünden kontrol edebilirsin.")

@@ -9,9 +9,15 @@
   "dependencies": {
     "cheerio": "1.2.0",
     "crypto-js": "4.2.0",
-    "uri-js": "4.4.1"
+    "uri-js": "4.4.1",
+    "domutils": "file:./dom-compat"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "domutils": "$domutils",
+    "parse5": "8.1.1"
   }
 }

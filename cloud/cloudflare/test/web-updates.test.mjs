@@ -9,6 +9,59 @@ import { effectiveSites, saveSite } from '../src/sites.js';
 const root = 'https://gazete.ornek.org/';
 const feed = root + 'son-dakika';
 const config = { platforms: {}, smtp: { username: 'mock@example.org' }, to: 'mock@example.org' };
+
+test('anonymous denial, challenge, login and optional sign-in stay distinct during enrollment', async () => {
+  for (const [status, body, headers, code] of [
+    [403, 'Access denied', {}, 'blocked'],
+    [200, 'challenge', { 'cf-mitigated': 'challenge' }, 'blocked'],
+    [200, '<title>Attention Required! | Cloudflare</title><div id="cf-error-details">Stop</div>', {}, 'blocked'],
+    [401, '', {}, 'auth'],
+    [200, '<form><input type=password></form>', {}, 'auth'],
+    [200, '<h1>Oturum aç</h1><form><input type=email></form>', {}, 'auth'],
+    [200, '<h1>GİRİŞ YAP</h1><form><input autocomplete="username"></form>', {}, 'auth'],
+    [429, '', { 'Retry-After': '120' }, 'network'],
+    [503, '', { 'Retry-After': '120' }, 'network'],
+    [200, '<header><input type=password></header><main>Yaz okulu dersleri açıklandı.</main>', {}, null],
+  ]) {
+    const { id, state, view } = mockSite();
+    state.armed = true;
+    let calls = 0;
+    const check = await probeSite(config, state, id, { initial: true, pause: async () => {}, fetcher: async () => {
+      calls++;
+      return new Response(body, { status, headers });
+    } });
+    assert.equal(calls, 1);
+    assert.equal(check.code, code);
+    assert.equal(view().error, code);
+    assert.equal(Boolean(view().lastSuccess), !code);
+    assert.equal(view().updates.length, code ? 0 : 1);
+    assert.deepEqual(state.pending, {});
+  }
+});
+
+test('first denial keeps the last good content and schedules confirmation without a login email', async () => {
+  const { id, state, scan, view } = mockSite('page');
+  state.armed = true;
+  state.lastDailySummary = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(Date.now());
+  await scan('<main>Bilim etkinlikleri başladı</main>', Date.now() - 1000);
+  const updates = view().updates;
+  const store = { load: async () => state, save: async () => {} };
+  const options = { force: true, pause: async () => {}, fetcher: async () => new Response('Denied', { status: 403 }) };
+  await tick(config, store, undefined, options);
+  assert.equal(view().retryReason, 'access');
+  assert.deepEqual(view().updates, updates);
+  assert.deepEqual(state.pending, {});
+  state.platforms[id].readRetry.at = Date.now() - 1;
+  await tick(config, store, undefined, options);
+  assert.equal(view().error, 'blocked');
+  assert.deepEqual(view().updates, updates);
+  assert.doesNotMatch(JSON.stringify(state.pending), /Yeniden giriş|baglan\//);
+  await tick(config, store, undefined, { ...options, fetcher: async () => new Response('<main>Bilim etkinlikleri başladı</main>') });
+  assert.equal(view().error, null);
+  assert.equal(state.platforms[id].healthIncident, null);
+  assert.ok(!Object.values(state.pending).some(entry => entry.noticeKey?.startsWith('incident/')));
+  assert.equal(view().updates.length, updates.length);
+});
 const declaration = '<link type="application/rss+xml; charset=utf-8" rel="alternate" href="/son-dakika">';
 const rss = rows => '<rss version="2.0"><channel>' + rows + '</channel></rss>';
 const row = (url, title, date = '2026-11-01T07:30:00Z') =>

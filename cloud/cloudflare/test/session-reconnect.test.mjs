@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { emptyState } from '../src/core.js';
 import { platformFailure } from '../src/health.js';
-import { keepUbysSession, siteLogin, tick } from '../src/runtime.js';
+import { keepUbysSession, siteLogin, tick, testSite } from '../src/runtime.js';
+import { dashboard } from '../src/panel.js';
 
 const base = 'https://ubys.bartin.edu.tr/';
 const endpoint = base + 'conversation/GetMyNewMessagesCount';
@@ -29,6 +30,34 @@ function fixture(session_check_url) {
   const store = { load: async () => state, save: async () => {} };
   return { config, state, record, store, warning };
 }
+
+test('manual ÜBYS verification after a Mac upload retires only the old auth warning, not the previous scan', async () => {
+  const { config, state, record, warning } = fixture();
+  const last = record.lastSuccess;
+  const result = await testSite(config, state, 'ubys', { pause: async () => {}, fetcher: async url =>
+    url === endpoint ? response('0', 'verified') : new Response('<main>Öğrenci bilgileri</main>') });
+  assert.equal(result.ok, true);
+  assert.equal(result.ubysSession, 'verified');
+  assert.equal(record.error, null);
+  assert.equal(record.lastSuccess, last);
+  assert.equal(record.lastConnectivityAt, result.at);
+  assert.equal(state.pending[warning.id], undefined);
+  assert.equal(dashboard(config, state).sites[0].lastTest.ubysSession, 'verified');
+});
+
+test('manual ÜBYS checks never confirm an anonymous, blocked or malformed response', async () => {
+  for (const [status, body, expected] of [[403, '', 'blocked'], [401, '', 'login'], [200, expired, 'unknown']]) {
+    const { config, state, record, warning } = fixture();
+    const before = structuredClone(record);
+    const result = await testSite(config, state, 'ubys', { pause: async () => {}, fetcher: async () =>
+      new Response(body, { status, headers: { 'Content-Type': 'application/json', 'Set-Cookie': 'sid=anonymous; Path=/' } }) });
+    assert.equal(result.ok, false);
+    assert.equal(result.ubysSession, expected);
+    assert.deepEqual(record, before);
+    assert.ok(state.pending[warning.id]);
+    if (status === 403) assert.equal(dashboard(config, state).platforms[0].error, 'blocked');
+  }
+});
 
 for (const mode of ['halfway', 'cron']) {
   test(`ÜBYS ${mode} keeps the session and auth warning until the protected count is valid`, async () => {

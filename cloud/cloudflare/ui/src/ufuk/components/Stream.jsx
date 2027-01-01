@@ -22,7 +22,7 @@ export function Stream({ items, now }) {
               transition={{ type: "spring", stiffness: 90, damping: 19 }}
               drag={front && n > 1 ? "x" : false} dragSnapToOrigin dragElastic={0.35} dragConstraints={{ left: 0, right: 0 }} onDragEnd={(_, d) => { if (Math.abs(d.offset.x) > 70) go(d.offset.x < 0 ? 1 : -1); }}>
               <div className="float" style={{ animationDelay: `${i * -1.7}s` }}>
-                <div className="flex justify-between gap-4"><span className="clip"><i className={x.kind === "news" ? "kind" : "kind page"} />{x.site.name}</span><span className="dim whitespace-nowrap">{x.at ? relative(x.at, now) : ""}</span></div>
+                <div className="flex justify-between gap-4"><span className="flex min-w-0 items-center gap-1.5"><span className="clip"><i className={x.kind === "news" ? "kind" : "kind page"} />{x.site.name}</span>{x.sources?.length > 0 && <span className="shrink-0" aria-label={x.sources.length + " ek kaynak"}>+{x.sources.length}</span>}</span><span className="dim whitespace-nowrap">{x.at ? relative(x.at, now) : ""}</span></div>
                 <h2>{x.title || x.site.name}</h2>
                 {x.body && <p>{x.body}</p>}
                 <div className="mt-auto pt-4">{href ? <Button as="a" size="sm" variant={front ? "solid" : "line"} href={href} target="_blank" rel="noopener noreferrer" tabIndex={front ? undefined : -1}>{x.kind === "news" ? "Haberi aç" : "Sayfayı aç"}<ArrowUpRight size={17} aria-hidden="true" /></Button> : <span className="dim">{x.kind === "news" ? "Haber" : "Sayfa değişikliği"}</span>}</div>

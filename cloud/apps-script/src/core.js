@@ -103,12 +103,18 @@ export class SiteClient {
       try {
         response = this.transport(target, { ...options, headers: { Accept: options.moodle ? 'application/json' : 'text/html,*/*', Cookie: cookieHeader(this.cookies, target, this.clock()) } });
       } catch { if (attempt < 2) { this.sleep(1000 * 2 ** attempt); continue; } throw new MonitorError('network', 'Siteye ağ bağlantısı kurulamadı.'); }
-      this.cookies = updateCookies(this.cookies, response.headers || {}, target, this.clock());
+      const header = name => Object.entries(response.headers || {}).find(([key]) => key.toLowerCase() === name)?.[1];
+      if (header('cf-mitigated') === 'challenge' || (response.status === 403 && !header('www-authenticate') &&
+          this.platform.type === 'webpages' && !this.platform.cookies?.length)) {
+        throw new MonitorError('blocked', 'Site otomatik kontrole erişim vermedi.');
+      }
       if ([401, 403].includes(response.status)) throw new MonitorError('auth', 'Oturum geçersiz; yeniden giriş gerekiyor.');
       if ([301, 302, 303, 307, 308].includes(response.status)) {
-        const location = Object.entries(response.headers).find(([key]) => key.toLowerCase() === 'location')?.[1];
+        const location = header('location');
         if (!location || method !== 'get' || attempt === 2) throw new MonitorError('auth', 'Giriş veya yönlendirme kontrolü gerekiyor.');
-        target = safeURL(URI.resolve(target, location), this.platform.base_url);
+        const next = safeURL(URI.resolve(target, location), this.platform.base_url);
+        this.cookies = updateCookies(this.cookies, response.headers || {}, target, this.clock());
+        target = next;
         continue;
       }
       if (response.status === 429 || response.status >= 500) {
@@ -116,6 +122,7 @@ export class SiteClient {
         throw new MonitorError('network', 'Site geçici olarak yanıt vermiyor.');
       }
       if (response.status >= 400) throw new MonitorError('site', 'İzleme sayfası artık erişilebilir değil.');
+      this.cookies = updateCookies(this.cookies, response.headers || {}, target, this.clock());
       return { ...response, url: target };
     }
     throw new MonitorError('network', 'Site yanıtı alınamadı.');
@@ -147,7 +154,7 @@ export function webSnapshot(platform, client, pageFilter = null) {
       items.push(...parsePage(response.text, response.url, page));
       complete.push(page.id);
     } catch (error) {
-      if (error.code === 'auth' || error.code === 'deadline') throw error;
+      if (error.code === 'auth' || error.code === 'blocked' || error.code === 'deadline') throw error;
       errors.push({ scope: page.id, code: error.code || 'site' });
     }
   }

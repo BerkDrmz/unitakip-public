@@ -114,6 +114,30 @@ test('a dropped session and a survey wall are both announced on their first chec
   assert.match(notice.item.body, /kendi tarayıcından girip ekrandaki formu tamamla/);
 });
 
+test('only ÜBYS login notices mention school credentials or e-Devlet, and denial replaces an unsent login warning', () => {
+  for (const [base_url, preset, isSchool] of [
+    ['https://ornek.org/', null, false],
+    ['https://classroom.google.com/', 'google-classroom', false],
+    ['https://ubys.bartin.edu.tr.example.org/', 'bartin-ubys', false],
+    ['https://ubys.bartin.edu.tr/ogrenci?track=private', 'bartin-ubys', true],
+  ]) {
+    const state = stateAt();
+    state.panelURL = 'https://panel.example';
+    state.sites = [{ id: 'x', type: 'webpages', base_url, preset }];
+    platformFailure(state, 'x', 'auth', now);
+    const message = Object.values(state.pending)[0].item.body;
+    assert.ok(message.includes('https://panel.example/#/baglan/x'));
+    assert.equal(/e-Devlet|okul hesabı/.test(message), isSchool);
+    assert.doesNotMatch(message, /track=private/);
+    platformFailure(state, 'x', 'blocked', now + 1);
+    platformFailure(state, 'x', 'blocked', now + 2);
+    assert.equal(Object.keys(state.pending).length, 1);
+    assert.doesNotMatch(Object.values(state.pending)[0].item.body, /baglan\/|e-Devlet|okul hesabı/);
+    platformRecovered(state, 'x', now + 3, { full: true });
+    assert.deepEqual(state.pending, {});
+  }
+});
+
 test('even a short login failure is announced once and a subsequent incident gets its own warning', async () => {
   const state = stateAt(); report(state, now);
   platformFailure(state, 'x', 'auth', now + HOUR); report(state, now + HOUR);

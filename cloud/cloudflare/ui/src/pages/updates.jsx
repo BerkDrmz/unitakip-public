@@ -19,15 +19,22 @@ export function articleURL(value) {
 }
 
 export function isWebSource(site) {
-  return Boolean(site.updates?.length || site.lastTest?.counts?.news || ["news", "page"].includes(site.trackingMode));
+  return Boolean(site.updates?.length || site.lastTest?.counts?.news || ["news", "page", "point"].includes(site.trackingMode));
 }
 
 export function entries(sites) {
+  const seen = new Map();
   return sites.flatMap(site => (site.updates || []).map(item => ({
     ...item,
     site,
     at: item.publishedAt || item.detectedAt || 0,
-  }))).sort((a, b) => b.at - a.at);
+  }))).sort((a, b) => b.at - a.at).filter(item => {
+    if (!item.story) return true;
+    const first = seen.get(item.story);
+    if (!first) { seen.set(item.story, item); return true; }
+    (first.sources ||= []).push({ id: item.site.id, name: item.site.name, url: articleURL(item.url) });
+    return false;
+  });
 }
 
 function UpdateRow({ item, now, compact = false }) {

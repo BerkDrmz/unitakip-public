@@ -18,27 +18,48 @@ Her sayfanın kendi dağ manzarası vardır ve ışığı İstanbul saatine gör
 
 ## Site ekleme
 
-**Siteler → Site ekle** bölümünde site adresini yapıştır ve **Ekle ve test et**’e bas. Kadran bilinen adreslerde uygun şablonu seçer. Herkese açık sitelerde aynı alan adındaki duyuru arşivini veya RSS/Atom akışını arar. Yapı tanınamazsa eklediğin adres genel sayfa olarak izlenir. Bağlantı testi otomatik çalışır ve kartta nelerin okunabildiğini gösterir.
+**Siteler → Site ekle** bölümünde site adresini yapıştır ve **Siteyi ekle** düğmesine bas. Kadran bilinen adreslerde uygun şablonu seçer. Herkese açık sitelerde aynı alan adındaki duyuru arşivini veya RSS/Atom akışını arar. Yapı tanınamazsa eklediğin adres genel sayfa olarak izlenir. Bağlantı testi otomatik çalışır ve kartta nelerin okunabildiğini gösterir.
 
 **Ayrıntılı ekle** penceresindeki **İsteğe bağlı ayarlar** bölümünde adı, bağlantı türünü ve izlenecek sayfaları düzenleyebilirsin. Sayfa adresleri aynı alan adında olmalı. İlk tam tarama mevcut içeriği kaydeder ve bildirimler sonraki değişikliklerle başlar. Site giriş istiyorsa kartta gösterilen oturum yenileme yolunu kullan.
 
 Yerel yapılandırmadan da site ekleyebilirsin. `config/config.yaml` dosyasındaki `platforms` bölümüne siteyi tanımla, gerekiyorsa `.venv/bin/unitakip login <site-id>` ile giriş yap ve bulut paketini yeniden yükle. Pakette yer alan yeni siteler panele eklenir.
 
+## Alternatif kaynakları bulma
+
+Kadran, mevcut ve yeni sitelerin herkese açık sayfalarında RSS ve Atom akışlarını, haber ve duyuru arşivlerini, yayıncının belirttiği kaynakları ve açık veri belgelerini arar. **Siteler** bölümünde siteyi seç. **Ayrıntılar** veya **Alternatifler** düğmesine basıp **Alternatif kaynaklar** listesini aç.
+
+- Uygun bir akış veya arşiv için **Takibe ekle** düğmesi adresi doldurur. Adresi kontrol edip **Ekle** ile onayla. Yeni kaynak ayrı bir site olarak kaydedilir ve bağlantısı test edilir. İlk sitenin ayarları ve geçmişi korunur.
+- Haricî kaynaklar ve API belgeleri tarayıcıda açılır. Bunlar farklı içerik sunabilir. Kadran bu bağlantılara kendiliğinden giriş yapmaz.
+- Site yanıt vermediğinde veya erişimi engellediğinde son 30 gün içinde bulunan bağlantılar önerilebilir. Kadran gerekirse tam tarama turu bittiğinde, istek hakkı kaldığında herkese açık ana sayfaya oturum bilgisi göndermeden bakar. Bu ek arama tur başına bir istekle ve aynı alan adı için 24 saatte bir denemeyle sınırlıdır.
+- Özel oturum içeriklerinden öneri üretilmez. Bir duyuru akışı kişisel notların veya ödevlerin yerini tutmaz. Yayıncı alternatif paylaşmamışsa liste boş kalabilir.
+
 ## Haberleri ve web sayfalarını takip etme
 
-**Siteler → Site ekle** yolunu aç. Herkese açık HTTPS adresini yapıştır, takip biçimini seçip **Ekle ve test et**’e bas. Adresin sonuna hesap anahtarı veya kişisel erişim kodu ekleme.
+**Siteler → Site ekle** yolunu aç. Herkese açık HTTPS adresini yapıştır, takip biçimini seçip **Siteyi ekle** düğmesine bas. Adresin sonuna hesap anahtarı veya kişisel erişim kodu ekleme.
 
 | Seçim | Ne zaman kullanılır? |
 | --- | --- |
 | Otomatik | Çoğu adres için buradan başla. Kadran okul şablonlarını, duyuruları, RSS ve Atom akışlarını ve haber başlıklarını arar. |
 | Haberler | Bir gazetenin, bölümün veya blogun haberlerini ayrı ayrı okumak istiyorsan seç. Doğrudan RSS ya da Atom adresini de verebilirsin. |
 | Sayfa | Örneğin bir kütüphanenin açılış saatlerini veya bir tablonun içeriğini izle. Metin değiştiğinde **Akış** sayfasında kısa bir fark özeti görürsün. |
+| Nokta | Yalnızca bir satırı izle. Sayfada bir kez geçen sabit bir ifade seç. |
 
 - Siteyi ekledikten sonra otomatik bağlantı testi çalışır. İlk başarılı tarama içerikleri sessizce kaydeder. Beklemek istemiyorsan **Bugün** veya **Siteler** sayfasındaki **Şimdi kontrol et** düğmesini kullan.
 - **Akış** sayfasında **Haberler** ve **Değişiklikler** sekmeleriyle içeriği ayırabilirsin. Bir haberi açtığında yayıncının sayfasına gidersin. Okul duyurularını **Duyurular** sayfasında bulursun.
 - E-posta varsayılan olarak açıktır. Çok sık güncellenen bir kaynak için **Siteler → Düzenle** altında **Haber ve sayfa değişikliklerini e-postayla bildir** seçimini kaldırabilirsin. Sonraki haberleri yine **Akış** sayfasında görürsün. Önceden sıraya giren postalar ve akademik bildirimler etkilenmez.
 - Akış başına bir taramada en fazla 30 haber alınır. Kontroller arasında çok hızlı yenilenen bir sitede eski haberler kaçabilir. Takip biçimini değiştirirsen ilk tarama yeni bir başlangıç kaydı oluşturur.
 - Site erişimi engelliyorsa veya içerik yalnızca JavaScript ile yükleniyorsa doğrudan yayıncının RSS veya Atom adresini dene. Oturum gerektiren bir sayfa için herkese açık haber takibi kullanılamaz.
+
+## Bağlantı, içerik ve takvim uyarıları
+
+- **Siteler → Site ekle → Nokta** ile herkese açık tek bir sayfada sabit bir ifade seç. Örneğin `Satış fiyatı` yazarsan ilk okuma sessiz kalır. Sonraki değişiklikler Akış’ta eski → yeni olarak görünür. E-posta seçeneği açıksa Gmail’e de gelir. İfade birden çok yerde geçerse veya kaybolursa son değer korunur.
+- **Siteler → Ayrıntılar → Site güvenilirliği** son 30 İstanbul takvim günündeki tam içerik okumalarının oranını gösterir. Eksik okumalar ve oturum sorunları sonucu etkiler. Yalnızca ölçülen kontroller sayılır. Üst üste hatalar tek kesinti sayılır.
+- **Bildirimler → Tümü → Kaçırdıklarım** bağlantı geri geldiğinde önceki tam okumadan beri fark edilen değişiklikleri gösterir. Yayın anı bilinmeyebilir. Son 30 günden site başına son dolu özet, en fazla sekiz site ve özet başına altı başlık gösterilir. Özet fazladan e-posta göndermez.
+- **Akış ve Duyurular** aynı herkese açık haberi veya duyuruyu kaynaklarıyla birleştirir. Başlıkla birlikte aynı bağlantı ya da yeterince ayırt edici başlıklarda aynı tarih veya metin aranır. Aynı turda iki kaynak bulunursa tek e-posta gelir. Sonraki 48 saatte eşleşen başka bir kaynak, ilgili kayıt bildirim geçmişinde duruyorsa ikinci e-posta göndermeden eklenir. Notlar, ödevler ve özel ders içerikleri ayrı kalır.
+- **Bugün → Ajanda** önümüzdeki yedi günde bilinen ders, sınav ve teslim saatlerini karşılaştırır. Çakışmalar hatırlatmalar açıksa toplu e-postayla da bildirilir. Aralarında en çok 30 dakika olan farklı teslim saatleri yalnızca panelde görünür. Tarihi veya saati kesin olmayan kayıtlar için tahmin yapılmaz.
+- **Dosyalar → Sessiz değişiklikler** aynı bağlantıdaki bir PDF’nin içeriği değiştiğinde görünür. Mevcut indirmelerin yanında, normal taramalardan kalan payla hesap genelinde altı saatte en fazla bir ek kontrol yapılır. Her sitede en fazla 12 uygun PDF sırayla kontrol edilir. Bu yüzden her dosya altı saatte bir kontrol edilmeyebilir. Ek kontrol aynı sitedeki doğrudan ve en fazla 1 MiB boyutundaki PDF’lerle sınırlıdır. En fazla 512 KiB olan dosyaların ilk iki sayfasının başı karşılaştırılabilir. Görsel taramalarda metin okunamayabilir. Değişiklik bulunduğunda normal bildirim kuyruğu kullanılır.
+
+Bu özellikler ek ücretli servis veya yapay zekâ anahtarı gerektirmez. Nokta takibi sayfanın normal taramasını kullanır. Desteklenen Bartın ÜBYS dönemlerinde ders çakışmaları için öğrenci takvimi istek payı kaldığında okunur. Başarılı takvim okuması altı saat boyunca yeniden kullanılır.
 
 ## Kadran’ı güncelleme
 

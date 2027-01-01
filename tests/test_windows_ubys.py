@@ -20,6 +20,7 @@ def test_windows_ubys_requires_consent_and_isolates_panel(monkeypatch, approve):
     browser, panel, school = MagicMock(), MagicMock(), MagicMock()
     browser.new_context.side_effect = [panel, school]
     school.pages = [MagicMock(url=helper.SCHOOL + "/student")]
+    school.request.get.return_value = MagicMock(status=200, headers={"content-type": "application/json"}, text=lambda: "0")
     entry = {"name": "sid", "value": "test", "path": "/", "expires": -1}
     school.cookies.return_value = [dict(entry, domain=helper.HOST), dict(entry, domain="other.test", value="exclude")]
     panel.request.post.return_value.json.return_value = {"ok": True, "step": "done"}
@@ -30,6 +31,7 @@ def test_windows_ubys_requires_consent_and_isolates_panel(monkeypatch, approve):
             helper.connect(browser)
         school.cookies.assert_not_called()
     calls = panel.request.post.call_args_list
+    school.request.get.assert_called_once_with(helper.SESSION_URL, max_redirects=0, timeout=10000)
     assert len(calls) == (2 if approve else 1)
     assert calls[-1].args == (origin + "/auth/logout",)
     assert all(call.kwargs["max_redirects"] == 0 for call in calls)

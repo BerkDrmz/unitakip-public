@@ -1,4 +1,10 @@
 import { ogrenNotice } from './ogren-notices.js';
+import { alternativeSources } from './alternatives.js';
+import { catchUps, siteReliability } from './monitor-history.js';
+import { linkStories, storySources } from './stories.js';
+import { scheduleConflicts } from './conflicts.js';
+import { pdfChanges } from './pdf-changes.js';
+import { pointSuggestions } from './point.js';
 import { nextCalendarProgram } from './calendar.js';
 import { examCalendarGroups, retakeChoices, saveRetakeSelection, unreadExamPrograms } from './exam-calendar.js';
 import { isClassroomURL } from './classroom.js';
@@ -351,9 +357,13 @@ export function dashboard(
     const login = classroom
       ? (classroomBridge?.receivedAt || classroomConnection(state, site, config)) && record?.error !== 'auth' ? 'ok' : 'missing'
       : credentialStatus(site, config.platforms?.[id], panelLogin(state, site, config.platforms?.[id]));
+    const test = state.siteTests?.[id];
+    const currentTest = test && !test.ok && test.at > Math.max(record?.lastSuccess || 0,
+      record?.lastConnectivityAt || 0, record?.healthIncident?.since || 0);
     const error =
       problems[id] ||
       (!site.paused && login === "missing" ? "auth" : null) ||
+      (!site.paused && currentTest && (test.code === "blocked" || !record?.error) ? test.code : null) ||
       record?.error ||
       null;
     const retryReason = site.paused || error ? null : record?.readRetry?.kind ||
@@ -380,7 +390,6 @@ export function dashboard(
       initialized: Boolean(record?.lastSuccess),
       counts,
     });
-    const test = state.siteTests?.[id];
     // Project only explicitly public items. Never expose the body of a logged-in
     // website, its extracted fields or the site's raw state to the news reader.
     const publicSource = site.origin === "panel" && site.type === "webpages" && !site.preset &&
@@ -410,6 +419,8 @@ export function dashboard(
       .slice(0, 100);
     sites.push({
       id,
+      alternatives: alternativeSources(state, site),
+      reliability: siteReliability(record),
       retrying: Boolean(retryReason), retryReason,
       name: site.name,
       url: publicURL,
@@ -425,6 +436,8 @@ export function dashboard(
       error,
       wants: site.wants || [],
       trackingMode: publicSource ? site.trackingMode || "auto" : "auto",
+      ...(publicSource && site.trackingMode === "point" ? { point: site.point } :
+        publicSource && site.pages?.length === 1 ? { pointSuggestions: pointSuggestions(items) } : {}),
       updatesMail: !publicSource || site.updatesMail !== false,
       updates,
       capabilities: { ...capabilities(site, { detectedAnnouncements: detected.size > 0 || test?.detectedAnnouncements,
@@ -451,6 +464,7 @@ export function dashboard(
             at: test.at,
             ok: Boolean(test.ok),
             code: test.code || null,
+            ...(["verified", "blocked", "login", "unknown"].includes(test.ubysSession) && { ubysSession: test.ubysSession }),
             items: test.items || 0,
             counts: showGrades ? test.counts || {} : Object.fromEntries(Object.entries(test.counts || {}).filter(([key]) => key !== "grades")),
             preview: (test.preview || []).filter(item => showGrades || item.kind !== "grades").slice(0, 8),
@@ -459,6 +473,7 @@ export function dashboard(
         : null,
     });
   }
+  linkStories(sites);
   const calendarGroups = examCalendarGroups(state);
   for (const { site, siteId, items } of calendarGroups) for (const item of items) {
     // Bölüm programındaki sınav kendi dersini taşır; genel dönem tarihlerinde ders yoktur, yayımlayanın adı yazılır.
@@ -489,7 +504,8 @@ export function dashboard(
     category: ["exam", "grade", "material"].includes(entry.category)
       ? entry.category
       : "other",
-    detail: short(entry.category === "grade" ? withoutClassRankDetail(entry.detail) : entry.detail, 1800),
+    detail: short(entry.category === "grade" ? withoutClassRankDetail(entry.detail) :
+      [storySources(entry, sites), entry.detail].filter(Boolean).join("\n"), 1800),
     detectedAt: entry.detectedAt || null,
     sentAt: entry.sentAt || null,
   }));
@@ -535,6 +551,9 @@ export function dashboard(
       .map(([key, at]) => ({ kind: key.split("/")[0], site: key.split("/")[1], at }))
       .sort((a, b) => a.at - b.at),
     usage: usageStatus(state, Date.now(), storage),
+    conflicts: scheduleConflicts(state, Date.now(), calendarGroups),
+    catchups: catchUps(state),
+    pdfChanges: pdfChanges(state),
     profile: { email: config.to },
     macProjectDirectory,
     liveEnabled,
@@ -687,7 +706,7 @@ export function siteAction(action, payload, state, config, now = Date.now()) {
   ensureSites(state, config, now);
   if (action === "save" || action === "pause" || action === "resume") {
     const site = action === "save"
-      ? saveSite(state, payload, now)
+      ? saveSite(state, payload, now, config)
       : setPaused(state, String(payload.id || ""), action === "pause", now);
     if (state.armed && !site.paused) {
       // İçeriği değişen ya da yeniden başlatılan site bir sonraki turu beklemesin.

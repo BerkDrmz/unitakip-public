@@ -23,7 +23,14 @@ export function FlowPage({ data, now, source }) {
           <Section key={day} title={day} note={`${rows.length} kayıt`}>
             {rows.map((x, i) => {
               const href = articleURL(x.url), Tag = href ? "a" : "div", Icon = x.kind === "news" ? Newspaper : FileText;
-              return <Reveal key={`${x.site.id}/${x.id}`} i={Math.min(i, 6)}><Tag className="row" {...(href && { href, target: "_blank", rel: "noopener noreferrer" })}><span className="ico"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span><span className="grow"><strong className="wrap-anywhere">{x.title || x.site.name}</strong><span className="dim small">{x.site.name}, {x.kind === "news" ? "haber" : "sayfa değişikliği"}{x.site.paused ? ", takip duraklatıldı" : ""}</span></span><span className="dim small whitespace-nowrap">{x.at ? relative(x.at, now) : ""}</span></Tag></Reveal>;
+              return <Reveal key={`${x.site.id}/${x.id}`} i={Math.min(i, 6)}><Tag className="row" {...(href && { href, target: "_blank", rel: "noopener noreferrer" })}><span className="ico"><Icon size={18} strokeWidth={1.75} aria-hidden="true" /></span><span className="grow"><strong className="wrap-anywhere">{x.title || x.site.name}</strong><span className="dim small">{x.site.name}, {x.kind === "news" ? "haber" : "sayfa değişikliği"}{x.site.paused ? ", takip duraklatıldı" : ""}</span></span><span className="dim small whitespace-nowrap">{x.at ? relative(x.at, now) : ""}</span></Tag>
+                {x.sources?.length > 0 && (
+                  <div className="dim small mb-3 flex flex-wrap items-center gap-x-3 wrap-anywhere">
+                    <span>Diğer kaynaklar</span>
+                    {x.sources.map(s => s.url ? <a key={s.id} className="py-2 underline underline-offset-4" href={s.url} target="_blank" rel="noopener noreferrer">{s.name}</a> : <span key={s.id}>{s.name}</span>)}
+                  </div>
+                )}
+              </Reveal>;
             })}
           </Section>
         ))}

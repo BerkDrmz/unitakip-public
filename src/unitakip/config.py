@@ -233,18 +233,22 @@ def _merge_local_sites(raw: dict, local_path: Path) -> None:
 def load_config(path: Path | None = None) -> AppConfig:
     path = path or default_config_path()
     root = path.parent.parent if path.parent.name == "config" else path.parent
-    load_dotenv(root / ".env")
+    # Örnek şablon proje sahibinin özel sitelerini ve sayfalarını içe aktarmamalı.
+    example = path.name == "config.example.yaml"
+    if not example:
+        load_dotenv(root / ".env")
     if not path.is_file():
         raise ConfigError(f"Yapılandırma bulunamadı: {path}. Önce `unitakip init` çalıştır.")
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        _merge_local_sites(raw, path.parent / LOCAL_SITES_FILE)
+        if not example:
+            _merge_local_sites(raw, path.parent / LOCAL_SITES_FILE)
         cfg = AppConfig.model_validate(raw)
-    except (yaml.YAMLError, ValidationError, AttributeError, TypeError) as exc:
-        raise ConfigError(f"Yapılandırma hatalı ({path}):\n{exc}") from exc
+    except (yaml.YAMLError, ValidationError, AttributeError, TypeError):
+        raise ConfigError(f"Yapılandırma hatalı ({path.name}). YAML biçimini ve alan türlerini kontrol et.") from None
 
     for pcfg in cfg.platforms.values():
-        if pcfg.pages_include:
+        if pcfg.pages_include and not example:
             inc = Path(pcfg.pages_include)
             inc = inc if inc.is_absolute() else root / inc
             if inc.is_file():
@@ -252,8 +256,8 @@ def load_config(path: Path | None = None) -> AppConfig:
                     extra = yaml.safe_load(inc.read_text(encoding="utf-8")) or []
                     known = {p.id for p in pcfg.pages}
                     pcfg.pages += [PageConfig.model_validate(p) for p in extra if p.get("id") not in known]
-                except (yaml.YAMLError, ValidationError, AttributeError) as exc:
-                    raise ConfigError(f"Sayfa listesi hatalı ({inc}): {exc}") from exc
+                except (yaml.YAMLError, ValidationError, AttributeError):
+                    raise ConfigError(f"Sayfa listesi hatalı ({inc.name}). Sayfa tanımlarını kontrol et.") from None
 
     data_dir = Path(os.environ.get("UNITAKIP_DATA_DIR") or cfg.data_dir).expanduser()
     if not data_dir.is_absolute():

@@ -10,7 +10,7 @@ import { TaskSheet, TestMailSheet } from "./components/sheets.jsx";
 import { CommandPalette } from "./components/command-palette.jsx";
 import { conserveData } from "./lib/display-budget.js";
 import { useLiveFavicon } from "./lib/live-favicon.js";
-import { dashboardDelay, validDashboard } from "./lib/dashboard-recovery.js";
+import { createDashboardRefresh, dashboardDelay, validDashboard } from "./lib/dashboard-recovery.js";
 import { discardPoster, rememberOpening } from "./lib/opening.js";
 import { loadDashboard, post, ERROR, SESSION_ENDED } from "./lib/api.js";
 import { ROUTES, setSites, siteList } from "./lib/meta.js";
@@ -295,8 +295,14 @@ function Dashboard({ data, refresh, onLogout }) {
           if (error.code !== "busy" || attempt === delays.length - 1) throw error;
         }
       }
+      const inspection = result?.inspection;
       notify(
-        name === "test"
+        inspection
+          ? inspection.ok ? "Site kaydedildi. Bağlantı doğrulandı."
+            : inspection.code === "auth" ? "Site kaydedildi. Bağlanmak için giriş yap."
+            : ["blocked", "network", "deadline", "maintenance"].includes(inspection.code)
+              ? "Site kaydedildi. Takip açıkken tekrar denenecek." : "Site kaydedildi. Ayrıntıları site kartında görebilirsin."
+          : name === "test"
           ? result.ok
             ? `Bağlantı testi başarılı: ${result.items} öğe okundu.`
             : "Bağlantı testi tamamlandı; sorunun ayrıntısı kartta."
@@ -420,16 +426,13 @@ export default function App() {
   const mounted = useRef(true);
   const sequence = useRef(0);
   const lastFetch = useRef(0);
-  const reading = useRef(null);
   const resumeAt = useRef(0);
   const [failures, setFailures] = useState(0);
   const lastInput = useRef(Date.now());
   const opened = useRef(false); // Panel bu sekmede açıldı mı: biten oturum ile ilk giriş ayrılsın.
 
-  const refresh = useCallback(async (signal) => {
-    if (signal?.aborted || (signal && reading.current && !reading.current.signal?.aborted)) return;
+  const readDashboard = useCallback(async (signal) => {
     const requestId = ++sequence.current;
-    reading.current = { requestId, signal };
     lastFetch.current = Date.now();
     try {
       const result = await loadDashboard(signal);
@@ -464,10 +467,10 @@ export default function App() {
         setError(e.message);
         setPhase((p) => (p === "ready" ? "ready" : "offline"));
       }
-    } finally {
-      if (reading.current?.requestId === requestId) reading.current = null;
     }
   }, []);
+  const refresh = useMemo(() => createDashboardRefresh(readDashboard), [readDashboard]);
+  const refreshAfterWrite = useCallback(() => refresh(undefined, "write"), [refresh]);
 
   useEffect(() => {
     mounted.current = true;
@@ -480,7 +483,7 @@ export default function App() {
   }, [refresh]);
 
   useEffect(() => {
-    const ended = () => refresh();
+    const ended = () => refresh(undefined, "session");
     window.addEventListener(SESSION_ENDED, ended);
     return () => window.removeEventListener(SESSION_ENDED, ended);
   }, [refresh]);
@@ -577,10 +580,10 @@ export default function App() {
           </div>
         </div>
       ) : phase === "login" ? (
-        <LoginPage onLogin={refresh} initialError={error} preview={PREVIEW} />
+        <LoginPage onLogin={refreshAfterWrite} initialError={error} preview={PREVIEW} />
       ) : (
         <>
-          <Dashboard data={data} refresh={refresh} onLogout={logout} />
+          <Dashboard data={data} refresh={refreshAfterWrite} onLogout={logout} />
           {(error || logoutFailed) && (
             <div
               role="alert"

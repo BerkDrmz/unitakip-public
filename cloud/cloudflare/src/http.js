@@ -69,11 +69,13 @@ export class SiteClient {
         }, Math.min(remaining, options.timeoutMs ?? 25000));
       });
       try {
+        if (/^https:\/\/[^/?#]+\/?$/i.test(target)) this.requestedHome = true;
         const pending = this.fetcher(target, {
           method, redirect: 'manual', signal: abort.signal,
           headers: { Accept: options.moodle ? 'application/json' : '*/*',
             'User-Agent': this.platform.user_agent || 'UniTakip/0.1 (personal read-only monitor)',
-            Cookie: cookieHeader(this.cookies, target, this.clock()),
+            ...(options.pdfProbe?.tag && { 'If-None-Match': options.pdfProbe.tag }),
+            ...(!options.publicIndex && { Cookie: cookieHeader(this.cookies, target, this.clock()) }),
             ...(options.payload ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
           ...(options.payload ? { body: new URLSearchParams(options.payload).toString() } : {}),
         });
@@ -81,11 +83,31 @@ export class SiteClient {
           if (abort.signal.aborted) void discard(result.body);
           return result;
         })]);
+        if (response.status === 429 || response.headers.has('retry-after')) this.retryLater = true;
+        // An optional file check may never follow a redirect, request a login
+        // or accept a partial response as a replacement for an archived PDF.
+        if (options.pdfProbe && response.status === 304) {
+          void discard(response.body);
+          return { status: 304 };
+        }
+        if (options.pdfProbe && response.status !== 200) throw new MonitorError('site', 'PDF kontrol edilemedi.');
+        if (response.status === 403 && response.headers.has('link')) this.observeHeader?.(target, response.headers.get('link'));
+        if (options.publicIndex && response.status !== 200) throw new MonitorError('site', 'Genel dizin okunamadı.');
+        // Tarayıcı doğrulaması ve herkese açık sayfadaki 403, oturumun düştüğünü göstermez.
+        // Engelleme yanıtının çerezleri ve içeriği takip durumuna geçmesin.
+        if (response.headers.get('cf-mitigated') === 'challenge' ||
+            (response.status === 403 && !response.headers.has('www-authenticate') &&
+              (this.platform.trackingMode || this.platform.type === 'webpages' && !this.platform.cookies?.length ||
+                new URL(target).origin === 'https://ubys.bartin.edu.tr'))) {
+          throw new MonitorError('blocked', 'Site otomatik kontrole erişim vermedi.');
+        }
         if ([401, 403].includes(response.status)) throw new MonitorError('auth', 'Yeniden giriş gerekiyor.');
         if ([301, 302, 303, 307, 308].includes(response.status)) {
           void discard(response.body);
           const location = response.headers.get('location');
-          if (!location || method !== 'GET' || ++redirects > 4) throw new MonitorError('auth', 'Giriş yönlendirmesi alındı.');
+          if (!location || method !== 'GET' || ++redirects > 4) {
+            throw new MonitorError(this.platform.trackingMode ? 'site' : 'auth', 'Yönlendirme tamamlanamadı.');
+          }
           const next = safeURL(new URL(location, target).href, this.platform.base_url);
           this.cookies = updateCookies(this.cookies, { 'set-cookie': response.headers.getSetCookie() }, target, this.clock());
           target = next;
@@ -100,17 +122,21 @@ export class SiteClient {
           this.failures = 0;
           return { status: response.status, url: target, headers: response.headers, text: '', pdf: true };
         }
-        const limit = (options.binary ? 20 : 8) * 1024 * 1024;
+        const limit = options.pdfProbe ? options.pdfProbe.limit : options.publicIndex ? 512 * 1024 : (options.binary ? 20 : 8) * 1024 * 1024;
         if (Number(response.headers.get('content-length')) > limit) throw new MonitorError('size', 'Yanıt boyutu sınırı aşıldı.');
         reader = response.body?.getReader();
         const bytes = reader ? await Promise.race([timeout, readBytes(reader, limit)]) : new Uint8Array();
-        this.cookies = updateCookies(this.cookies, { 'set-cookie': response.headers.getSetCookie() }, target, this.clock());
+        if (!options.pdfProbe) this.cookies = updateCookies(this.cookies, { 'set-cookie': response.headers.getSetCookie() }, target, this.clock());
         this.failures = 0;
         return { status: response.status, url: target, headers: response.headers, bytes,
           text: options.binary ? '' : new TextDecoder().decode(bytes) };
       } catch (error) {
         void discard(reader || response?.body);
         if (error instanceof MonitorError && error.code !== 'network') throw error;
+        // Sunucunun bekleme talebine saniyeler içinde tekrar istekle karşılık verme.
+        if (response?.status === 429 || response?.status === 503 && response.headers.has('retry-after')) {
+          throw new MonitorError('network', 'Site daha sonra tekrar kontrol edilecek.');
+        }
         if (this.clock() >= this.deadline - 20000) throw new MonitorError('deadline', 'Çalışma süresi doldu.');
         // Platformun kendi sınırı: yeniden denemek payı daha da tüketir ve "siteye ulaşılamıyor" diye yanlış uyarı üretir.
         if (/subrequest/i.test(String(error?.message || ''))) throw new MonitorError('quota', 'Cloudflare dış istek sınırına ulaşıldı.');

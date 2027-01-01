@@ -8,6 +8,7 @@ import { hash } from './hash.js';
 import { CLASSROOM_HOME, isClassroomURL } from './classroom.js';
 import { brokerToken } from './classroom-broker-client.js';
 import { validPublicTarget } from './web-announcements.js';
+import { pointLabel } from './point.js';
 
 export const CLASSROOM_SCRIPT_STALE = 3 * 60 * 60 * 1000;
 export const MAX_SITES = 12;
@@ -57,7 +58,7 @@ export { publicSiteURL } from './core.js';
 
 const slug = (value) => String(value || '').toLocaleLowerCase('tr').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i')
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, 28).replace(/-+$/, '') || 'site';
-export const validId = (id) => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(String(id || ''));
+export const validId = (id) => typeof id === 'string' && /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(id);
 export function presetForURL(base) {
   try { return PRESET_HOSTS[new URL(base).hostname] || null; } catch { return null; }
 }
@@ -286,10 +287,15 @@ export function effectiveSites(state, config) {
       // Feed discovery is only for public panel pages. Never use a local session or a preset to fetch news.
       const publicTracking = site.type === 'webpages' && site.origin === 'panel' && !site.preset && !bulletinSite(site) &&
         !localPages(site, local) && !credentials.cookies?.length && !credentials.token;
+      if (site.trackingMode === 'point' && (!publicTracking || presetForURL(site.base_url) ||
+          !pointLabel(site.point) || pages.length !== 1 || pages[0].kind !== 'page' || presetForURL(pages[0].url))) {
+        throw new MonitorError('config', 'Nokta takibi yalnızca herkese açık tek bir web sayfasında kullanılabilir.');
+      }
       active[site.id] = withGradeSource({
         ...Object.fromEntries(DEFINITION_KEYS.filter((key) => site[key] !== undefined).map((key) => [key, site[key]])),
         base_url: site.base_url, type: site.type, display_name: site.name, pages, ...credentials,
         ...(publicTracking ? { trackingMode: site.trackingMode || 'auto' } : {}),
+        ...(site.trackingMode === 'point' ? { point: site.point } : {}),
         auto_announcements: site.origin === 'panel' && !site.preset && (!publicTracking || !site.trackingMode || site.trackingMode === 'auto'),
         logged_out_markers: site.logged_out_markers || PRESETS[site.preset]?.logged_out_markers || [],
       }, config);
@@ -301,7 +307,14 @@ export function effectiveSites(state, config) {
 }
 
 /** Panelden gelen ekleme/düzenleme isteğini doğrular ve kayda uygular. */
-export function saveSite(state, payload, now = Date.now()) {
+export function saveSite(state, payload, now = Date.now(), config = {}) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) ||
+      (payload.id != null && !validId(payload.id)) ||
+      ['name', 'base_url', 'preset', 'type', 'trackingMode', 'point'].some(key => payload[key] != null && typeof payload[key] !== 'string') ||
+      ['pages', 'wants'].some(key => payload[key] !== undefined &&
+        (!Array.isArray(payload[key]) || payload[key].some(value => typeof value !== 'string')))) {
+    throw new MonitorError('config', 'Site adı, adresi veya sayfa listesi geçersiz.');
+  }
   state.sites ||= []; state.removedSites ||= {};
   const existing = payload.id ? state.sites.find((site) => site.id === payload.id) : null;
   if (payload.id && !existing) throw new MonitorError('config', 'Site bulunamadı.');
@@ -325,7 +338,7 @@ export function saveSite(state, payload, now = Date.now()) {
   // Yerel yapılandırmadan gelen sitelerin sayfaları (seçiciler, sayfa türleri) panelden ezilmez.
   const moved = existing && (existing.type !== type || !sameBase(existing.base_url, baseURL));
   const requestedMode = payload.trackingMode ?? (!moved && existing?.trackingMode || 'auto');
-  if (!['auto', 'news', 'page'].includes(requestedMode)) throw new MonitorError('config', 'Takip türü geçersiz.');
+  if (!['auto', 'news', 'page', 'point'].includes(requestedMode)) throw new MonitorError('config', 'Takip türü geçersiz.');
   const publicSource = !locked && !preset && type === 'webpages' && !bulletinSite({ base_url: baseURL });
   const trackingMode = publicSource ? requestedMode : 'auto';
   if (payload.updatesMail !== undefined && typeof payload.updatesMail !== 'boolean') {
@@ -339,6 +352,20 @@ export function saveSite(state, payload, now = Date.now()) {
   if (type === 'webpages') {
     pages = previous?.length && !rawPages ? previous : panelPages(baseURL, rawPages || [], previous, template.pages);
   }
+  let point;
+  if (requestedMode === 'point') {
+    const local = config.platforms?.[existing?.id || payload.slug];
+    const login = existing && !moved && panelLogin(state, existing, local);
+    if (!publicSource || presetForURL(baseURL) || pages.length !== 1 || pages[0].kind !== 'page' ||
+        presetForURL(pages[0].url) || /\.pdf$/i.test(new URL(pages[0].url).pathname) ||
+        (local && sameBase(local.base_url, baseURL) && (local.pages?.length || local.cookies?.length || local.token)) ||
+        login?.cookies?.length || login?.token) {
+      throw new MonitorError('config', 'Nokta takibi için giriş gerektirmeyen tek bir web sayfası seç.');
+    }
+    const samePage = !moved && previous?.length === 1 && pageKey(previous[0]) === pageKey(pages[0]);
+    point = pointLabel(payload.point === undefined && samePage ? existing.point : payload.point);
+    if (!point) throw new MonitorError('config', 'İzlemek istediğin satırdaki sabit ifadeyi yaz (2–80 karakter).');
+  }
   const duplicate = state.sites.find(site => site !== existing && (classroom
     ? isClassroomURL(site.base_url) : sameSource(site, type, baseURL, pages)));
   if (duplicate && (!existing || moved || rawPages)) {
@@ -349,7 +376,7 @@ export function saveSite(state, payload, now = Date.now()) {
     // Adres veya tür değiştiyse bu artık başka bir kaynaktır: eski sitenin kayıtları yeni içerikle
     // karşılaştırılırsa her şey "yeni/güncellendi" sayılır ve toplu bildirim gider. Kayıtlar sıfırlanır,
     // böylece ilk kontrol yeni eklenen bir sitedeki gibi sessiz başlangıç olur.
-    if (!moved && (existing.trackingMode || 'auto') !== trackingMode) {
+    if (!moved && ((existing.trackingMode || 'auto') !== trackingMode || existing.point !== point)) {
       // A mode switch is a new baseline even if all URLs stay the same.
       retirePages(state, existing, [], now);
       if (state.siteTests) delete state.siteTests[existing.id];
@@ -358,6 +385,8 @@ export function saveSite(state, payload, now = Date.now()) {
       if (state.siteTests) delete state.siteTests[existing.id];
     }
     Object.assign(existing, { name, base_url: baseURL, type, pages, wants, trackingMode, updatesMail, updatedAt: now });
+    if (point) existing.point = point;
+    else delete existing.point;
     if (moved) {
       for (const key of DEFINITION_KEYS) delete existing[key];
       existing.preset = preset;
@@ -368,7 +397,8 @@ export function saveSite(state, payload, now = Date.now()) {
     return existing;
   }
   if (state.sites.length >= MAX_SITES) throw new MonitorError('config', `En fazla ${MAX_SITES} site eklenebilir.`);
-  let id = validId(payload.slug) ? payload.slug : slug(preset ? preset.replace(/^bartin-/, '') : name);
+  if (payload.slug !== undefined && !validId(payload.slug)) throw new MonitorError('config', 'Site kimliği geçersiz.');
+  let id = payload.slug ?? slug(preset ? preset.replace(/^bartin-/, '') : name);
   if (id === 'system' || Object.hasOwn(Object.prototype, id)) id = 'site-' + id;
   if (preset === 'bartin-sanal') id = 'sanal';
   if (preset === 'bartin-ogreniyorum') id = 'ogreniyorum';
@@ -377,6 +407,7 @@ export function saveSite(state, payload, now = Date.now()) {
   if (taken.has(id) && preset) throw new MonitorError('config', 'Bu hazır site zaten ekli.');
   for (let n = 2; taken.has(id); n++) id = `${slug(name).slice(0, 25)}-${n}`;
   const site = { id, name, base_url: baseURL, type, preset, pages, wants, trackingMode, updatesMail, paused: false, origin: 'panel', createdAt: now, updatedAt: now };
+  if (point) site.point = point;
   if (template.logged_out_markers) site.logged_out_markers = template.logged_out_markers;
   delete state.removedSites[id];
   state.sites.push(site);
@@ -401,7 +432,12 @@ export function removeSite(state, id, now = Date.now()) {
 
 /** Bir siteye ait takip kayıtları, bekleyen bildirimler, dosya işleri ve son test sonucu. Arşiv ve geçmiş kalır. */
 export function clearSiteRecords(state, id) {
+  if (state.sourceHints) delete state.sourceHints[id];
   if (state.platforms) delete state.platforms[id];
+  if (state.loginPending) {
+    delete state.loginPending[id];
+    if (!Object.keys(state.loginPending).length) delete state.loginPending;
+  }
   for (const [key, change] of Object.entries(state.pending || {})) if (change.platform === id) delete state.pending[key];
   for (const [key, job] of Object.entries(state.fileJobs || {})) if (job.platform === id) delete state.fileJobs[key];
   if (state.siteTests) delete state.siteTests[id];

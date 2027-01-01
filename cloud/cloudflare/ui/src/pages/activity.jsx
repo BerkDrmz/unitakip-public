@@ -22,6 +22,21 @@ export function ActivityPage({ data, onTestMail, now }) {
   return (
     <Ground view="updates"><div className="flex flex-wrap gap-x-[clamp(32px,6vw,86px)] gap-y-12">
       <div className="min-w-0 flex-[999_1_560px] max-[640px]:basis-full">
+        {filter === "all" && data.catchups?.length > 0 && (
+          <Section title="Kaçırdıklarım" small className="mb-9">
+            <p className="dim small mb-2">Bağlantı geri geldiğinde son tam kontrole göre bulunan değişiklikler.</p>
+            {data.catchups.map(({ site, at, from, count, items }) => (
+              <details key={site} className="border-b border-rule py-2 wrap-anywhere">
+                <summary className="cursor-pointer py-2 font-medium">{platformLabel(site)} · {count} değişiklik</summary>
+                <p className="dim small">{longDay(from)} {time(from)} → {longDay(at)} {time(at)}</p>
+                <ul className="my-2 space-y-1 text-sm">
+                  {items.map((item, i) => <li key={i}>{[item.type === "new" ? "Yeni" : "Güncellendi", item.course, item.title].filter(Boolean).join(" · ")}</li>)}
+                </ul>
+                {count > items.length && <p className="dim small">ve {count - items.length} değişiklik daha</p>}
+              </details>
+            ))}
+          </Section>
+        )}
         {[...days].map(([day, rows]) => (
           <Section key={day} title={day} small className="mb-9">
             {rows.map((e, i) => {
@@ -36,7 +51,7 @@ export function ActivityPage({ data, onTestMail, now }) {
             })}
           </Section>
         ))}
-        {!list.length && <Nothing>{filter === "all" ? "Bir şey değiştiğinde burada ve e-posta kutunda görünecek." : "Bu türde bildirim yok."}</Nothing>}
+        {!list.length && !(filter === "all" && data.catchups?.length) && <Nothing>{filter === "all" ? "Bir şey değiştiğinde burada ve e-posta kutunda görünecek." : "Bu türde bildirim yok."}</Nothing>}
         {list.length > limit && <Button variant="line" onClick={() => setLimit(limit + STEP)}>Daha eskileri göster</Button>}
       </div>
       <Reveal as="aside" className="max-w-[420px] min-w-0 flex-[1_1_300px]"><h2 className="text-[26px]!">Bir şey değişirse haberin olur.</h2><p className="dim mt-3.5! mb-5!">Yeni ödevler, dosyalar, not değişiklikleri ve bağlantı uyarıları şu adrese gelir:</p><div className="text-[18px] font-medium wrap-anywhere">{data.profile.email}</div><p className="mt-2! mb-6!" style={{ color: data.pending ? "var(--t2)" : "var(--ink2)" }}>{data.pending ? `${data.pending} bildirim gönderilmeyi bekliyor` : "Bekleyen bildirim yok"}</p><Button variant="line" icon={Mail} onClick={onTestMail}>Deneme e-postası gönder</Button></Reveal>

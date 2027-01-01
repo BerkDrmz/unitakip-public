@@ -6,6 +6,7 @@ import {
   ChevronDown,
   CircleDashed,
   ClipboardCopy,
+  Crosshair,
   FileText,
   Globe,
   KeyRound,
@@ -57,6 +58,7 @@ const TRACKING_OPTIONS = [
   ["auto", "Otomatik", ScanSearch, "Okul siteleri tanınır. Diğer sitelerde RSS, Atom, başlıklar veya sayfa metni izlenir."],
   ["news", "Haberler", Newspaper, "RSS, Atom veya haber başlıkları aranır. Başlıklar ayrı okunamazsa sayfa metni izlenir."],
   ["page", "Sayfa", FileText, "Sayfadaki metin ve tablolar izlenir. Haber başlıkları ayrı kayıtlara bölünmez."],
+  ["point", "Nokta", Crosshair, "Herkese açık bir sayfada yalnızca seçtiğin satırın değişimini izle."],
 ];
 
 function hostname(value) {
@@ -81,6 +83,10 @@ const TEST_MESSAGES = {
     "Giriş gerekiyor",
     "Oturum yok veya süresi dolmuş. Site şifrenle panelden ya da bilgisayarındaki tarayıcıdan yeniden bağlanabilirsin.",
   ],
+  blocked: [
+    "Erişim engellendi",
+    "Sayfa tarayıcında açılabiliyor olsa da site Kadran’ın isteğini reddetti. Takip açıkken tekrar denenecek.",
+  ],
   site: [
     "Sayfa yapısı tanınmadı",
     "Sayfa okundu ama seçili bağlantı türü içeriği anlayamadı. Bu site için uyarlama gerekebilir.",
@@ -102,6 +108,11 @@ const TEST_MESSAGES = {
     "Çok fazla sayfa izleniyor",
     "Cloudflare ücretsiz planda tek çalışmada en fazla 50 dış istek yapılabilir. Bu site tek başına bu payı aşıyor; izlenen sayfa sayısını azalt (en fazla 40) ya da siteyi ikiye böl.",
   ],
+};
+
+const POINT_MESSAGES = {
+  site: ["İzlenen satır okunamadı", "Düzenle’den yalnızca tek bir satırda geçen sabit bir ifade seç. Eşleşme yoksa veya birden fazla satır eşleşirse önceki değer korunur."],
+  auth: ["Bu sayfa giriş istiyor", "Nokta takibi için herkese açık bir sayfa seç. Oturumla izlemek için Düzenle’den Otomatik veya Sayfa moduna geç."],
 };
 
 /** Hata kodu yerine giriş adımı gösterilecek durumlar. */
@@ -217,9 +228,9 @@ function AdaptationPanel({ site, code, unsupported, defaultOpen = false }) {
 }
 
 /* ------------------------------------------------------------------ Son test sonucu */
-function TestResult({ test, historical = false, initialized = false }) {
+function TestResult({ test, historical = false, initialized = false, point = false }) {
   if (!test) return null;
-  const message = test.code ? TEST_MESSAGES[test.code] : null;
+  const message = point && POINT_MESSAGES[test.code] || TEST_MESSAGES[test.code];
   const counts = Object.entries(test.counts || {}).filter(([, n]) => n > 0);
   return (
     <div className="rounded-2xl bg-wash/70 px-4 py-3.5" aria-live="polite">
@@ -231,7 +242,13 @@ function TestResult({ test, historical = false, initialized = false }) {
         <span className="text-xs text-ink-3">{relative(test.at)}</span>
         {test.items > 0 && <span className="text-xs text-ink-3">· {test.items} öğe okundu</span>}
       </p>
-      {message && !test.ok && !historical && <p className="mt-2 text-sm leading-relaxed text-ink-2">{message[1]}</p>}
+      {!historical && test.ubysSession === "verified" && (
+        <p className="mt-2 text-sm leading-relaxed text-ink-2">ÜBYS oturumu buluttan doğrulandı.</p>
+      )}
+      {message && !test.ok && !historical && <p className="mt-2 text-sm leading-relaxed text-ink-2">
+        {test.ubysSession === "login" ? "ÜBYS, Kadran’ın oturum kontrolünde yeniden giriş istedi. Bilgisayarda giriş yapmış olsan da bulut bağlantısı kurulamadı."
+          : test.ubysSession === "unknown" ? "ÜBYS oturumu doğrulanamadı. Biraz sonra bağlantıyı tekrar test et." : message[1]}
+      </p>}
       {counts.length > 0 && (
         <p className="mt-2 flex flex-wrap gap-1.5">
           {counts.map(([key, n]) => (
@@ -258,7 +275,7 @@ function TestResult({ test, historical = false, initialized = false }) {
         </div>
       )}
       {test.ok && test.counts?.pageChanges > 0 && !test.counts?.announcements && !test.counts?.news && (
-        <p className="mt-2 text-sm text-ink-3">Sayfa metni izleniyor. Değişiklikler sayfa bazında bildirilir.</p>
+        <p className="mt-2 text-sm text-ink-3">{point ? "İfade tek satırla eşleşti. Sadece bu satır izleniyor." : "Sayfa metni izleniyor. Değişiklikler sayfa bazında bildirilir."}</p>
       )}
       {test.ok && test.items > 0 && !initialized && (
         <p className="mt-2 text-sm text-ink-3">İlk tarama mevcut içeriği kaydeder. Bildirimler sonraki değişikliklerle başlar.</p>
@@ -273,6 +290,67 @@ function TestResult({ test, historical = false, initialized = false }) {
 const needsReconnect = site => !site.paused && site.type !== "classroom" && needsLogin(site);
 
 /* ------------------------------------------------------------------ Site kartı */
+const SOURCE_LABELS = { feed: "RSS / Atom", archive: "Duyuru veya haber sayfası", docs: "Veri ve API belgeleri", source: "Duyuru kaynağı" };
+
+function SiteReliability({ value }) {
+  if (!value) return <p className="mt-2 text-xs text-ink-3">Site güvenilirliği · Henüz ölçüm yok</p>;
+  const { success, failed, incidents, days } = value;
+  const total = success + failed;
+  const rate = (100 * success / total).toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+  return (
+    <details className="mt-2 text-sm text-ink-2">
+      <summary className="cursor-pointer py-2 font-medium">Site güvenilirliği · %{failed && rate === "100" ? "99,9+" : rate} başarılı okuma</summary>
+      <p className="text-xs leading-relaxed">
+        Son 30 günde {days} gün ölçüldü. {total} kontrolden {success} tanesi tam, {failed} tanesi eksik veya başarısız.
+        {" "}{incidents} kesinti başladı{value.since ? ", sonuncusu sürüyor" : ""}.
+        {" "}Bu oran Kadran’ın içerik okuyabilmesini gösterir. Oturum sorunları da dahildir.
+      </p>
+    </details>
+  );
+}
+
+function Alternatives({ site, code, onSelect, busy }) {
+  const { links = [], checkedAt } = site.alternatives || {};
+  const problem = ["blocked", "network", "site", "partial", "maintenance", "size"].includes(code);
+  if (!links.length && (!problem || site.paused)) return null;
+  return (
+    <details className="mt-4 rounded-2xl border border-rule px-4 py-3" open={problem}>
+      <summary className="cursor-pointer text-sm font-semibold">
+        Alternatif kaynaklar{links.length ? " (" + links.length + ")" : ""}
+      </summary>
+      {!links.length ? (
+        <p className="mt-2 text-sm text-ink-2">
+          Henüz uygun bir bağlantı bulunamadı. {checkedAt ? "Ana sayfa da kontrol edildi." : "Takip açıkken Kadran yayımlanan bağlantıları kendisi arar."}
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 text-xs text-ink-3">Öneriler aynı içeriği kapsamayabilir. Birini eklersen mevcut takip korunur.</p>
+          <ul className="mt-2 divide-y divide-rule">
+            {links.map(({ url, kind, via, addable }) => (
+              <li key={url} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div className="min-w-0 flex-1 basis-44">
+                  <span className="block text-sm font-medium">{SOURCE_LABELS[kind]}</span>
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="block py-1 text-xs text-accent underline underline-offset-2 wrap-anywhere">
+                    {url.replace(/^https:\/\//, "")} <ArrowUpRight className="inline size-3" aria-hidden />
+                  </a>
+                  <span className="block text-xs text-ink-3">
+                    {via === "reference" ? "X’te takip edip zili açabilirsin." : via === "home" ? "Ana sayfada bulundu." : "Sayfada bulundu."}
+                    {!addable && " Yalnızca tarayıcıda açılır."}
+                  </span>
+                </div>
+                {addable && <Button size="sm" variant="outline" icon={Plus} disabled={busy}
+                  onClick={() => onSelect({ url, name: site.name.slice(0, 46) + (kind === "feed" ? " · Akış" : " · Duyurular") })}>
+                  Takibe ekle
+                </Button>}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </details>
+  );
+}
+
 function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onTogglePause, onRemove, projectDirectory }) {
   const failedTest = siteTestFailure(site);
   const health = platformHealth({ ...site, error: site.error || failedTest, initialized: Boolean(site.lastSuccess) }, active);
@@ -282,13 +360,15 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
   );
   const wantedMissing = (site.wants || []).filter((key) => unsupported.includes(key));
   const code = site.error || failedTest || (needsReconnect(site) ? "auth" : null);
-  const login = needsLogin(site);
+  const point = site.trackingMode === "point";
+  const problemMessage = point && POINT_MESSAGES[code] || TEST_MESSAGES[code];
+  const login = !point && needsLogin(site);
   const classroom = site.type === "classroom";
   const problem = Boolean(code && !login) || wantedMissing.length > 0;
   const [showAdapt, setShowAdapt] = useState(false);
-  const adaptable = !classroom && (problem || showAdapt);
+  const adaptable = !point && !classroom && code !== "blocked" && (problem || showAdapt);
 
-  const web = isWebSource(site);
+  const web = point || isWebSource(site);
   const news = site.updates?.some(item => item.kind === "news") || site.lastTest?.counts?.news;
   const testVisible = highlight || failedTest;
   const announcements = site.announcements || [];
@@ -316,7 +396,7 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
                 <span>Adres yok</span>
               )}
               <span aria-hidden>·</span>
-              <span>{web ? (news || site.trackingMode === "news" ? "Haber takibi" : "Sayfa takibi") : TYPE_LABEL[site.type] || site.type}</span>
+              <span>{point ? "Nokta takibi" : web ? (news || site.trackingMode === "news" ? "Haber takibi" : "Sayfa takibi") : TYPE_LABEL[site.type] || site.type}</span>
               {site.preset && (
                 <>
                   <span aria-hidden>·</span>
@@ -345,20 +425,23 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
           {site.retryReason === "session" ? " · Site giriş istedi. Oturum otomatik olarak tekrar kontrol edilecek."
             : site.retryReason === "structure" ? " · İçerik yeniden okunacak. Son kayıtlar korunuyor."
             : site.retrying ? " · Geçici bağlantı sorunu. Son kayıtlar korunuyor." : site.partialCount ? ` · ${site.partialCount} bölüm okunamadı` : ""}
-          {site.type === "webpages" && site.pagesCount ? ` · ${site.pagesCount} sayfa izleniyor` : ""}
+          {site.type === "webpages" && site.pagesCount ? ` · ${site.pagesCount} sayfa` : ""}
         </p>
+
+        <SiteReliability value={site.reliability} />
+        <Alternatives site={site} code={code} busy={Boolean(busy)} onSelect={suggestion => onEdit({ suggestion })} />
 
         {web ? (
           <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-wash/70 px-3 py-2">
-            <Rss className="size-4 shrink-0 text-accent" aria-hidden />
-            <p className="min-w-0 flex-1 text-sm text-ink-2">
-              {site.updates?.length
+            {point ? <Crosshair className="size-4 shrink-0 text-accent" aria-hidden /> : <Rss className="size-4 shrink-0 text-accent" aria-hidden />}
+            <p className="min-w-0 flex-1 text-sm wrap-anywhere text-ink-2">
+              {point ? <><strong className="block font-medium">{site.point}</strong>{site.updates?.[0]?.body || "İlk eşleşme bekleniyor."}</> : site.updates?.length
                 ? `${site.updates.length} kayıt`
                 : "İlk başarılı taramadan sonra kayıtlar burada görünür."}
               {site.updatesMail === false && <span className="block text-xs text-ink-3">Haber ve değişiklik e-postaları kapalı</span>}
             </p>
             {site.updates?.length > 0 && (
-              <Button size="sm" variant="ghost" onClick={() => navigate("siteler/haberler/" + encodeURIComponent(site.id))}>Haberleri aç</Button>
+              <Button size="sm" variant="ghost" onClick={() => navigate("siteler/haberler/" + encodeURIComponent(site.id))}>{point ? "Kaydı aç" : "Haberleri aç"}</Button>
             )}
           </div>
         ) : (
@@ -409,7 +492,7 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
         {site.lastTest && busy !== "test" && (
           <details key={site.lastTest.at} className="mt-2" open={Boolean(testVisible)}>
             <summary className="cursor-pointer py-2 text-sm font-medium text-ink-2">Son bağlantı testi</summary>
-            <TestResult test={site.lastTest} initialized={Boolean(site.lastSuccess)} historical={Boolean(site.lastTest?.at && site.lastSuccess > site.lastTest.at)} />
+            <TestResult test={site.lastTest} point={point} initialized={Boolean(site.lastSuccess)} historical={Boolean(site.lastTest.at && site.lastSuccess > site.lastTest.at || !site.lastTest.ok && !failedTest)} />
           </details>
         )}
 
@@ -436,7 +519,7 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
           >
             {site.paused ? "Sürdür" : "Duraklat"}
           </Button>
-          {!classroom && !adaptable && (
+          {!point && !classroom && !adaptable && code !== "blocked" && (
             <Button variant="ghost" size="icon-sm" className="pointer-coarse:min-w-11" icon={Sparkles} aria-label="Uyarlama promptu" title="Uyarlama promptu" onClick={() => setShowAdapt(true)} />
           )}
           <Button variant="danger" size="icon-sm" icon={Trash2} aria-label="Kaldır" title="Kaldır" disabled={Boolean(busy)} onClick={() => onRemove(site)} className="ml-auto pointer-coarse:min-w-11" />
@@ -444,14 +527,14 @@ function SiteCard({ site, active, busy, highlight, navigate, onTest, onEdit, onT
       </div>
       {(code || wantedMissing.length > 0) && (
         <div className={"mt-4 min-w-0 space-y-3"}>
-          {code && !site.paused && (
+          {code && !site.paused && !((point || code === "blocked") && failedTest === code) && (
             <div className={cn("rounded-2xl px-4 py-3.5", login ? "bg-hot-soft/60" : "bg-warm-soft/60")} role="note">
               <p className={cn("flex items-center gap-2 text-sm font-semibold", login ? "text-hot" : "text-warm")}>
                 {login ? <KeyRound className="size-4" aria-hidden /> : <TriangleAlert className="size-4" aria-hidden />}
-                {(TEST_MESSAGES[code] || ["Kontrol gerekli"])[0]}
+                {problemMessage?.[0] || "Kontrol gerekli"}
               </p>
               <p className="mt-1 text-sm leading-relaxed text-ink-2">
-                {(TEST_MESSAGES[code] || [null, "Son kontrolde bir sorun oluştu. Bağlantıyı test ederek ayrıntıyı görebilirsin."])[1]}
+                {problemMessage?.[1] || "Son kontrolde bir sorun oluştu. Bağlantıyı test ederek ayrıntıyı görebilirsin."}
               </p>
               {login && !classroom && (
                 <>
@@ -524,19 +607,44 @@ function Field({ label, hint, children, htmlFor }) {
 const inputClass =
   "block w-full rounded-2xl border border-rule-strong bg-paper px-3.5 py-2.5 text-base text-ink placeholder:text-ink-3/70 disabled:bg-wash disabled:text-ink-3";
 
-function SiteSheet({ site, presets, onClose, onSave }) {
+function pointError(value) {
+  return value.trim().length < 2 || !/\p{L}/u.test(value) ? "İzlemek istediğin satırdan en az iki karakterlik sabit bir ifade yaz." : "";
+}
+
+function PointField({ value, onChange, suggestions = [], quick = false }) {
+  const id = quick ? "new-point" : "site-point";
+  return (
+    <div className="mt-4 min-w-0">
+      <label htmlFor={id} className="mb-2 block font-medium">İzlenecek ifade</label>
+      <input id={id} className={quick ? "field" : inputClass} value={value} autoComplete="off"
+        required maxLength={80} minLength={2} placeholder="Örn. Son başvuru" aria-describedby={id + "-hint"}
+        onChange={e => onChange(e.target.value)} />
+      <p id={id + "-hint"} className={quick ? "dim mt-2!" : "mt-2 text-sm leading-relaxed text-ink-2"}>
+        Tek bir satırdaki sabit metni yaz. Örneğin “Son başvuru” yazarsan aynı satırdaki tarih değişince haberin olur.
+      </p>
+      {suggestions.length > 0 && <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="text-xs text-ink-3">Önceki okumadan</span>
+        {suggestions.map(label => <button key={label} type="button" onClick={() => onChange(label)}
+          className="min-h-11 max-w-full rounded-2xl border border-rule px-3 py-2 text-sm wrap-anywhere hover:bg-wash">{label}</button>)}
+      </div>}
+    </div>
+  );
+}
+
+function SiteSheet({ site, suggestion, presets, onClose, onSave }) {
   const editing = Boolean(site);
   const locked = editing && site.origin !== "panel";
   const pagesLocked = locked || (editing && site.localPages);
   const available = presets.filter((p) => !p.added);
   const [preset, setPreset] = useState(site?.preset || null);
-  const [name, setName] = useState(site?.name || "");
-  const initialURL = site?.editURL || site?.url || "";
+  const [name, setName] = useState(site?.name || suggestion?.name || "");
+  const initialURL = site?.editURL || site?.url || suggestion?.url || "";
   const [url, setUrl] = useState(initialURL);
   const addressChanged = editing && url.trim() !== initialURL;
   const initialType = site?.type === "classroom" ? "webpages" : site?.type || "";
   const [type, setType] = useState(initialType);
   const [mode, setMode] = useState(site?.trackingMode || "auto");
+  const [point, setPoint] = useState(site?.point || "");
   const [updatesMail, setUpdatesMail] = useState(site?.updatesMail !== false);
   const host = hostname(url);
   const matchedPreset = host && presets.find(item => item.url && hostname(item.url) === host);
@@ -583,6 +691,10 @@ function SiteSheet({ site, presets, onClose, onSave }) {
       setError("Eklemek istediğin sitenin adresini yaz.");
       return;
     }
+    if (trackingMode === "point") {
+      if (pointError(point)) return setError(pointError(point));
+      if (pages.split(/\n/).filter(line => line.trim()).length > 1) return setError("Nokta takibi için İzlenecek sayfalar alanında tek adres bırak.");
+    }
     setBusy(true);
     try {
       await onSave({
@@ -594,7 +706,8 @@ function SiteSheet({ site, presets, onClose, onSave }) {
         ...(type !== "moodle" && !pagesLocked && (!editing || editedPages !== null)
           ? { pages: pages.split(/\s*\n\s*/).map((v) => v.trim()).filter(Boolean) }
           : {}),
-        ...(canChooseMode ? { trackingMode, updatesMail } : {}),
+        ...(canChooseMode ? { trackingMode, updatesMail } : site?.trackingMode === "point" ? { trackingMode: "auto" } : {}),
+        ...(trackingMode === "point" ? { point: point.trim() } : {}),
         wants: academic ? wants : [],
       });
     } catch (err) {
@@ -605,7 +718,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
 
   return (
     <Sheet
-      title={editing ? `${site.name} sitesini düzenle` : "Yeni site ekle"}
+      title={editing ? `${site.name} sitesini düzenle` : suggestion ? "Alternatif kaynağı ekle" : "Yeni site ekle"}
       onClose={() => !busy && onClose()}
       footer={
         <>
@@ -619,6 +732,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
       }
     >
       <form id="site-form" onSubmit={submit} onChange={() => error && setError("")} className="space-y-6" noValidate>
+        {suggestion && <p className="text-sm text-ink-2">Ekle’ye bastığında bu adres ayrı bir site olarak kontrol edilecek. Eski sitenin kayıtları değişmeyecek.</p>}
         <Field
           label="Site adresi"
           htmlFor="site-url"
@@ -639,7 +753,10 @@ function SiteSheet({ site, presets, onClose, onSave }) {
             autoComplete="off"
             spellCheck={false}
             placeholder="https://ornek.com/haberler"
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              if (editing && !addressChanged) setPoint("");
+            }}
           />
         </Field>
 
@@ -652,7 +769,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
         {canChooseMode && (
           <fieldset>
             <legend className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">Takip biçimi</legend>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {TRACKING_OPTIONS.map(([id, label, Icon]) => (
                 <label key={id} className={cn(
                   "flex cursor-pointer flex-col items-center gap-2 rounded-xl border px-1 py-3 text-xs font-medium transition-colors sm:text-sm",
@@ -669,6 +786,8 @@ function SiteSheet({ site, presets, onClose, onSave }) {
             <p id="tracking-hint" className="mt-2 text-sm leading-relaxed text-ink-2">
               {TRACKING_OPTIONS.find(([id]) => id === trackingMode)?.[3]}
             </p>
+            {trackingMode === "point" && <PointField value={point} onChange={setPoint}
+              suggestions={!addressChanged && pages === initialPages ? site?.pointSuggestions : []} />}
             <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 border-t border-rule pt-3 text-sm font-medium">
               <input type="checkbox" name="updatesMail" checked={updatesMail} disabled={busy}
                 aria-describedby="updates-mail-hint" onChange={event => setUpdatesMail(event.target.checked)}
@@ -755,6 +874,7 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                 hint={
                   pagesLocked
                     ? "Sayfa listesi bilgisayarındaki yapılandırmadan geliyor; orada düzenlenir."
+                    : trackingMode === "point" ? "Tek bir adres yaz veya yukarıdaki site adresini izlemek için boş bırak."
                     : "Aynı siteden en fazla 10 adres ekleyebilirsin. Her satıra tam adres veya /duyurular gibi bir yol yaz. Boş bırakırsan site varsayılanları kullanılır."
                 }
               >
@@ -763,11 +883,11 @@ function SiteSheet({ site, presets, onClose, onSave }) {
                 ) : (
                   <textarea
                     id="site-pages"
-                    rows={3}
+                    rows={trackingMode === "point" ? 1 : 3}
                     className={cn(inputClass, "font-mono text-xs leading-relaxed")}
                     value={pages}
                     spellCheck={false}
-                    placeholder={"https://obs.ornek-universite.edu.tr/duyurular\nhttps://obs.ornek-universite.edu.tr/takvim"}
+                    placeholder={trackingMode === "point" ? "/takvim" : "https://obs.ornek-universite.edu.tr/duyurular\nhttps://obs.ornek-universite.edu.tr/takvim"}
                     onChange={(e) => setEditedPages(e.target.value)}
                   />
                 )}
@@ -887,6 +1007,7 @@ const GOOGLE_RESULTS = {
 function AddSite({ presets, onSave, onDetailed }) {
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState("auto");
+  const [point, setPoint] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const host = hostname(url);
@@ -896,11 +1017,15 @@ function AddSite({ presets, onSave, onDetailed }) {
     e.preventDefault();
     if (busy) return;
     if (!url.trim()) return setError("Eklemek istediğin sitenin adresini yaz.");
+    if (!known && mode === "point" && pointError(point)) return setError(pointError(point));
     setError("");
     setBusy(true);
     try {
-      await onSave({ name: "", base_url: url.trim(), pages: [], ...(known ? {} : { trackingMode: mode, updatesMail: true }), wants: [] });
+      await onSave({ name: "", base_url: url.trim(), pages: [], ...(known ? {} : { trackingMode: mode, updatesMail: true }),
+        ...(!known && mode === "point" ? { point: point.trim() } : {}), wants: [] });
       setUrl("");
+      setPoint("");
+      setMode("auto");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -914,10 +1039,13 @@ function AddSite({ presets, onSave, onDetailed }) {
           aria-invalid={Boolean(error)} aria-describedby={error ? "site-url-error" : "site-url-help"} onChange={(e) => { setUrl(e.target.value); setError(""); }} />
       </label>
       {error && <p id="site-url-error" role="alert" className="mt-3!" style={{ color: "var(--t1)" }}>{error}</p>}
-      <p id="site-url-help" className="dim mt-3! mb-5!">Ders sitesi, haber akışı veya herkese açık bir sayfa ekleyebilirsin. Bağlantı eklenince otomatik test edilir.</p>
-      {known ? <p className="dim">Bu adresin takip biçimi hazır, seçmen gerekmiyor.</p> : <Tabs plain label="Takip biçimi" items={[["auto", "Otomatik"], ["news", "Haberler"], ["page", "Sayfa"]]} value={mode} onChange={setMode} />}
+      <p id="site-url-help" className="dim mt-3! mb-5!">Kadran sayfayı kontrol eder. Giriş gerekiyorsa bağlantı adımını gösterir.</p>
+      {known ? <p className="dim">Bu adresin takip biçimi hazır, seçmen gerekmiyor.</p>
+        : <Tabs plain label="Takip biçimi" className="max-sm:[&_button]:px-2! max-sm:[&_button]:text-sm!"
+          items={TRACKING_OPTIONS} value={mode} onChange={setMode} />}
+      {!known && mode === "point" && <PointField quick value={point} onChange={value => { setPoint(value); setError(""); }} />}
       <div className="mt-6 flex flex-wrap gap-2.5">
-        <Pill type="submit" icon={busy ? RefreshCw : Plus} busy={busy} disabled={busy}>{busy ? "Ekleniyor" : "Ekle ve test et"}</Pill>
+        <Pill type="submit" icon={busy ? RefreshCw : Plus} busy={busy} disabled={busy}>{busy ? "Kontrol ediliyor" : "Siteyi ekle"}</Pill>
         <Pill variant="line" onClick={onDetailed}>Ayrıntılı ekle</Pill>
       </div>
     </form>
@@ -959,10 +1087,14 @@ export function SitesPage({ data, now, active, onSiteAction, navigate, routePara
   };
   const pause = (site) => run(site, "pause", site.paused ? "resume" : "pause", { id: site.id });
   const save = async (payload) => {
-    const result = await onSiteAction("save", payload, { throwOnError: true, retryBusy: true });
+    const result = await onSiteAction("save", { ...payload, inspect: true }, { throwOnError: true, retryBusy: true });
     if (result?.site) {
       setLink("siteler", { sel: result.site });
-      void test({ id: result.site }, { retryBusy: true });
+      if (!result.inspection) void test({ id: result.site }, { retryBusy: true }); // Önceki Worker sürümü
+      else if (payload.trackingMode === "point" || ["auth", "classroom_setup", "classroom_waiting", "classroom_policy"].includes(result.inspection.code)) {
+        setHighlight(result.site);
+        setDetail(result.site);
+      }
     }
     return result;
   };
@@ -1029,11 +1161,13 @@ export function SitesPage({ data, now, active, onSiteAction, navigate, routePara
       )}
       {editing && (
         <SiteSheet
-          site={editing === "new" ? null : editing}
+          site={editing === "new" || editing.suggestion ? null : editing}
+          suggestion={editing.suggestion}
           presets={presets}
           onClose={() => setEditing(null)}
           onSave={async (payload) => {
             const result = await save(payload);
+            if (editing.suggestion && result?.site) setDetail(result.site);
             setEditing(null);
             return result;
           }}

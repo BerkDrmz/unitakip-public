@@ -204,6 +204,7 @@ function run(config, cipher) {
       rememberClient(state, name, client);
       state.platforms[name].error = error.code || 'site';
       if (error.code === 'auth') queueNotice(state, `auth/${name}`, name, 'Yeniden giriş gerekli', `${platform.display_name}: oturum kapandı. Mac'te yeniden giriş yapıp bulut kimlik bilgilerini güncelle.`, started);
+      else if (error.code === 'blocked') queueNotice(state, `error/${name}`, name, 'Otomatik erişim engellendi', 'Önceki kayıtlar korundu. Sonraki kontrolde yeniden denenecek.', started);
       else if (error.code !== 'deadline') queueNotice(state, `error/${name}`, name, 'Platform kontrolü başarısız', error.code === 'network' ? 'Siteye ağ bağlantısı kurulamadı. Sonraki kontrolde yeniden denenecek.' : 'Bakım veya site yapısı değişikliği olabilir. Önceki takip kayıtları korundu.', started);
     }
     const last = state.platforms[name]?.lastSuccess;

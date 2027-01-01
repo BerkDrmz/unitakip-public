@@ -7,6 +7,7 @@ import { clean, relative, shortDate } from "../lib/format.js";
 import { healthColor, platformHealth, platformLabel } from "../lib/meta.js";
 import { latestAnnouncements, latestNotifications } from "../lib/today.js";
 import { Fold, Ground, Nothing } from "../ufuk/ground.jsx";
+import { ConflictStrip } from "../ufuk/components/ConflictStrip.jsx";
 import { Count, Reveal } from "../ufuk/components/motion.jsx";
 import { Mark } from "../ufuk/components/shell.jsx";
 import { Button } from "../ufuk/components/ui/primitives.jsx";
@@ -55,6 +56,7 @@ export function TodayPage({ data, tasks, active, now }) {
           <Button as="a" size="sm" variant="line" href={!active ? "#/ayarlar" : reconnect ? `#/baglan/${encodeURIComponent(reconnect.id)}` : "#/siteler"}>{!active ? "Takibi aç" : reconnect ? "Bağlan" : "Ayrıntılar"}</Button>
         </Reveal>
       )}
+      <ConflictStrip conflicts={data.conflicts} now={now} />
       <div className="stats">
         {stats.map(([href, n, text], i) => <Reveal key={text} i={i}><a href={href} className="block"><b>{n}</b><span className="dim mt-3 block">{text}</span></a></Reveal>)}
       </div>

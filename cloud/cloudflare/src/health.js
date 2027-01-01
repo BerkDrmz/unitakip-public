@@ -17,6 +17,7 @@ const reasons = {
   classroom_sync: 'Classroom aktarımı bir süredir gelmiyor',
   classroom_policy: 'Google Classroom API erişimi reddedildi',
   auth: 'Yeniden giriş gerekiyor', network: 'Siteye ulaşılamıyor',
+  blocked: 'Site otomatik kontrole erişim vermedi',
   partial: 'Bazı bölümler okunamadı', maintenance: 'Site bakımda',
   deadline: 'Kontrol süresi doldu', config: 'Site yapılandırması geçersiz',
   size: 'Sayfa boyutu sınırı aşıldı', site: 'Site kontrolünde hata var',
@@ -38,7 +39,7 @@ export const DUE_KINDS = new Set(['assignment', 'quiz', 'event', 'exam']);
  * Duraklatılmamış sitelerde son tarihi [from, to) aralığında olan ödev ve sınavlar, tarihe göre sıralı.
  * Moodle aynı ödev için "… teslim tarihi" adlı ikinci bir takvim etkinliği yayımlayabilir; o tekrar atlanır.
  */
-export function deadlines(state, sites, from, to) {
+export function deadlines(state, sites, from, to, calendarGroups) {
   const due = [];
   for (const site of sites) if (!site.paused) {
     if (bulletinSite(site)) continue;
@@ -49,7 +50,7 @@ export function deadlines(state, sites, from, to) {
       due.push({ site: site.name, siteId: site.id, item: isUbysOnlineExam(item) ? { ...item, kind: 'exam' } : item });
     }
   }
-  for (const { site, siteId, items } of examCalendarGroups(state, sites)) for (const item of items) {
+  for (const { site, siteId, items } of calendarGroups ?? examCalendarGroups(state, sites)) for (const item of items) {
     if (item.dueAt >= from && item.dueAt < to) due.push({ site, siteId, item });
   }
   due.sort((a, b) => a.item.dueAt - b.item.dueAt || (a.item.kind === 'event') - (b.item.kind === 'event'));
@@ -79,12 +80,13 @@ export const isAssignmentDone = (state, siteId, item) =>
  * her (kayıt, son tarih, aşama) için bir kez gönderilir; son tarih değişirse yeni tarih için yeniden hatırlatılır.
  * Kayıt az önce "yeni" olarak bildirildiyse (veya bildirim kuyruktaysa) 24 saat hatırlatması atlanır.
  */
-export function queueDeadlineReminders(state, sites, now) {
+export function queueDeadlineReminders(state, sites, now, windowItems) {
   for (const [key, at] of Object.entries(state.notices || {})) if (key.startsWith('reminder/') && now - at > 30 * 86400000) delete state.notices[key];
   const announced = new Set(Object.values(state.pending).filter((change) => change.type === 'new').map((change) => JSON.stringify([change.platform, change.item?.id])));
   const recent = new Set((state.activity || []).filter((entry) => entry.type === 'new' && now - (entry.sentAt || 0) < 12 * HOUR)
     .map((entry) => JSON.stringify([entry.platform, entry.course || '', entry.title || ''])));
-  const upcoming = deadlines(state, sites, now + 1, now + PERIOD_REMINDER_HOURS[0] * HOUR + 1)
+  // Panelde "yapıldı" işaretlenen ödevler hatırlatılmaz; işaret kalkarsa sonraki turda yeniden sıraya girer.
+  const upcoming = (windowItems ?? deadlines(state, sites, now + 1, now + PERIOD_REMINDER_HOURS[0] * HOUR + 1))
     .filter(({ siteId, item }) => !isAssignmentDone(state, siteId, item));
   // Sadece güncel aşama kalır. Örneğin gönderilemeyen 24 saat uyarısı, 3 saat uyarısına eklenmez.
   const pending = new Map();
@@ -160,15 +162,20 @@ export function platformFailure(state, name, code, now, errors = []) {
   const incident = record.healthIncident;
   incident.announced = true;
   const advice = safeCode === 'auth' ? (state.panelURL
-    ? `Yeniden bağlanmak için bu bağlantıyı aç ve siteye giriş yap (telefondan da olur):\n${state.panelURL}/#/baglan/${encodeURIComponent(name)}`
+    ? `Bağlantı seçeneklerini Kadran’da aç:\n${state.panelURL}/#/baglan/${encodeURIComponent(name)}`
     : 'Panelde Siteler bölümünden yeniden giriş yapabilirsin.') +
     (() => {
       const site = state.sites?.find((entry) => entry.id === name);
-      if (!site || site.type === 'moodle') return '';
+      if (site?.type !== 'webpages') return '';
+      // Eski kayıtlarda yalnız url var. E-postaya tam adresi veya sorgu parametrelerini taşıma.
+      let origin;
+      try { origin = new URL(site.base_url || site.url).origin; } catch { return ''; }
+      if (origin !== 'https://ubys.bartin.edu.tr') return '';
       return '\n\ne-Devlet ile giriyorsan yeniden bağlanma ekranındaki bilgisayar komutunu kullan. Açılan okul sayfasında ' +
         'e-Devlet girişini tamamla ve okul sitesine dön. Telefonda bağlanmak için okul hesabının kullanıcı adı ve şifresini kullan.' +
-        (/^https:\/\//.test(site.url || '') ? `\nGiriş sayfası: ${site.url}` : '');
+        `\nGiriş sayfası: ${origin}/`;
     })()
+    : safeCode === 'blocked' ? 'Sayfa tarayıcıda açılabilir ancak Kadran içeriğe ulaşamadı. Eski kayıtlar korunuyor. Takip açıkken erişim yeniden denenecek.'
     : safeCode === 'gate' ? 'Site bütün sayfalarında aynı ekranı (zorunlu anket, sözleşme onayı vb.) gösterdiği için içerik okunamıyor.\n' +
       'Takip sisteminin oturumu açık; panelden yeniden bağlanman gerekmiyor.\n' +
       'Siteye kendi tarayıcından girip ekrandaki formu tamamla. Tamamlayınca takip en geç 20 dakika içinde kendiliğinden devam eder;\n' +

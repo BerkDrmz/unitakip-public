@@ -27,6 +27,21 @@ def test_example_config_is_valid(tmp_path, monkeypatch):
     assert cfg.notify.to == "ben@gmail.com" and cfg.data_dir == tmp_path / "d"
 
 
+def test_template_does_not_mix_in_local_sites_or_discovered_pages(tmp_path):
+    template = tmp_path / "config.example.yaml"
+    template.write_text(
+        "platforms:\n  u:\n    type: webpages\n    display_name: U\n    base_url: https://u.test/\n"
+        "    pages_include: personal.yaml\n", encoding="utf-8")
+    (tmp_path / "sites.local.yaml").write_text("platforms:\n  u:\n    display_name: Changed\n", encoding="utf-8")
+    (tmp_path / "personal.yaml").write_text("- id: x\n  url: https://u.test/x\n", encoding="utf-8")
+    site = load_config(template).platform("u")
+    assert site.display_name == "U" and site.pages == []
+    original = tmp_path / "config.yaml"
+    original.write_bytes(template.read_bytes())
+    site = load_config(original).platform("u")
+    assert site.display_name == "Changed" and len(site.pages) == 1
+
+
 def test_pages_include_merge(tmp_path, monkeypatch):
     monkeypatch.delenv("UNITAKIP_DATA_DIR", raising=False)
     (tmp_path / "config").mkdir()

@@ -79,6 +79,7 @@ export const FEATURE_NAMES = {
 export function siteTestFailure(site) {
   const test = site.lastTest;
   if (!test || test.ok || (test.at && site.lastSuccess > test.at)) return null;
+  if (test.code === "auth" && site.error === "blocked") return null;
   if (test.code === "auth" && test.at && site.lastSessionCheck > test.at) return null;
   return test.code || null;
 }
@@ -90,12 +91,14 @@ export function platformHealth(platform, active) {
   if (platform.paused) return { tone: "idle", label: "Duraklatıldı" };
   if (!active) return { tone: "idle", label: "Takip kapalı" };
   if (platform.error === "auth") return { tone: "hot", label: "Giriş gerekli" };
+  if (platform.error === "blocked") return { tone: "warm", label: "Erişim engellendi" };
   if (platform.error === "gate") return { tone: "hot", label: "Anket/onay bekliyor" };
   if (platform.error === "config") return { tone: "warm", label: "Kurulum eksik" };
   if (platform.error === "site") return { tone: "warm", label: "Yapı tanınmadı" };
   if (platform.error === "quota") return { tone: "warm", label: "Çok fazla sayfa" };
   if (platform.error) return { tone: "warm", label: "Kontrol gerekli" };
   if (platform.retryReason === "session") return { tone: "warm", label: "Oturum doğrulanacak" };
+  if (platform.retryReason === "access") return { tone: "warm", label: "Erişim tekrar denenecek" };
   if (platform.retryReason === "structure") return { tone: "warm", label: "İçerik doğrulanacak" };
   if (platform.retrying) return { tone: "warm", label: "Tekrar denenecek" };
   if (!platform.initialized) return { tone: "warm", label: "İlk kontrol bekleniyor" };

@@ -18,6 +18,7 @@ function school(pages) {
     seen.push(url.pathname + url.search);
     if (url.pathname === '/Account/Login') return Response.json({ direct: true }, { headers: { 'Set-Cookie': 'auth=ok; Path=/; Secure' } });
     if (!signed) return html(home, { 'Set-Cookie': 'ASP.NET_SessionId=s; Path=/; Secure' });
+    if (url.pathname === '/conversation/GetMyNewMessagesCount') return Response.json(0);
     const page = pages[url.pathname + url.search];
     return page === undefined ? url.pathname === '/' ? html('<h1>Hoş geldin</h1>') : new Response('yok', { status: 404 }) : html(page);
   } };

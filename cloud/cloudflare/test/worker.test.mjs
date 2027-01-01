@@ -18,6 +18,62 @@ const bindings = { CONFIG_JSON: JSON.stringify(fakeConfig), STATE_KEY: btoa('k'.
 const auth = { Authorization: `Bearer ${bindings.ADMIN_TOKEN}` };
 const bundle = async (options) => (await build({ ...options, bundle: true, write: false, format: 'esm', platform: 'browser', external: ['cloudflare:*'] })).outputFiles[0].text;
 
+test('one authorized site save inspects the address, stores a quiet baseline and separates blocked pages from login', async () => {
+  const script = await bundle({ entryPoints: [new URL('../src/worker.js', import.meta.url).pathname] });
+  const seen = [];
+  let release, started;
+  const slow = new Promise(resolve => { release = resolve; });
+  const entered = new Promise(resolve => { started = resolve; });
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    modules: true, script, compatibilityDate: '2026-11-01',
+    bindings: { ...bindings, CONFIG_JSON: JSON.stringify({ ...fakeConfig, platforms: {} }) },
+    durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } },
+    outboundService: async request => {
+      const { pathname } = new URL(request.url);
+      seen.push([pathname, Boolean(request.headers.get('cookie')), Boolean(request.headers.get('authorization'))]);
+      if (pathname === '/slow') { started(); await slow; }
+      if (pathname === '/blocked') return new Response('denied', {
+        status: 403, headers: { Link: '</feed>; rel="alternate"; type="application/rss+xml"' },
+      });
+      if (pathname === '/account') return new Response('<form><input type="password"></form>');
+      return new Response('<main>Üniversitede yeni etkinlikler başladı</main>');
+    }
+  }));
+  try {
+    const session = await issueSession(bindings.STATE_KEY);
+    const headers = { Cookie: `${SESSION_COOKIE}=${session}`, Origin: 'https://test' };
+    const save = (path, extra = {}, h = headers) => mf.dispatchFetch('https://test/api/sites/save', {
+      method: 'POST', headers: h, body: JSON.stringify({ inspect: true, base_url: 'https://haber.example.org/' + path, ...extra })
+    });
+    const dashboard = async () => (await mf.dispatchFetch('https://test/api/dashboard', { headers: auth })).json();
+    assert.equal((await mf.dispatchFetch('https://test/start', { method: 'POST', headers: auth })).status, 200);
+    assert.equal((await save('private', {}, {})).status, 401);
+    assert.equal((await save('invalid', { inspect: 'yes' })).status, 400);
+    assert.equal((await save('invalid', { pages: [false] })).status, 400);
+    assert.equal((await save('private', { base_url: 'https://localhost/' })).status, 400);
+    assert.deepEqual(seen, []);
+    for (const [path, code] of [['public', null], ['blocked', 'blocked'], ['account', 'auth']]) {
+      const result = await (await save(path)).json();
+      assert.deepEqual(result.inspection, { code, ok: !code });
+      const site = (await dashboard()).sites.find(s => s.id === result.site);
+      assert.equal(site.error, code);
+      assert.equal(Boolean(site.lastSuccess), !code);
+      assert.equal(site.updates.length, code ? 0 : 1);
+      assert.deepEqual(site.alternatives.links.map(item => item.url), code === 'blocked' ? ['https://haber.example.org/feed'] : []);
+    }
+    assert.equal((await save('public')).status, 400);
+    assert.deepEqual(seen, ['/public', '/blocked', '/account'].map(path => [path, false, false]));
+    const saving = save('slow');
+    await entered;
+    try {
+      assert.equal((await save('slow')).status, 409);
+      assert.equal((await mf.dispatchFetch('https://test/auth/logout', { headers, method: 'POST' })).status, 200);
+    } finally { release(); }
+    assert.equal((await saving).status, 401);
+    assert.equal((await dashboard()).sites.length, 3);
+  } finally { release(); await mf.dispose(); }
+});
+
 test('actual Worker runtime protects routes and retains SQLite state across restart', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'unitakip-worker-'));
   let mf;
@@ -505,6 +561,50 @@ test('Classroom Apps Script pairing, import, replay and rotation are scoped to t
     assert.equal((await post('/api/sites/remove', { id: site })).status, 200);
     assert.equal((await upload(rotated.token, shape(t + 3))).status, 401);
   } finally { await mf.dispose(); }
+});
+
+test('logout during site login prevents further form requests and discards an in-flight login result', { timeout: 15000 }, async () => {
+  const script = await bundle({ entryPoints: [new URL('../src/worker.js', import.meta.url).pathname] });
+  const observed = [];
+  let gate;
+  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script, bindings, compatibilityDate: '2026-11-01',
+    durableObjects: { MONITOR: { className: 'Monitor', useSQLite: true } },
+    outboundService: async (request) => {
+      observed.push(request.method);
+      if (gate) {
+        gate.started.resolve();
+        await gate.release.promise;
+      }
+      if (request.method === 'GET') return new Response('<form method="post"><input name="u" type="text"><input name="p" type="password"></form>');
+      return Response.json({ token: 't'.repeat(32) });
+    },
+  }));
+  try {
+    const send = (id, headers) => mf.dispatchFetch('https://test/api/sites/login', {
+      method: 'POST', headers, body: JSON.stringify({ id, username: 'user', password: 'example' }),
+    });
+    for (const id of ['ogreniyorum', 'sanal']) {
+      const headers = { Origin: 'https://test', Cookie: `${SESSION_COOKIE}=${await issueSession(bindings.STATE_KEY)}` };
+      gate = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+      const login = send(id, headers);
+      await Promise.race([gate.started.promise, login.then(response => assert.fail('login returned early: ' + response.status))]);
+      const logout = await mf.dispatchFetch('https://test/auth/logout', { method: 'POST', headers });
+      assert.equal(logout.status, 200);
+      gate.release.resolve();
+      const response = await login;
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), { error: 'unauthorized' });
+    }
+    assert.deepEqual(observed, ['GET', 'POST']);
+    const dashboard = await (await mf.dispatchFetch('https://test/api/dashboard', { headers: auth })).json();
+    assert.deepEqual(dashboard.loginLog, []);
+    gate = null;
+    assert.deepEqual(await (await send('sanal', auth)).json(), { ok: true, step: 'done' });
+    assert.deepEqual(observed, ['GET', 'POST', 'POST']);
+  } finally {
+    gate?.release.resolve();
+    await mf.dispose();
+  }
 });
 
 test('Windows ÜBYS renewal requires a live panel session and validates only the protected school endpoint', async () => {

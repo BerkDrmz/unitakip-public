@@ -40,7 +40,7 @@ function authorized(request, env) {
 }
 const object = (env) => env.MONITOR.get(env.MONITOR.idFromName('personal-monitor-v1'));
 const UBYS_KEEPALIVE_CRON = '2,12,22,32,42,52 * * * *';
-const LOGIN_FAILURE_CODES = new Set(['credentials', 'code', 'expired', 'unsupported', 'network', 'site', 'bad_request', 'config', 'unsafe']);
+const LOGIN_FAILURE_CODES = new Set(['credentials', 'code', 'expired', 'unsupported', 'network', 'blocked', 'site', 'bad_request', 'config', 'unsafe']);
 async function readJSON(request, limit = 2048) {
   if (!request.body) return {};
   const reader = request.body.getReader(), chunks = []; let size = 0;
@@ -165,12 +165,14 @@ export class Monitor {
     const id = payload.id;
     const browserLogin = payload.ubysBrowser !== undefined;
     // Windows yardımcısı yalnızca bu panelde oturum açan kullanıcı içindir.
-    const session = browserLogin && await readPanelSession(request, this.env.STATE_KEY);
-    const allowed = () => !browserLogin || (session && sameOrigin(request) && session.expiry > Date.now() &&
+    const admin = !browserLogin && authorized(request, this.env);
+    const session = admin ? null : await readPanelSession(request, this.env.STATE_KEY);
+    const allowed = () => admin || (session && sameOrigin(request) && session.expiry > Date.now() &&
       !this.panelAuth().isSessionRevoked(session.id));
     if (!allowed()) return json({ error: 'unauthorized' }, 401);
     // Bir kontrol sürüyorsa kısa süre beklenir (SMS kodunun süresi dolmasın diye hata vermek yerine).
     for (let waited = 0; this.running && waited < 60000; waited += 500) await new Promise((resolve) => setTimeout(resolve, 500));
+    if (!allowed()) return json({ error: 'unauthorized' }, 401);
     if (this.running) return json({ error: 'busy' }, 409);
     this.running = true;
     try {
@@ -192,8 +194,13 @@ export class Monitor {
       // Durable Object bellekten çıkarılabilir; bellekteki bekleyen giriş kaybolmasın.
       if (!allowed()) return json({ error: 'unauthorized' }, 401);
       const pending = new Map(Object.entries(state.loginPending || {}));
+      // Çıkış yapılmışsa sıradaki formu, kodu veya doğrulama isteğini gönderme.
+      const fetcher = (url, options) => {
+        if (!allowed()) throw new AuthError('unauthorized', 401);
+        return fetch(url, options);
+      };
       let result, failure;
-      try { result = await siteLogin(config, state, id, payload, pending, now); } catch (error) { failure = error; }
+      try { result = await siteLogin(config, state, id, payload, pending, now, fetcher); } catch (error) { failure = error; }
       if (!allowed()) return json({ error: 'unauthorized' }, 401);
       state.loginPending = Object.fromEntries(pending);
       if (!pending.size) delete state.loginPending;
@@ -467,10 +474,12 @@ export class Monitor {
         return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Set-Cookie': cookie(session) } });
       } catch (error) { return json({ error: error instanceof AuthError ? error.code : 'internal', retryAfter: error.retryAfter || 0 }, error instanceof AuthError ? error.status : 503); }
     }
+    let panelSession;
     if ((path.startsWith('/panel/') || path === '/test-email') && !authorized(request, this.env)) {
       const session = await readPanelSession(request, this.env.STATE_KEY);
       try {
         if (!session || this.panelAuth().isSessionRevoked(session.id)) return json({ error: 'unauthorized' }, 401);
+        panelSession = session;
       } catch { return json({ error: 'storage' }, 503); }
     }
     if (path === '/panel/update') {
@@ -546,8 +555,22 @@ export class Monitor {
         const state = await store.load(), payload = await readJSON(request, 8192);
         const previous = state.platforms[payload.id]?.classroom;
         let result;
-        if (action === 'test') { ensureSites(state, config); result = await testSite(config, state, String(payload.id || '')); }
-        else result = siteAction(action, payload, state, config);
+        if ((action !== 'save' || payload.id != null) && !validId(payload.id)) throw new AuthError('bad_request', 400);
+        if (action === 'test') {
+          ensureSites(state, config);
+          result = await testSite(config, state, payload.id);
+        } else {
+          if (action === 'save' && payload.inspect !== undefined && typeof payload.inspect !== 'boolean') throw new AuthError('bad_request', 400);
+          result = siteAction(action, payload, state, config);
+          if (action === 'save' && payload.inspect === true) {
+            const check = await testSite(config, state, result.site, { initial: !payload.id });
+            result.inspection = { ok: check.ok, code: check.code };
+          }
+        }
+        // Doğrulama sürerken çıkış yapıldıysa ne kayıt ne de deneme sonucu yazılır.
+        if (panelSession && (panelSession.expiry <= Date.now() || this.panelAuth().isSessionRevoked(panelSession.id))) {
+          return json({ error: 'unauthorized' }, 401);
+        }
         if (previous?.broker && !state.platforms[payload.id]?.classroom) {
           await removeBrokerConnection(config.classroomBroker, previous);
         }

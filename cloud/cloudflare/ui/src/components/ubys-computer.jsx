@@ -89,6 +89,7 @@ export function UbysComputer({ children }) {
             <li>ÜBYS’de <strong>e-Devlet ile Giriş</strong>’i seç. Bilgilerini yalnızca <strong>giris.turkiye.gov.tr</strong> ekranına gir.</li>
             <li>ÜBYS’ye döndüğünde giriş algılanmazsa Terminal’de <strong>Enter</strong>’a bas.</li>
             <li>Cloudflare’a aktarmak için <strong>e</strong> yazıp Enter’a bas.</li>
+            <li>Yükleme bitince Siteler’de ÜBYS için <strong>Bağlantıyı test et</strong>’e bas. Bulut doğrulamasını burada görebilirsin.</li>
           </ol>
         </>
       )}

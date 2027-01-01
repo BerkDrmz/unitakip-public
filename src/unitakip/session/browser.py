@@ -7,6 +7,7 @@ oturumun açıldığını algılar ve çerezleri (storage_state) şifreli depoya
 from __future__ import annotations
 
 import logging
+import re
 import select
 import sys
 import time
@@ -86,10 +87,38 @@ def enter_pressed() -> bool:
     return False
 
 
+UBYS_ORIGIN = "https://ubys.bartin.edu.tr"
+UBYS_SESSION_URL = f"{UBYS_ORIGIN}/conversation/GetMyNewMessagesCount"
+
+
+def _ubys_session(context: BrowserContext) -> bool | None:
+    """True: oturum açık, False: kapalı, None: uç nokta beklenmeyen yanıt verdi."""
+    response = context.request.get(UBYS_SESSION_URL, max_redirects=0, timeout=10000)
+    try:
+        if response.status in (301, 302, 303, 307, 308, 401, 403):
+            return False
+        if response.status in (404, 410):
+            return None
+        if response.status != 200 or (response.headers.get("content-type") or "").split(";")[0].strip().lower() != "application/json":
+            return False
+        # Bir hata nesnesi de JSON olabilir. Bulut gibi yalnızca mesaj sayısını kabul et.
+        return bool(re.fullmatch(r'(?:0|[1-9][0-9]{0,14}|"[0-9]+")', response.text().strip()))
+    finally:
+        response.dispose()
+
+
 def _check_session(context: BrowserContext, pcfg: PlatformConfig) -> bool:
     """Check a fresh response from the school without following an external login redirect."""
     from playwright.sync_api import Error as PlaywrightError
 
+    site = urlsplit(pcfg.base_url)
+    if f"{site.scheme}://{site.netloc}" == UBYS_ORIGIN:
+        try:
+            known = _ubys_session(context)
+        except PlaywrightError:
+            return False
+        if known is not None:
+            return known
     url = pcfg.session_check_url or pcfg.base_url
     try:
         for _ in range(4):

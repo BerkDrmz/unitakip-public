@@ -223,14 +223,14 @@ function Sites({data,active,now,onCheck,checkBusy,working}){
     <motion.div key={site.id} initial={{opacity:0,x:12}} animate={{opacity:1,x:0}}>
      <div className="font-medium" style={{color:tone(site)}}>{platformHealth(site,active).label}</div>
      <h2 className="wrap-anywhere">{site.name}</h2><div className="dim mt-1 wrap-anywhere">{site.url?<a className="hover:underline" href={site.url} target="_blank" rel="noreferrer">{site.hostname||site.url}</a>:site.hostname}</div>
-     <dl><dt>Tür</dt><dd>{site.trackingMode==="news"?"Haber akışı":site.trackingMode==="page"?"Sayfa takibi":KIND[site.type]||"Web sayfası"}</dd><dt>Son kontrol</dt><dd>{site.lastSuccess?relative(site.lastSuccess,now):"Bekleniyor"}</dd>
+     <dl><dt>Tür</dt><dd>{site.trackingMode==="point"?"Nokta takibi":site.trackingMode==="news"?"Haber akışı":site.trackingMode==="page"?"Sayfa takibi":KIND[site.type]||"Web sayfası"}</dd><dt>Son kontrol</dt><dd>{site.lastSuccess?relative(site.lastSuccess,now):"Bekleniyor"}</dd>
      <dt>Kayıt</dt><dd>{site.counts?.items??site.items??"Yok"}</dd>{scope&&<><dt>Kapsam</dt><dd>{scope}</dd></>}</dl>
      {site.error==="auth"&&!site.paused&&<Button as="a" className="mb-2.5 w-full" href={"#/baglan/"+encodeURIComponent(site.id)}>Yeniden bağlan</Button>}
      <div className="flex flex-wrap gap-2">
       <Button variant="line" size="sm" busy={busy==="test"} icon={busy==="test"?RefreshCw:undefined} disabled={!!busy} onClick={()=>act("test")}>{busy==="test"?"Test ediliyor":"Bağlantıyı test et"}</Button>
       <Button variant="line" size="sm" icon={Pencil} onClick={()=>act("edit")}>Düzenle</Button>
       <Button variant="line" size="sm" icon={site.paused?Play:Pause} disabled={!!busy} onClick={()=>act("pause")}>{site.paused?"Sürdür":"Duraklat"}</Button>
-      <Button variant="line" size="sm" onClick={()=>act("detail")}>Ayrıntılar</Button>
+      <Button variant="line" size="sm" onClick={()=>act("detail")}>{site.error && site.alternatives?.links?.length ? "Alternatifler ("+site.alternatives.links.length+")" : "Ayrıntılar"}</Button>
      </div>
     </motion.div></Enter>}
    </In>
