@@ -4,7 +4,7 @@ import { Check, CloudOff, Info, X } from "lucide-react";
 import { BrandMark } from "./components/brand.jsx";
 import { scrollToTop, useSpotlight } from "./components/motion.jsx";
 import { UfukShell as Shell } from "./ufuk/Horizon.jsx";
-import { LEAVE_MS, enter, leave, settle } from "./ufuk/lib/passage.js";
+import { LEAVE_MS, enter, leave, returnToPage, settle } from "./ufuk/lib/passage.js";
 import { UpdateNotice, useKadranUpdate } from "./components/version-update.jsx";
 import { TaskSheet, TestMailSheet } from "./components/sheets.jsx";
 import { CommandPalette } from "./components/command-palette.jsx";
@@ -125,7 +125,7 @@ function Dashboard({ data, refresh, onLogout }) {
     }
     if (target === route) {
       // Hızlıca geri dönüldüğünde yarım kalmış uçuşu bitir. Aynı sayfadaki filtreler geçiş başlatmaz.
-      if (previousRoute.current === route && document.documentElement.dataset.gecis?.endsWith("cik")) settle();
+      if (previousRoute.current === route && document.documentElement.dataset.gecis?.endsWith("cik")) returnToPage();
       if (targetParam !== routeParam) showPage();
       return;
     }
@@ -369,7 +369,7 @@ function Dashboard({ data, refresh, onLogout }) {
                 )}
                 {route === "notlar" && <GradesPage {...common} />}
                 {route === "dosyalar" && <FilesPage {...common} />}
-                {flow && <FlowPage key={routeParam} data={data} now={now} source={routeParam.split("/")[1] || ""} />}
+                {flow && <FlowPage key={routeParam} data={data} now={now} />}
                 {route === "siteler" && !flow && <SitesPage now={now} navigate={navigate} routeParam={routeParam} data={data} active={active} onSiteAction={siteAction} />}
                 {route === "baglan" && (
                   <ReconnectPage key={routeParam} data={data} siteId={routeParam} onDone={() => refresh()} onBack={() => navigate("siteler")} onNext={() => navigate("siteler/bagla")} />

@@ -88,7 +88,10 @@
 /* ---------- Manzara ---------- */
 .sky { position: absolute; inset: 0 0 auto; height: var(--hero); z-index: 0; overflow: hidden; pointer-events: none; will-change: transform; }
 .sky > img, .sky > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.sky > canvas { opacity: 0; transition: opacity .6s; }
+/* Tuval her sayfada en uzun manzaranın boyundadır, fazlasını .sky keser. Boyu sayfayla değişseydi tarayıcı geçişin
+   ortasında ekran kartının boşalmasını beklerdi. Aşağıdaki --hero değerleri değişirse burası da değişmeli. */
+.sky > canvas { height: max(100%, clamp(920px, 100svh, 1400px)); opacity: 0; transition: opacity .6s; }
+@media (max-width: 760px) { .sky > canvas { height: max(100%, clamp(760px, 100svh, 968px)); } }
 .sky > canvas.on { opacity: 1; }
 
 /* ---------- Ortak parçalar ---------- */
@@ -179,7 +182,6 @@ a.row:hover strong, button.row:hover strong { background-size: 100% 1px; }
 .plum .top2 { display: flex; justify-content: space-between; gap: 14px; font-size: 13.5px; white-space: nowrap; } .plum strong { display: block; font-weight: 500; letter-spacing: -.035em; line-height: 1.12; text-wrap: balance; }
 .plum .more { display: block; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14.5px; }
 .plum .done-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
-.mark-day { position: absolute; left: 50%; bottom: calc(100% + 11px); transform: translate(-50%, 50%); border-radius: 50%; background: var(--t1); box-shadow: 0 0 12px 4px color-mix(in srgb, var(--t1) 60%, transparent); }
 .road-nav { position: absolute; right: var(--pad); bottom: 7%; z-index: 7; display: flex; gap: 8px; } .road-nav .round { background: var(--glass); color: var(--ink); border: 1px solid var(--glass-line); } .road-nav .round:disabled { opacity: .45; }
 .bar { height: 3px; border-radius: 2px; background: var(--veil2); overflow: hidden; }
 .picked { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 34px; min-height: 78px; padding: 14px 0; border-bottom: 1px solid var(--line); }
@@ -331,7 +333,6 @@ a.row:hover strong, button.row:hover strong { background-size: 100% 1px; }
  .panel h2 {overflow-wrap:anywhere}
  .field-of-lights {position:relative}
  .news .paper .btn {margin-top:20px}
- .date .mark-day {bottom:calc(100% + 13px)}
  @media(max-width:1140px) {
    .sites .field-of-lights{height:460px;}
    .sites .panel {position:relative;top:auto;right:auto;width:100%;}
@@ -523,12 +524,12 @@ html:has(.ufuk.grades[data-tone="acik"]) body { background: #fff; }
 html[data-gecis] { overflow-x: clip; }
 .ufuk .page, .sayfa { transform-origin: 50% var(--eye, 50vh); }
 [data-gecis$="cik"] :is(.page, .sayfa) { pointer-events: none; }
-[data-gecis="ileri-cik"] :is(.page, .sayfa) { animation: ileri-cik .3s cubic-bezier(.5,0,.85,.4) both, eri .2s ease-in .1s forwards; }
-[data-gecis="geri-cik"] :is(.page, .sayfa) { animation: geri-cik .3s cubic-bezier(.5,0,.85,.4) both, eri .2s ease-in .1s forwards; }
+[data-gecis="ileri-cik"] :is(.page, .sayfa) { animation: ileri-cik .28s cubic-bezier(.5,0,.85,.4) both, eri .2s ease-in .06s both; }
+[data-gecis="geri-cik"] :is(.page, .sayfa) { animation: geri-cik .28s cubic-bezier(.5,0,.85,.4) both, eri .2s ease-in .06s both; }
 [data-gecis="ileri-gir"] :is(.page, .sayfa) { animation: ileri-gir .9s cubic-bezier(.16,1,.3,1) both, belir .4s ease-out both; }
 [data-gecis="geri-gir"] :is(.page, .sayfa) { animation: geri-gir .9s cubic-bezier(.16,1,.3,1) both, belir .4s ease-out both; }
-@keyframes ileri-cik { to { transform: perspective(1400px) translate3d(-11vw,0,-60px) rotateY(5deg); } }
-@keyframes geri-cik { to { transform: perspective(1400px) translate3d(11vw,0,-60px) rotateY(-5deg); } }
+@keyframes ileri-cik { from { transform: var(--exit-from, none); } to { transform: perspective(1400px) translate3d(-11vw,0,-60px) rotateY(5deg); } }
+@keyframes geri-cik { from { transform: var(--exit-from, none); } to { transform: perspective(1400px) translate3d(11vw,0,-60px) rotateY(-5deg); } }
 @keyframes ileri-gir { from { transform: perspective(1400px) translate3d(16vw,0,-90px) rotateY(-7deg); } to { transform: perspective(1400px); } }
 @keyframes geri-gir { from { transform: perspective(1400px) translate3d(-16vw,0,-90px) rotateY(7deg); } to { transform: perspective(1400px); } }
 .ufuk .hero::before { transition: opacity .5s; }
@@ -536,9 +537,14 @@ html[data-gecis] { overflow-x: clip; }
 [data-gecis$="cik"] .ufuk .hero::before { transition: opacity .26s linear; opacity: 0; }
 [data-gecis$="gir"] .ufuk .hero::before { transition: none; opacity: 0; }
 /* Saydamlaşan sayfada buzlu cam çalışmaz ve bir karede netleşirdi: önce cam çözülür, sayfa hemen ardından erir. */
-@keyframes eri { to { opacity: 0; } }
+@keyframes eri { from { opacity: var(--exit-alpha, 1); } to { opacity: 0; } }
 [data-gecis$="cik"] .ufuk .page :is(.glass, .stop > .plum) { transition: backdrop-filter .1s linear, -webkit-backdrop-filter .1s linear; -webkit-backdrop-filter: blur(0) saturate(1); backdrop-filter: blur(0) saturate(1); }
 @keyframes belir { from { opacity: 0; } }
+/* Buzlu cam arkasındaki manzara oynadıkça her karede yeniden bulanıklaşır; geçişin en pahalı işi buydu. Yolda cam
+   düz tona döner, sayfa oturunca bulanıklık yumuşakça geri gelir. */
+/* Sabit menü ve alt çubuk sayfayla kaymaz. Camları kapatıp açmak ilk karede renk sıçramasına yol açar. */
+.ufuk .day-slider, .ufuk .month::before { transition: background .3s, backdrop-filter .3s, -webkit-backdrop-filter .3s; }
+[data-gecis$="gir"] .ufuk .page :is(.glass, .stop > .plum, .day-slider), [data-gecis$="gir"] .ufuk .month::before { transition: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 @media (prefers-reduced-motion: reduce) { :is(.page, .sayfa) { animation: none !important; } }
 
 .ufuk {
@@ -637,7 +643,6 @@ html[data-gecis] { overflow-x: clip; }
   .ride { position: absolute; inset: 0; will-change: transform; } .ride > canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .date { color: var(--iz); text-shadow: 0 0 10px var(--kart), 0 1px 3px color-mix(in srgb, var(--kart) 80%, transparent); } .date b { font-weight: 550; } .date small { font-weight: 550; }
   .date.on b, .date:hover b { color: var(--iz); } .date.on b { font-weight: 650; } .in[data-tone="acik"] .date.rock, .in[data-tone="acik"] .date.rock b { color: #F5F9FD; text-shadow: 0 0 2px #14213A, 0 0 5px #14213A, 0 1px 10px #1B2A42, 0 0 20px rgba(27,42,66,.85); }
-  .mark-day { background: var(--isik); box-shadow: 0 0 14px 4px color-mix(in srgb, var(--isik) 62%, transparent); } .in[data-tone="acik"] .mark-day { box-shadow: 0 0 0 2px color-mix(in srgb, var(--kenar) 85%, transparent), 0 3px 8px rgba(30,50,80,.35); }
   .stop { color: var(--iz); --ink2: color-mix(in srgb, var(--iz) 84%, var(--kart)); --t1: var(--isik); }
   .stop > .plum { background: linear-gradient(200deg, color-mix(in srgb, var(--kart) 62%, transparent), color-mix(in srgb, var(--kart) 82%, transparent)); border-color: color-mix(in srgb, var(--kenar) 38%, transparent); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--kenar) 55%, transparent), 0 26px 40px -26px color-mix(in srgb, var(--iz) 0%, rgba(14,22,40,.75)); -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5); }
   .stop > .plum:hover { background: color-mix(in srgb, var(--kart) 84%, transparent); }
@@ -738,8 +743,8 @@ body:has(> #root .ufuk[data-place][data-tone="acik"]) { background: #FAFAFA; }
 .ufuk .day-slider:active { cursor: grabbing; }
 .ufuk .day-slider:focus-visible { border-radius: 99px; }
 .ufuk .day-slider .days { position: absolute; inset: 0 calc(5px + var(--top) / 2 - 2px); display: flex; align-items: center; justify-content: space-between; }
-.ufuk .day-slider .days i { flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--ink); opacity: .38; }
-.ufuk .day-slider .days i.has { background: var(--isik); opacity: 1; transform: scale(1.75); }
+.ufuk .day-slider .days i { flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--iz); opacity: .56; box-shadow: 0 1px 0 color-mix(in srgb, var(--kenar) 62%, transparent); }
+.ufuk .day-slider .days i.has { background: var(--isik); opacity: 1; transform: scale(1.75); box-shadow: 0 0 0 1px var(--kart), 0 0 4px color-mix(in srgb, var(--isik) 38%, transparent); }
 .ufuk .day-slider .rail { position: absolute; inset: 5px calc(5px + var(--top)) 5px 5px; pointer-events: none; }
 .ufuk .day-slider .run { position: absolute; inset: 0; will-change: transform; }
 .ufuk .day-slider .thumb { position: absolute; left: 0; top: 50%; width: var(--top); height: var(--top); margin-top: calc(var(--top) / -2); border-radius: 50%; display: grid; place-items: center; background: var(--on); color: var(--on-ink); font-size: 15px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; box-shadow: 0 6px 16px -6px var(--glass-shadow); }
@@ -814,7 +819,16 @@ body:has(> #root .ufuk[data-place][data-tone="acik"]) { background: #FAFAFA; }
 .date::after { content: ""; position: absolute; left: 50%; top: .79em; width: 1.4em; height: .2em; margin-left: -.7em; border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, color-mix(in srgb, var(--kenar) 62%, transparent), color-mix(in srgb, var(--kenar) 34%, transparent) 50%, transparent); }
 .ufuk .date small { margin-top: .3em; }
 .in[data-tone="acik"] .date.rock::before { content: none; }
-.date .mark-day { bottom: calc(100% - .145em + 7px); }
+/* Kayıt ışığı kartların altında kaybolmasın. Rakamın dibinde, kar izleriyle aynı eğimde durur. */
+.date .mark-day {
+  position: absolute; z-index: 1; left: 50%; top: calc(.91em + 2.25px); pointer-events: none;
+  width: clamp(5px, .38em, 12px); height: clamp(3px, .16em, 5px); border-radius: 50%;
+  transform: translate(-50%, -50%) rotate(var(--slope)); background: var(--isik);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--kart) 85%, transparent), 0 0 7px 1px color-mix(in srgb, var(--isik) 52%, transparent);
+}
+.in[data-tone="acik"] .date .mark-day {
+  box-shadow: 0 0 0 1px rgba(255,255,255,.87), 0 2px 3px rgba(26,36,54,.52);
+}
 
 /* Siteler: ilk kurulumda bağlanacak hesaplar. */
 .accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; margin-bottom: clamp(56px, 7vw, 96px); }

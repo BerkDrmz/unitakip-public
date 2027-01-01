@@ -1,5 +1,5 @@
 import { countdown } from "../../lib/countdown.js";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { animate, motion, useMotionValue, useMotionValueEvent } from "motion/react";
 import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -11,8 +11,8 @@ import { EASE } from "./motion.jsx";
 import { DaySlider } from "./DaySlider.jsx";
 import { SceneCtx } from "./shell.jsx";
 import { SCENES, cover } from "../lib/scenes.js";
-import { riders } from "../lib/sky-gl.js";
-import { COLORS, heightAt, overRock, slopeAt } from "../lib/trail.js";
+import { followLandscape } from "../lib/sky-gl.js";
+import { COLORS, lightTrail, overRock, project, slopeAt, trailBand, trailMarks } from "../lib/trail.js";
 
 const DAYS = 14;
 // Kısa telefonda kaydırıcı başlığın hemen altındadır (ufuk.css): kart ona değmesin diye alçalır.
@@ -25,12 +25,6 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
   s = 1 / (1 + k·z). Bir gün seçilince cam o güne yürür; yol, sayılar ve kartlar birlikte kayar.
   Yükseklik formülden değil fotoğraftan gelir (lib/trail.js): yol sırtın üstünde yürür.
 */
-function project(z, w, h, land) {
-  const phone = w <= 1140, s = 1 / Math.max(0.3, 1 + (phone ? 0.34 : 0.3) * z);
-  const x0 = phone ? 0.11 : 0.062, xf = phone ? 1.2 : 1.16;
-  const x = (xf - (xf - x0) * s) * w, u = (x - land.x) / land.W, y = land.y + heightAt(u) * land.H;
-  return { s, x, u, y: phone ? y - Math.max(0, land.y + heightAt((x0 * w - land.x) / land.W) * land.H - Math.min(0.77 * h, h - 186)) : y };
-}
 
 /* Rakam yolun üstünde ayakta durur: tabanı zemine basar, kartın direği tepesinden çıkar.
    Yazı tipinin ölçüsü: taban çizgisi satırın 0,855'inde, rakamın boyu punto × 0,71. */
@@ -90,15 +84,17 @@ export function Road({ picked, onPick, events, onOpen, onMore, switcher }) {
   const land = useMemo(() => cover(size.w, size.sky || size.h, SCENES[scene]), [size, scene]);
   useMotionValueEvent(mv, "change", setCam);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el=box.current, hero=el.closest(".hero"), heading=hero.querySelector(".today-head");
     // Yer, giriş hareketinden etkilenmeyen yerleşimden okunur: başlık o sırada hâlâ yukarı kayıyor olabilir.
     const place=c=>{let x=0,y=0;for(let e=c;e&&e!==hero;e=e.offsetParent){x+=e.offsetLeft;y+=e.offsetTop;}return [x,y];};
     const read = () => {
       // Başlığın iki yanı ayrı ölçülür: kart yalnızca gerçekten üstüne bineceği yazıdan kaçar.
       const [x0,y0]=place(el), head=[...heading.children].map(c=>{const [x,y]=place(c);return [x-x0,x-x0+c.offsetWidth,y-y0+c.offsetHeight]});
-      setSize({w:el.clientWidth,h:el.clientHeight,sky:document.querySelector(".sky")?.clientHeight,head,tight:low.matches});
+      const next={w:el.clientWidth,h:el.clientHeight,sky:document.querySelector(".sky")?.clientHeight,head,tight:low.matches};
+      setSize(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);
     };
+    read();
     const ro = new ResizeObserver(read);
     ro.observe(el);
     ro.observe(heading);
@@ -117,8 +113,10 @@ export function Road({ picked, onPick, events, onOpen, onMore, switcher }) {
   // Noktalı yol: üstünde yavaşça ilerleyen ışıkla tuvale çizilir.
   useEffect(() => {
     const cv = canvas.current, x = cv.getContext("2d"), dpr = Math.min(2, window.devicePixelRatio || 1), { w, h } = size;
-    cv.width = w * dpr; cv.height = h * dpr;
-    let raf = 0, visible = false, lastPaint = 0;
+    const band = trailBand(w, h, land);
+    cv.style.top = band.top + "px"; cv.style.height = band.height + "px";
+    cv.width = w * dpr; cv.height = band.height * dpr;
+    let raf = 0, visible = false, lastPaint = 0, lastCam, marks;
     const sync = () => {
       if (!visible || document.hidden) {
         cancelAnimationFrame(raf); raf = 0; lastPaint = 0;
@@ -128,21 +126,18 @@ export function Road({ picked, onPick, events, onOpen, onMore, switcher }) {
       raf = 0;
       if (staticDay === null) {
         sync();
-        const interval = mv.isAnimating() ? (w <= 760 ? 30 : 12) : (w <= 760 ? 63 : 30);
+        const interval = mv.isAnimating() ? 12 : 30;
         if (!raf || (lastPaint && now - lastPaint < interval)) return;
       }
       lastPaint = now;
-      const c = mv.get(), step = w <= 1140 ? 0.1 : 0.072;
-      x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, w, h);
-      for (let z = Math.ceil((c - 0.9) / step) * step - c; z < 26; z += step * (z > 9 ? 3 : z > 3 ? 2 : 1)) {
-        const a = project(z, w, h, land); if (a.x < -20 || a.x > w + 20) continue;
-        const glow = Math.pow(0.5 + 0.5 * Math.sin((z + c) * 1.15 - now / 900), 10), r = Math.max(1.05, (3.3 + glow * 1.5) * a.s);
-        // İz yere yatıktır: uzaklaştıkça basılır. Gündüz karda çukur, karanlıkta ışık gibi durur.
-        const flat = 0.5 + 0.12 * a.s, spot = (dx, dy, k, fill, alpha) => { x.globalAlpha = alpha; x.fillStyle = fill; x.beginPath(); x.ellipse(a.x + dx, a.y + dy, r * k, r * k * flat, 0, 0, 7); x.fill(); };
-        if (bright) spot(0, r * 0.42, 1.18, color.kenar, 0.85 * Math.min(1, a.s * 1.6)); else spot(0, 0, 3.4, color.kenar, (w <= 1140 ? 0.04 : 0.09) + glow * 0.18);
-        spot(0, 0, 1, color.iz, bright ? 0.78 + glow * 0.22 : 0.95);
-      }
+      const c = mv.get();
+      if (lastCam !== c) { marks = trailMarks(c, w, h, land); lastCam = c; }
+      x.setTransform(dpr, 0, 0, dpr, 0, -band.top * dpr); x.clearRect(0, band.top, w, band.height);
+      lightTrail(x, marks, now, 26, color, bright);
     };
+    // Hareket kapalıyken ilk görünürlük sinyalini bekleme. Yol, ölçü veya gün
+    // değiştiğinde aynı ışıkla bir defa çizilir.
+    if (staticDay !== null) { paint(0); return; }
     const io = new IntersectionObserver(es => { visible = es.at(-1).isIntersecting; sync(); });
     io.observe(cv);
     document.addEventListener("visibilitychange", sync);
@@ -153,9 +148,9 @@ export function Road({ picked, onPick, events, onOpen, onMore, switcher }) {
   const ride = useRef(null);
   useEffect(() => {
     let lx = 0, ly = 0;
-    const go = (mx, my) => { if (!ride.current) return; const dx = -mx * 0.36 * land.W, dy = -my * 0.36 * land.H; if (Math.abs(dx - lx) + Math.abs(dy - ly) < 0.15) return; lx = dx; ly = dy; ride.current.style.transform = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0)`; };
-    riders.add(go);
-    return () => riders.delete(go);
+    // Sırtta ölçülen yakınlık yaklaşık 0,37. Gölgelendiricinin sabit 0,10 payını düş.
+    const go = (mx, my) => { if (!ride.current) return; const dx = -mx * 0.27 * land.W, dy = -my * 0.27 * land.H; if (Math.abs(dx - lx) + Math.abs(dy - ly) < 0.15) return; lx = dx; ly = dy; ride.current.style.transform = `translate3d(${dx.toFixed(1)}px,${dy.toFixed(1)}px,0)`; };
+    return followLandscape(go);
   }, [land]);
 
   const stops = useMemo(() => stopsFor(events), [events]);
@@ -180,13 +175,13 @@ export function Road({ picked, onPick, events, onOpen, onMore, switcher }) {
         const z = i - cam, a = project(z, w, h, land), size = digit(a.s, phone);
         const o = clamp(1 + z * 1.6, 0, 1) * (a.x > w - 8 ? 0 : 1);
         if (o===0 || z > .5 && a.x-project(z-1,w,h,land).x < 26) return null;
-        const has = stops.some((s) => s.i === i);
+        const has = stops.some((s) => s.i === i), angle = `${slopeAt(a.u, land).toFixed(1)}deg`;
         return (
           <button key={i} type="button" className={cn("date", picked === i && "on", overRock(a.u) && "rock")} aria-pressed={picked === i} onClick={() => onPick(i)}
             aria-label={`${d.n} ${d.month} ${d.week}${has ? ", kayıt var" : ""}`}
             style={{ transform: `translate(${a.x}px, ${a.y - size * BASE + 1.5 * a.s}px) translateX(-50%)`, fontSize: size, opacity: o, zIndex: 40 - i }}>
-            <i className="foot" style={{ rotate: `${slopeAt(a.u, land).toFixed(1)}deg` }} />
-            {has && picked !== i && <i className="mark-day" style={{ width: 9 * a.s + 2, height: 9 * a.s + 2 }} />}<b>{d.n}</b>{(size > 21) && <small style={{ fontSize: Math.max(12.5, size * 0.33) }}>{i === 0 ? "Bugün" : size > 32 && !phone ? d.week : d.w}</small>}
+            <i className="foot" style={{ rotate: angle }} />
+            {has && picked !== i && <i className="mark-day" style={{ "--slope": angle }} />}<b>{d.n}</b>{(size > 21) && <small style={{ fontSize: Math.max(12.5, size * 0.33) }}>{i === 0 ? "Bugün" : size > 32 && !phone ? d.week : d.w}</small>}
           </button>
         );
       })}

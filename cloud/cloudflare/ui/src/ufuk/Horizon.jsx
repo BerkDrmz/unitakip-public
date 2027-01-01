@@ -8,6 +8,7 @@ import { useDaypart } from "../lib/daypart.js";
 import { examParts,platformHealth,platformLabel } from "../lib/meta.js";
 import { time, relative, todayHeading } from "../lib/format.js";
 import { gradeCards } from "../lib/peaks.js";
+import { entries } from "../pages/updates.jsx";
 import { fileCourses, filterFileCourses } from "../lib/files.js";
 import { calendarDay } from "../dates.js";
 import { SceneCtx, Shell, In } from "./components/shell.jsx";
@@ -128,7 +129,9 @@ export function UfukShell(props) {
   const shelf=useMemo(()=>view==="dosyalar"?fileCourses(data.materials):[],[view,data.materials]);
   const fileGroups=useMemo(()=>filterFileCourses(shelf,fileFilter),[shelf,fileFilter]);
   const courses=useMemo(()=>view==="notlar"?gradeCards(data.grades || []):[],[view,data.grades]);
-  const store={courses,fileGroups,vakit,tone,link,setLink,issues,pending:data.pending,done,toggle,statusBusy,lanterns,landed:id=>setLanterns(all=>all.filter(l=>l.id!==id))};
+  const source=view==="akis"?routeParam?.split("/")[1]:null;
+  const feed=useMemo(()=>view==="akis"?entries((data.sites||[]).filter(site=>!source||site.id===source)):[],[view,source,data.sites]);
+  const store={courses,fileGroups,feed,vakit,tone,link,setLink,issues,pending:data.pending,done,toggle,statusBusy,lanterns,landed:id=>setLanterns(all=>all.filter(l=>l.id!==id))};
   const page=view==="bugun"?<Today key={calendarDay(props.now)} events={events} {...props}/>:view==="teslimler"?<DeadlinesPage key={routeParam} events={events} past={past} {...props}/>:<Panorama {...props} view={view}/>;
   // Tıklanınca yalnız gökyüzü ve menü çizilir; giden sayfa olduğu gibi durur, boşuna yeniden hesaplanmaz.
   const still=useRef(null);

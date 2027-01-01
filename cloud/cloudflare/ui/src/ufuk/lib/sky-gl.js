@@ -3,7 +3,15 @@ import {vakitAt} from "../../lib/daylight.js";
 import {SCENES,sceneFor} from "./scenes.js";
 import {variants,portrait,position} from "./sky-files.js";
 
-export const riders=new Set();
+const riders=new Set(), trackers=new Set();
+export function followLandscape(fn) {
+  riders.add(fn);
+  for(const update of trackers)update();
+  return () => {
+    riders.delete(fn);
+    for(const update of trackers)update();
+  };
+}
 const listeners=new Set();
 export const warm=id=>{if(!document.hidden && !conserveData())for(const fn of listeners)fn(id);};
 const table=()=>window.__skyFiles;
@@ -33,10 +41,10 @@ const skyWorker=()=>new Worker(new URL("./sky-worker.js",import.meta.url),{type:
 export function createSky(box,{still,onReady,onLost}){
   const data=table();
   let canvas,worker,decoder,local,disposed=false,active=true,attempt=0,queue=[],last,heading,ground="acik";
-  let timer,removePoster,boot=window.__skyPoster,opening,poster,watchdog,scroll=window.scrollY;
+  let timer,removePoster,boot=window.__skyPoster,opening,poster,posterScene,watchdog,scroll=window.scrollY;
   let loading=true,controller=null,loaded=false,seen=false,tracking=false;
   let mouse=[0,0],update=0,beat=0;
-  const env=()=>({w:box.clientWidth,h:box.clientHeight,width:innerWidth,height:innerHeight,dpr:devicePixelRatio||1,
+  const env=()=>({w:box.clientWidth,h:box.clientHeight,room:canvas?.offsetHeight||0,width:innerWidth,height:innerHeight,dpr:devicePixelRatio||1,
     compact:compactDisplay(),slow:conserveData(),visible:active&&!document.hidden,scroll});
   function send(op,args=[],transfer=[]){
     if(disposed)return;
@@ -45,7 +53,7 @@ export function createSky(box,{still,onReady,onLost}){
     else if(loading)queue.push([op,args,transfer]);
   }
   function clearPoster(){
-    clearTimeout(removePoster);poster?.remove();poster=null;
+    clearTimeout(removePoster);poster?.remove();poster=null;posterScene=null;
   }
   function fallback(id){
     clearPoster();
@@ -63,7 +71,9 @@ export function createSky(box,{still,onReady,onLost}){
     if(disposed)return;
     loaded=true;
     canvas.classList.add("on");onReady?.();
-    removePoster=setTimeout(clearPoster,700);
+    // WebKit can signal ready before the first worker frame is composited.
+    // Keep the already decoded photograph underneath this scene only.
+    if(!paced||!worker||!posterScene||posterScene!==last?.[0])removePoster=setTimeout(clearPoster,700);
     prefetch();
     // Full previews are not on the first-paint path.
     const version=attempt;
@@ -80,6 +90,7 @@ export function createSky(box,{still,onReady,onLost}){
     if(!worker||tracking===!!riders.size)return;
     tracking=!!riders.size;send("follow",[tracking]);
   }
+  trackers.add(follow);
   function stop(){
     clearTimeout(watchdog);worker?.terminate();worker=null;
     decoder?.terminate();decoder=null;
@@ -211,6 +222,7 @@ export function createSky(box,{still,onReady,onLost}){
   start(true);
   return {
     async show(id,dir){
+      if(loaded&&posterScene&&posterScene!==id)clearPoster();
       const entry=last=[id,dir];
       opening?.cancel();opening=null;
       clearTimeout(timer);controller?.abort();
@@ -219,7 +231,7 @@ export function createSky(box,{still,onReady,onLost}){
       if(first && first===window.__skyPoster)delete window.__skyPoster;
       if(first&&first.src===SCENES[id].src&&first.phone===isPhone()){
         opening=first;
-        poster=first.frame;box.prepend(poster);poster.style.position="absolute";
+        poster=first.frame;posterScene=id;box.prepend(poster);poster.style.position="absolute";
         send("prepare",[id]);
         first.masks()?.then(value=>{if(value&&!disposed)send("masks",[value]);});
         try{
@@ -245,7 +257,7 @@ export function createSky(box,{still,onReady,onLost}){
     word:setWord,
     destroy(){
       opening?.cancel();
-      disposed=true;events.abort();listeners.delete(intent);controller?.abort();
+      disposed=true;events.abort();listeners.delete(intent);trackers.delete(follow);controller?.abort();
       clearTimeout(timer);clearInterval(clock);cancelAnimationFrame(update);cancelAnimationFrame(beat);
       observer.disconnect();visibility.disconnect();stop();clearPoster();
     }

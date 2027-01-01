@@ -21,6 +21,7 @@ test("a 30 Hz page never triggers the worker's own clock",t=>{
 });
 test("the worker keeps drawing while the page is busy and returns to its clock afterwards",t=>{
   t.mock.timers.enable({apis:["setTimeout"]});
+  t.mock.method(performance,"now",()=>56);
   let frames=0;const pace=createPace(()=>{}),next=()=>{frames++;pace.frame(next);};
   pace.frame(next);
   t.mock.timers.tick(39);assert.equal(frames,0);
@@ -28,6 +29,20 @@ test("the worker keeps drawing while the page is busy and returns to its clock a
   t.mock.timers.tick(16);assert.equal(frames,2);
   pace.beat(60);assert.equal(frames,3);
   t.mock.timers.tick(39);assert.equal(frames,3);
+});
+test("a late page beat cannot rewind the fallback clock or use up the next frame",t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  t.mock.method(performance,"now",()=>140);
+  const frames=[],pace=createPace(()=>{});
+  const next=now=>{frames.push(now);pace.frame(next);};
+  pace.frame(next);
+  pace.beat(100);
+  t.mock.timers.tick(40);
+  pace.beat(116);pace.beat(140);
+  assert.deepEqual(frames,[100,140]);
+  pace.beat(150);
+  assert.deepEqual(frames,[100,140,150]);
+  pace.cancel();
 });
 test("a cancelled frame never runs",t=>{
   t.mock.timers.enable({apis:["setTimeout"]});

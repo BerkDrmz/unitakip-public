@@ -1,4 +1,5 @@
 import { SCENES, cover, fit } from "./scenes.js";
+import { frameHeight, glide, journey } from "./sky-motion.js";
 import { variants, horizontal, portrait } from "./sky-files.js";
 import { travelBuffer, travelQuality } from "./sky-quality.js";
 
@@ -27,6 +28,7 @@ uniform float sharpen,reveal;
 uniform sampler2D oldSky;
 uniform vec2 oldCut;
 uniform vec2 res,m,air,fullPixel;
+uniform float tall;
 uniform vec4 rA,rB;
 uniform float p,t,fA,fB,wA,wY;
 uniform vec3 wC1,wC2,gA,gB;
@@ -152,7 +154,7 @@ float cover(vec2 px,vec4 e){
 void main(){
   // Work in full canvas pixels, including res, cell, crop and grain.
   vec2 frag=gl_FragCoord.xy*fullPixel;
-  vec2 px=vec2(frag.x,res.y-frag.y);
+  vec2 px=vec2(frag.x,tall-frag.y); // From the top: the canvas may be taller than the landscape (res).
   vec3 c;
   float y=px.y/res.y,k=1.,sis=0.;
   if(sharpen>=0.)k=sharpen;
@@ -217,12 +219,12 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
   if(!g) throw Error("WebGL2");
   const cache=new Map(), pending=new Map(), waiters=new Set();
   let prog,loc,noise,prev=null,cur=null,target=null,way=1,p=1,clock=0,scroll=0;
-  let ground=[...GROUND.acik],want=GROUND.acik,dead=false,raf=0,last=0,started=0;
+  let ground=[...GROUND.acik],want=GROUND.acik,dead=false,raf=0,last=0,trip,framing;
   let fading=null,blend=0,fadeTime=0,serial=0,timer=0,queued=null,ready=false;
   let phone=portrait(env.width,env.height);
   let previews,depths;
   const quality=travelQuality();
-  let buffer=null,scale=1;
+  let buffer=null,scale=1,high=0;
   const adaptive=()=>prev&&way&&env.compact&&Math.min(env.width,env.height)<=760;
   const ptr={x:0,y:0,tx:0,ty:0};
   const word={tex:null,a:0,target:0,y:0,c1:[0,0,0],c2:[0,0,0]};
@@ -240,6 +242,7 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
     ["A", "DA", "B", "DB", "W"].forEach((k, i) => g.uniform1i(loc[k], i));
     if(!g.getProgramParameter(prog,g.LINK_STATUS)) throw Error(g.getProgramInfoLog(prog));
     loc.fullPixel=g.getUniformLocation(prog,"fullPixel");
+    loc.tall=g.getUniformLocation(prog,"tall");
     g.uniform2f(loc.fullPixel,1,1);
     g.uniform1i(loc.oldSky,7);
     noise=g.createTexture();
@@ -261,15 +264,23 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
   };
   const bind = (unit, x) => { g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(g.TEXTURE_2D, x); };
 
-  const size = () => {
+  const size = (animate=false) => {
     const scale = Math.min(env.dpr,3), w = Math.round(env.w*scale), h = Math.round(env.h*scale);
-    if (w && h && (canvas.width !== w || canvas.height !== h)) {
-      buffer?.release();buffer=null;
-      canvas.width = w; canvas.height = h; g.viewport(0, 0, w, h); return true;
+    // Pages differ in height, the canvas does not: resizing it makes the browser wait for the whole GPU queue.
+    const room = Math.max(h, Math.round((env.room || 0)*scale));
+    if (!w || !h) return;
+    if (animate && canvas.width === w && canvas.height === room) {
+      if (h !== (framing?.to ?? high)) framing = {from:high, to:h, start:performance.now()};
+      return;
     }
-    return false;
+    framing = null;
+    high = h;
+    if (canvas.width !== w || canvas.height !== room) {
+      buffer?.release();buffer=null;
+      canvas.width = w; canvas.height = room; g.viewport(0, 0, w, room);
+    }
   };
-  const rect = (id) => { const r = cover(canvas.width, canvas.height, SCENES[id]); return [r.x, r.y, r.W, r.H]; };
+  const rect = (id) => { const r = cover(canvas.width, high, SCENES[id]); return [r.x, r.y, r.W, r.H]; };
 
   const draw = () => {
     if (dead || !cur || !env.visible || g.isContextLost()) return;
@@ -287,22 +298,25 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
     g.uniform3fv(loc.fogA,ma.fog); g.uniform3fv(loc.fogB,mb.fog);
     if (word.tex) bind(4, word.tex);
     g.uniform2f(loc.air, SCENES[a].air, SCENES[cur].air);
-    g.uniform2f(loc.res, canvas.width, canvas.height);
+    g.uniform2f(loc.res, canvas.width, high); g.uniform1f(loc.tall, canvas.height);
     // Kaydırdıkça bakış yükselir: yakındaki sis dağlardan önce aşağı iner.
     // Fare durduğunda da manzara çok hafif süzülür.
-    g.uniform2f(loc.m, (ptr.x + (still ? 0 : 0.13 * Math.sin(clock * 0.24))) * 0.055, (ptr.y + (still ? 0 : 0.14 * Math.sin(clock * 0.17 + 1))) * 0.03 - clamp(scroll / env.h, 0, 1) * 0.07);
+    const mx = (ptr.x + (still ? 0 : 0.13 * Math.sin(clock * 0.24))) * 0.055;
+    const my = (ptr.y + (still ? 0 : 0.14 * Math.sin(clock * 0.17 + 1))) * 0.03 - clamp(scroll / env.h, 0, 1) * 0.07;
+    g.uniform2f(loc.m, mx, my);
+    if (!still) ride(mx, my);
     g.uniform4fv(loc.rA, rect(a)); g.uniform4fv(loc.rB, rect(cur));
-    const { width: cw, height: ch } = canvas; g.uniform4fv(loc.eA, fit(SCENES[a], cw, ch).edge); g.uniform4fv(loc.eB, fit(SCENES[cur], cw, ch).edge); g.uniform3fv(loc.gA, ground); g.uniform3fv(loc.gB, ground);
+    const { width: cw, height: ch } = canvas; g.uniform4fv(loc.eA, fit(SCENES[a], cw, high).edge); g.uniform4fv(loc.eB, fit(SCENES[cur], cw, high).edge); g.uniform3fv(loc.gA, ground); g.uniform3fv(loc.gB, ground);
     g.uniform1f(loc.cell, (env.w < 760 ? 7 : 9) * canvas.width / env.w);
     g.uniform1f(loc.p, prev ? p : 1); g.uniform1f(loc.t, still ? 40 : clock);
     // Yumuşak kalkar, uzun uzun durulur.
-    const e = p < 0.36 ? 0.5 * (p / 0.36) ** 2.2 : 1 - 0.5 * ((1 - p) / 0.64) ** 3;
+    const e = glide(p);
     g.uniform1f(loc.yon, prev ? way : 0); g.uniform1f(loc.gecis, e);
     g.uniform1f(loc.zA, prev ? way * e * PAN : 0); g.uniform1f(loc.zB, prev ? -way * (1 - e) * PAN : 0);
     g.uniform1f(loc.kA, SCENES[a].aurora || 0); g.uniform1f(loc.kB, SCENES[cur].aurora || 0);
     g.uniform3fv(loc.lA, SCENES[a].light); g.uniform3fv(loc.lB, SCENES[cur].light); g.uniform1f(loc.yA, SCENES[a].stars); g.uniform1f(loc.yB, SCENES[cur].stars);
     g.uniform1f(loc.fA, SCENES[a].flow); g.uniform1f(loc.fB, SCENES[cur].flow);
-    g.uniform1f(loc.wA, word.tex ? word.a : 0); g.uniform1f(loc.wY, (1 - word.y) * canvas.height * 0.3);
+    g.uniform1f(loc.wA, word.tex ? word.a : 0); g.uniform1f(loc.wY, (1 - word.y) * high * 0.3);
     g.uniform3fv(loc.wC1, word.c1); g.uniform3fv(loc.wC2, word.c2);
     const reduced=scale<1&&adaptive();
     if(reduced){
@@ -391,7 +405,7 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
     clearTimeout(timer);
     timer=setTimeout(()=>{
       if(dead||!env.visible||env.slow||prev||!cur||phone||!cache.get(cur)?.level)return;
-      if(cover(canvas.width,canvas.height,SCENES[cur]).W>2560 && g.getParameter(g.MAX_TEXTURE_SIZE)>=3840)
+      if(cover(canvas.width,high,SCENES[cur]).W>2560 && g.getParameter(g.MAX_TEXTURE_SIZE)>=3840)
         load(cur,2,true).catch(()=>{});
     },400);
   }
@@ -406,20 +420,30 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
     raf=0;
     if(!env.visible||dead)return;
     sync(); // Ask for the next frame before drawing so a slow draw cannot miss it.
-    const moving=prev||fading||Math.abs(ptr.tx-ptr.x)+Math.abs(ptr.ty-ptr.y)>.002||
+    if(now<=last)return;
+    const moving=prev||framing||fading||Math.abs(ptr.tx-ptr.x)+Math.abs(ptr.ty-ptr.y)>.002||
       Math.abs(word.target-word.a)>.01||Math.abs(ground[0]-want[0])>.002||Math.abs(scroll-env.scroll)>.2;
-    if(!moving&&now-last<(env.compact?63:30)){quality.rest(now);sync();return;}
+    // Gentle drift still needs an even cadence. Don't run the full travel
+    // rate while reading, or paint at all in a hidden tab.
+    if(!moving&&now-last<30){quality.rest(now);return;}
     if(!prev)quality.rest(now,true);
     const dt=clamp((now-last)/1000,0,.1);
     last=now;clock+=dt;scroll+=(env.scroll-scroll)*Math.min(1,dt*12);
+    if(framing){
+      high=frameHeight(framing.from,framing.to,framing.start,now);
+      if(high===framing.to)framing=null;
+    }
     ptr.x+=(ptr.tx-ptr.x)*Math.min(1,dt*4.5);ptr.y+=(ptr.ty-ptr.y)*Math.min(1,dt*4.5);
-    ride(ptr.x*.055,ptr.y*.03-clamp(scroll/env.h,0,1)*.07);
     for(let i=0;i<3;i++)ground[i]+=(want[i]-ground[i])*Math.min(1,dt*5);
     if(prev){
-      p=clamp((now-started)/(way?1600:4500),0,1);
+      p=trip.progress(now);
       scale=p<1&&adaptive()?quality.sample(now):1;
-      if(p>=1){
+      if(p>=1 || (trip.returning && p===0)){
         quality.end();
+        if(trip.returning){
+          [prev,cur]=[cur,prev];
+          clearFade();scale=1;p=1;
+        }
         const previous=prev;
         prev=null;
         // A dormant tab should not retain a second full 4K texture.
@@ -428,7 +452,8 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
         }
         trim();
         if(queued){const [id,dir]=queued;queued=null;show(id,dir).catch(onLost);}
-        if(!prev){resumeUploads();refine();}
+        if(prev)return; // begin already drew the first frame of the next trip.
+        resumeUploads();refine();
       }
     }
     if(fading){blend=clamp((now-fadeTime)/255,0,1);if(blend===1)clearFade();}
@@ -440,10 +465,13 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
     clearFade();prev=cur;cur=id;
     way=prev&&SCENES[prev].place===SCENES[cur].place?0:dir;
     if(still||!env.visible||prev===cur)prev=null;
-    p=prev?0:1;started=performance.now();
+    p=prev?0:1;trip=prev?journey(performance.now(),way):null;
     scale=adaptive()?quality.begin():1;
     const item=cache.get(id);cache.delete(id);cache.set(id,item);
-    if(!prev){refine();resumeUploads();}
+    // A queued destination may already have decoded while another scene
+    // was current. Wake its upload now, not at the end of this new trip.
+    resumeUploads();
+    if(!prev)refine();
     draw();sync();
     if(!ready){ready=true;onReady();}
   }
@@ -464,8 +492,14 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
     const ticket=++serial,origin=target;
     target=id;queued=null;
     for(const [k,job] of pending)if(k!==id&&k!==cur){job.abort();pending.delete(k);}
-    if(cur===id){if(!cache.get(id)?.level)load(id).catch(()=>{});return;}
-    if(prev){queued=[id,dir];load(id).catch(()=>{});return;}
+    if(cur===id&&!(prev&&trip.returning)){if(!cache.get(id)?.level)load(id).catch(()=>{});return;}
+    if(prev){
+      queued=[id,dir];
+      trip.redirect(performance.now(),id===prev);
+      if(!cache.has(id))preview(id,ticket).catch(()=>{});
+      load(id).catch(()=>{});
+      return;
+    }
     if(!cur&&origin&&origin!==id&&!still&&env.visible){
       // A tap can beat the initial photograph. Start from its poster without
       // waiting for either full texture or the deferred wide previews.
@@ -498,7 +532,10 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
     resize(next){
       const mode=portrait(next.width,next.height);
       const changed=phone!==mode;
-      env=next;scroll=next.scroll;
+      const travel=prev&&!still&&env.visible&&next.visible&&env.width===next.width&&
+        env.height===next.height&&env.dpr===next.dpr&&env.w===next.w;
+      env=next;
+      if(!travel)scroll=next.scroll;
       if(!env.visible){
         for(const [id,job] of pending)if(id!==target&&id!==cur){job.abort();pending.delete(id);}
         sync();return;
@@ -511,7 +548,10 @@ export function createRenderer(canvas,{data,env,still,onReady,onLost,ride,measur
         if(cur)load(cur).catch(()=>{});
         else if(target)show(target);
       }
-      size();draw();sync();resumeUploads();refine();
+      size(travel);
+      // The next scheduled frame already includes the new dimensions.
+      if(!travel)draw();
+      sync();resumeUploads();refine();
     },
     ground(tone){want=GROUND[tone];if(still||!cur){ground=[...want];draw();}},
     pointer(x,y){ptr.tx=x;ptr.ty=y;},

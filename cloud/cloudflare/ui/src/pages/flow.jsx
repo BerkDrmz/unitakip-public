@@ -6,15 +6,15 @@ import { Ground, Nothing, Section } from "../ufuk/ground.jsx";
 import { Reveal } from "../ufuk/components/motion.jsx";
 import { Button } from "../ufuk/components/ui/primitives.jsx";
 import { useStore } from "../ufuk/lib/store.jsx";
-import { articleURL, entries } from "./updates.jsx";
+import { articleURL } from "./updates.jsx";
 
 const STEP = 24;
 const dayName = (at, now) => { if (!at) return "Tarih belirtilmemiş"; const d = daysUntil(at, now); return d === 0 ? "Bugün" : d === -1 ? "Dün" : longDay(at); };
 
 /** Akış'ın altı: haberler gün gün. Süzgeç yukarıdaki sahneyle ortaktır. */
-export function FlowPage({ data, now, source }) {
-  const { link } = useStore(), filter = link.akis?.filter || "all", [limit, setLimit] = useState(STEP);
-  const list = entries((data.sites || []).filter((s) => !source || s.id === source)).filter((x) => filter === "all" || x.kind === filter), days = new Map();
+export function FlowPage({ data, now }) {
+  const { link, feed } = useStore(), filter = link.akis?.filter || "all", [limit, setLimit] = useState(STEP);
+  const list = filter === "all" ? feed : feed.filter(x => x.kind === filter), days = new Map();
   for (const x of list.slice(0, limit)) { const d = dayName(x.at, now); days.set(d, [...(days.get(d) || []), x]); }
   return (
     <Ground view="akis" id="liste">

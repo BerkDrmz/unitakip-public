@@ -5,7 +5,6 @@ import { FEATURE_NAMES, healthColor, platformHealth, platformLabel } from "../li
 import { combinedRecords, deadlineKind, deadlineView } from "../lib/deadlines.js";
 import { shortDate, day, time, relative, clean } from "../lib/format.js";
 import { latestNotifications } from "../lib/today.js";
-import { entries, articleURL } from "../pages/updates.jsx";
 import { ACTIVITY_TABS, inTab } from "../lib/activity.js";
 import { fileTabs, isSlide } from "../lib/files.js";
 import { AnnouncementLinks } from "../components/announcement-links.jsx";
@@ -14,7 +13,7 @@ import { Rise, Enter, EASE, SPRING } from "./components/motion.jsx";
 import { Pill } from "./components/pill.jsx";
 import { In } from "./components/shell.jsx";
 import { Dots } from "./components/dots.jsx";
-import { usePlace } from "./lib/use-place.js";
+import { useNarrow, usePlace } from "./lib/use-place.js";
 import { Pager } from "./components/Pager.jsx";
 import { Stream } from "./components/Stream.jsx";
 import { useStore } from "./lib/store.jsx";
@@ -38,7 +37,7 @@ function DueDate({record}){
  return <div className="due-date">{record.kind==="exam"?"Sınav":"Son tarih"}{big?<><Dots text={big} rows={17} label={text}/><b>{m[3]}</b></>:<b>{text}</b>}</div>
 }
 function Papers({data,tasks,now,routeParam,onOpen,navigate}){
- const {link,setLink}=useStore(), {narrow}=usePlace();
+ const {link,setLink}=useStore(), narrow=useNarrow();
  const kind=({odev:"assignment",sinav:"exam",duyuru:"announcement"})[routeParam]||"all";
  const query=routeParam?.startsWith("ara/")?routeParam.slice(4):"";
  const {counts,filtered,partial}=useMemo(()=>deadlineView(combinedRecords(data.sites,tasks),{kind,query}),[data.sites,tasks,kind,query]);
@@ -198,7 +197,7 @@ function Beams({points,curve=false}){
 const peak=(points,i)=>[points[i-1],points[i+1]].filter(Boolean).every(p=>p[1]>points[i][1]);
 const KIND={moodle:"Moodle",webpages:"Web sayfası",classroom:"Google Classroom"};
 function Sites({data,active,now,onCheck,checkBusy,working}){
- const {narrow}=usePlace(), {link,setLink}=useStore();
+ const narrow=useNarrow(), {link,setLink}=useStore();
  const all=data.platforms.map(p=>({...(data.sites||[]).find(s=>s.id===p.id),...p}));
  // Sorunlu kaynak varsa ilk o gösterilir.
  const site=all.find(s=>s.id===link.siteler?.sel)||all.find(s=>s.error&&!s.paused)||all[0];
@@ -237,7 +236,7 @@ function Sites({data,active,now,onCheck,checkBusy,working}){
  </In></div>
 }
 function Stars({data}){
- const {link,setLink}=useStore(),{narrow}=usePlace(), filter=link.bildirimler?.filter||"all";
+ const {link,setLink}=useStore(),narrow=useNarrow(), filter=link.bildirimler?.filter||"all";
  const list=latestNotifications(data.activity), sel=list.some(x=>x.id===link.bildirimler?.sel)?link.bildirimler.sel:list[0]?.id;
  const points=(narrow?[[11,40],[17,51],[9,62],[16,73],[11,84]]:[[8,59],[23,45],[47,58],[68,46],[88,70]]).slice(0,list.length);
  return <div className="updates"><In as="section" className="hero">
@@ -260,9 +259,9 @@ function Settings({data,active}){
         <In aria-hidden="true"><Enter i={3} className="chart"><div className="bars">{Array.from({ length: 144 }, (_, i) => { const on = tracking && i % (every / 10) === 0; return <i key={i} className={i === nowBar ? "now" : ""} style={{ "--i": i, "--h": i === nowBar ? 1 : on ? (i % 36 === 0 ? 0.7 : 0.48) : 0.08, "--o": on ? (i < nowBar ? 1 : 0.55) : 0.25 }} />; })}</div><div className="hours mt-2.5 flex justify-between text-[14px]"><span>00.00</span><span>06.00</span><span>12.00</span><span>18.00</span><span>24.00</span></div></Enter></In>
  </In></div>
 }
-function News({data,now,routeParam}){
- const {link,setLink}=useStore(), filter=link.akis?.filter||"all", source=routeParam.split("/")[1];
- const all=entries((data.sites||[]).filter(site=>!source||source===site.id)), n=k=>all.filter(x=>x.kind===k).length;
+function News({now,routeParam}){
+ const {link,setLink,feed:all}=useStore(), filter=link.akis?.filter||"all", source=routeParam.split("/")[1];
+ const n=k=>all.filter(x=>x.kind===k).length;
  const list=all.filter(x=>filter==="all"||x.kind===filter).slice(0,9);
  return <div className="akis"><In as="section" className="hero">
   <Heading title="Akış" aside={<Tabs label="İçerik türü" items={[["all",`Tümü ${all.length}`],["news",`Haberler ${n("news")}`],["page",`Değişiklikler ${n("page")}`]]} value={filter} onChange={id=>setLink("akis",{filter:id})}/>}>{source?<>Yalnızca {platformLabel(source)}. <a className="underline underline-offset-4" href="#/akis">Tüm kaynaklar</a></>:all.length?"En yeni haber önde. Kaydırdıkça ötekiler öne gelir.":"Henüz haber yok."}</Heading>
